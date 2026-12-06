@@ -1,0 +1,6 @@
+data/*
+models/*
+.env
+.venv/
+!data/**/.gitkeep
+!models/.gitkeep
