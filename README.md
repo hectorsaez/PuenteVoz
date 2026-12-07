@@ -18,14 +18,16 @@ audio → ASR (STT) → clasificador de intenciones → orquestador → TTS → 
 
 ## Estado
 
-Proyecto en fase inicial. Hoy existen prototipos en `notebooks/`; los servicios
-de `services/` son solo la estructura de carpetas.
+Proyecto en fase inicial. `resolver_pagina` ya es un módulo en `services/intent/src`;
+el clasificador sigue siendo un prototipo en `notebooks/` y el resto de servicios
+son solo la estructura de carpetas.
 
 | Pieza | Estado |
 |---|---|
 | `notebooks/regresionlineal.ipynb` | Prototipo del clasificador de intenciones (TF-IDF + regresión logística) con datos de ejemplo |
-| `notebooks/resolver_pagina.ipynb` | Prototipo de `resolver_pagina`: extrae el evento, busca con Tavily, elige y verifica la página |
-| `services/asr`, `intent`, `orchestrator`, `tts` | Carpetas vacías |
+| `services/intent/src/resolver_pagina/` | Módulo `resolver_pagina` (con tests en `services/intent/tests`) |
+| `notebooks/resolver_pagina.ipynb` | Demo del módulo (necesita claves) |
+| `services/asr`, `orchestrator`, `tts` | Carpetas vacías |
 
 ### Intenciones
 
@@ -35,13 +37,33 @@ de `services/` son solo la estructura de carpetas.
 
 ### resolver_pagina
 
+```python
+from resolver_pagina import resolver_pagina
+resolver_pagina("inscribeme en el maraton de valencia")
+```
+
+Flujo: extraer entidad y tipo (Haiku) → buscar (Tavily) → filtrar → elegir (Haiku, con
+los dominios oficiales marcados) → verificar la página → comprobar el plazo (Haiku) →
+decidir → seguir enlaces hasta el formulario.
+
 Devuelve una `accion`:
 
 - `enviar`: confianza alta y página verificada; se entrega la URL.
 - `confirmar`: confianza media o página no verificada; hay que confirmar con el usuario.
+- `plazo_cerrado`: la página indica que el plazo ya terminó; incluye `plazo` con la fecha.
 - `no_encontrado`: no hay resultado fiable.
 
+Si encuentra el formulario de inscripción desde la página elegida, lo añade en
+`url_inscripcion` (sin cambiar la `accion`).
+
 Los umbrales (0.8 y 0.5) son provisionales y deben ajustarse con casos reales.
+
+| Módulo | Contenido |
+|---|---|
+| `esquemas.py` | `Entidad`, `Eleccion`, `Plazo` |
+| `clientes.py` | Clientes de Anthropic y Tavily (se crean al usarlos) y la llamada JSON al LLM |
+| `web.py` | Búsqueda, dominios oficiales, descarga de páginas (con respaldo a Tavily), enlaces y frases de plazo |
+| `resolver.py` | Pasos con LLM, `decidir` y `resolver_pagina` |
 
 ## Estructura
 
@@ -51,7 +73,7 @@ data/           datos (no se versionan)
 docker/         imágenes
 models/         modelos entrenados (no se versionan)
 notebooks/      prototipos y experimentos
-services/       asr · intent · orchestrator · tts
+services/       asr · intent (resolver_pagina) · orchestrator · tts
 shared/         código común
 tests/          tests de integración
 ```
@@ -71,10 +93,18 @@ sube al repositorio y no debe compartirse ni pegarse en otros ficheros.
 
 | Variable | Uso |
 |---|---|
-| `TAVILY_API_KEY` | Búsqueda web |
-| Clave del proveedor del LLM | Extracción y elección en `resolver_pagina`; el nombre exacto de la variable está en la primera celda del notebook |
+| `ANTHROPIC_API_KEY` | Extracción, elección y plazo en `resolver_pagina` (Claude) |
+| `TAVILY_API_KEY` | Búsqueda web y lectura de páginas |
 
 Si una clave se expone, revócala y genera una nueva.
+
+### Tests
+
+```bash
+uv run pytest
+```
+
+Son offline: no necesitan red ni claves.
 
 ### Notebooks
 
@@ -84,6 +114,6 @@ uv run jupyter lab
 
 ## Siguientes pasos
 
-- Pasar el clasificador y `resolver_pagina` a `services/intent/src` como módulo.
+- Pasar el clasificador de intenciones a `services/intent/src` como módulo.
 - Sustituir los datos de ejemplo por transcripciones reales del ASR.
 - Definir la interfaz entre el orquestador y los servicios.

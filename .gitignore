@@ -4,3 +4,6 @@ models/*
 .venv/
 !data/**/.gitkeep
 !models/.gitkeep
+__pycache__/
+*.pyc
+.pytest_cache/
