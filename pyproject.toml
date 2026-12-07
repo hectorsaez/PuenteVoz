@@ -1,0 +1,19 @@
+[project]
+name = "puentevoz"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.17.0",
+    "fastapi>=0.165.2",
+    "matplotlib>=3.11.2",
+    "pandas>=3.1.2",
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
+    "scikit-learn>=1.9.1",
+    "tavily-python>=0.8.5",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+]
