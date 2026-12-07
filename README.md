@@ -19,13 +19,14 @@ audio → ASR (STT) → clasificador de intenciones → orquestador → TTS → 
 ## Estado
 
 Proyecto en fase inicial. El clasificador de intenciones y `resolver_pagina` ya son
-módulos en `services/intent/src`; el resto de servicios son solo la estructura de carpetas.
+módulos en `services/intent/src`; `interprete` los une; el resto de servicios son solo la estructura de carpetas.
 
 | Pieza | Estado |
 |---|---|
 | `services/intent/src/clasificador_intenciones/` | Módulo del clasificador (TF-IDF + regresión logística) entrenado con datos de ejemplo |
 | `notebooks/regresionlineal.ipynb` | Demo del clasificador |
 | `services/intent/src/resolver_pagina/` | Módulo `resolver_pagina` |
+| `services/intent/src/interprete/` | `interpretar(texto)`: une el clasificador con `resolver_pagina` |
 | `notebooks/resolver_pagina.ipynb` | Demo del módulo (necesita claves) |
 | `services/asr`, `orchestrator`, `tts` | Carpetas vacías |
 
@@ -45,6 +46,27 @@ Si la confianza queda por debajo del umbral (0.5) devuelve `otro`. `guardar(ruta
 `cargar(ruta)` persisten el modelo (por ejemplo en `models/`); `cargar` usa pickle, así
 que solo debe leer ficheros propios. Los datos son ejemplos escritos a mano (95 frases):
 hay que sustituirlos por transcripciones reales del ASR antes de fiarse de las métricas.
+
+### interprete
+
+Punto de entrada del servicio de intención: clasifica la frase y, solo si es `signup`,
+llama a `resolver_pagina`.
+
+```python
+from interprete import interpretar
+interpretar("inscribeme en el maraton de valencia", ciudad_por_defecto=None)
+# {"intencion": "signup", "confianza": 0.55, "pagina": {"accion": "enviar", "url": "...", ...}}
+```
+
+- `signup`: añade `pagina`, el dict de `resolver_pagina` (con su propia `accion` y `confianza`).
+- `recommend` y `otro`: solo `intencion` y `confianza` (la recomendación de eventos aún no existe).
+- Los errores de `resolver_pagina` (claves, red, API) no se capturan: decide el llamador.
+
+Prueba rápida con las claves del `.env`, desde la raíz:
+
+```bash
+PYTHONPATH=services/intent/src uv run python -m interprete "quiero apuntarme al maraton de valencia"
+```
 
 ### resolver_pagina
 
@@ -115,7 +137,7 @@ Si una clave se expone, revócala y genera una nueva.
 uv run pytest
 ```
 
-Son offline: no necesitan red ni claves. Cubren `resolver_pagina` y el clasificador.
+Son offline: no necesitan red ni claves. Cubren el clasificador, `resolver_pagina` y `interprete`.
 
 ### Notebooks
 
@@ -125,6 +147,6 @@ uv run jupyter lab
 
 ## Siguientes pasos
 
-- Conectar el clasificador con `resolver_pagina` (`signup` → resolver la página).
+- Implementar la recomendación de eventos (`recommend`) y conectarla en `interprete`.
 - Sustituir los datos de ejemplo por transcripciones reales del ASR.
 - Definir la interfaz entre el orquestador y los servicios.
