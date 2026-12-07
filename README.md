@@ -18,14 +18,14 @@ audio → ASR (STT) → clasificador de intenciones → orquestador → TTS → 
 
 ## Estado
 
-Proyecto en fase inicial. `resolver_pagina` ya es un módulo en `services/intent/src`;
-el clasificador sigue siendo un prototipo en `notebooks/` y el resto de servicios
-son solo la estructura de carpetas.
+Proyecto en fase inicial. El clasificador de intenciones y `resolver_pagina` ya son
+módulos en `services/intent/src`; el resto de servicios son solo la estructura de carpetas.
 
 | Pieza | Estado |
 |---|---|
-| `notebooks/regresionlineal.ipynb` | Prototipo del clasificador de intenciones (TF-IDF + regresión logística) con datos de ejemplo |
-| `services/intent/src/resolver_pagina/` | Módulo `resolver_pagina` (con tests en `services/intent/tests`) |
+| `services/intent/src/clasificador_intenciones/` | Módulo del clasificador (TF-IDF + regresión logística) entrenado con datos de ejemplo |
+| `notebooks/regresionlineal.ipynb` | Demo del clasificador |
+| `services/intent/src/resolver_pagina/` | Módulo `resolver_pagina` |
 | `notebooks/resolver_pagina.ipynb` | Demo del módulo (necesita claves) |
 | `services/asr`, `orchestrator`, `tts` | Carpetas vacías |
 
@@ -34,6 +34,17 @@ son solo la estructura de carpetas.
 - `signup`: quiere inscribirse en un evento.
 - `recommend`: pide recomendaciones o planes.
 - `otro`: cualquier otra cosa.
+
+```python
+from clasificador_intenciones import ClasificadorIntenciones
+clf = ClasificadorIntenciones().entrenar()   # con los ejemplos incluidos
+clf.clasificar("quiero apuntarme a la charla")   # Prediccion(intencion='signup', confianza=0.78)
+```
+
+Si la confianza queda por debajo del umbral (0.5) devuelve `otro`. `guardar(ruta)` y
+`cargar(ruta)` persisten el modelo (por ejemplo en `models/`); `cargar` usa pickle, así
+que solo debe leer ficheros propios. Los datos son ejemplos escritos a mano (95 frases):
+hay que sustituirlos por transcripciones reales del ASR antes de fiarse de las métricas.
 
 ### resolver_pagina
 
@@ -73,7 +84,7 @@ data/           datos (no se versionan)
 docker/         imágenes
 models/         modelos entrenados (no se versionan)
 notebooks/      prototipos y experimentos
-services/       asr · intent (resolver_pagina) · orchestrator · tts
+services/       asr · intent (clasificador_intenciones, resolver_pagina) · orchestrator · tts
 shared/         código común
 tests/          tests de integración
 ```
@@ -104,7 +115,7 @@ Si una clave se expone, revócala y genera una nueva.
 uv run pytest
 ```
 
-Son offline: no necesitan red ni claves.
+Son offline: no necesitan red ni claves. Cubren `resolver_pagina` y el clasificador.
 
 ### Notebooks
 
@@ -114,6 +125,6 @@ uv run jupyter lab
 
 ## Siguientes pasos
 
-- Pasar el clasificador de intenciones a `services/intent/src` como módulo.
+- Conectar el clasificador con `resolver_pagina` (`signup` → resolver la página).
 - Sustituir los datos de ejemplo por transcripciones reales del ASR.
 - Definir la interfaz entre el orquestador y los servicios.
