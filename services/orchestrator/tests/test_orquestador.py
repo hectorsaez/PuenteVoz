@@ -1,0 +1,214 @@
+"""Pruebas deterministas del flujo y las políticas, sin descargar pesos."""
+
+from datetime import date
+import unittest
+
+from orquestador.adaptadores import Calibracion, RecomendadorE5
+from orquestador.gestor import Estado, Orquestador, Prediccion, Propuesta, ResultadoBusqueda
+
+
+class ClasificadorDoble:
+    def __init__(self):
+        self.llamadas = []
+        self.prediccion = Prediccion("solicitar_actividad", 0.99)
+
+    def clasificar(self, texto, contexto):
+        self.llamadas.append((texto, contexto))
+        return self.prediccion
+
+
+class RecomendadorDoble:
+    def __init__(self):
+        self.propuestas = [
+            Propuesta("a", "yoga", "Yoga", "Patraix", None,
+                      "https://www.valencia.es/actividad-a", None, .90),
+            Propuesta("b", "taichi", "Taichí", "Patraix", None,
+                      "https://www.valencia.es/actividad-b", None, .89),
+        ]
+        self.llamadas = []
+        self.abierta = True
+        self.error = False
+
+    def buscar(self, peticion, filtros, tipos_rechazados):
+        self.llamadas.append((peticion, filtros, tipos_rechazados))
+        if self.error:
+            raise RuntimeError("error controlado")
+        for p in self.propuestas:
+            if self.abierta and p.tipo not in tipos_rechazados:
+                return ResultadoBusqueda(p, "propuesta")
+        return ResultadoBusqueda(None, "sin_oferta_disponible")
+
+    def vigente(self, propuesta, filtros):
+        return self.abierta
+
+
+class PruebasGestor(unittest.TestCase):
+    def setUp(self):
+        self.clasificador = ClasificadorDoble()
+        self.recomendador = RecomendadorDoble()
+        self.gestor = Orquestador(self.clasificador, self.recomendador)
+        self.s = self.gestor.crear_sesion()
+
+    def turno(self, texto, intencion, confianza=.99, filtros=None):
+        self.clasificador.prediccion = Prediccion(intencion, confianza)
+        return self.gestor.procesar(self.s, texto, filtros)
+
+    def proponer(self):
+        return self.turno("Quiero hacer ejercicio", "solicitar_actividad")
+
+    def test_solicitud_y_confirmacion_contextual(self):
+        inicial = self.proponer()
+        self.assertEqual(inicial.estado, Estado.ESPERA_ACEPTACION)
+        final = self.turno("Sí, gracias", "aceptar_actividad")
+        self.assertEqual(final.estado, Estado.ACTIVIDAD_ACEPTADA)
+        self.assertEqual(final.siguiente_modulo, "localizador_formulario")
+        self.assertEqual(self.clasificador.llamadas[-1][1], inicial.texto)
+        self.assertEqual(final.como_dict()["propuesta"]["id"], "a")
+        self.assertIsNone(self.turno("Sí", "aceptar_actividad").siguiente_modulo)
+
+    def test_no_aunque_modelo_prediga_si(self):
+        self.proponer()
+        respuesta = self.turno("No, gracias", "aceptar_actividad")
+        self.assertEqual(respuesta.estado, Estado.ESPERA_ACEPTACION)
+        self.assertEqual(respuesta.propuesta.id, "b")
+        self.assertIsNone(respuesta.siguiente_modulo)
+        self.assertEqual(self.recomendador.llamadas[-1][2], {"yoga"})
+
+    def test_rechazar_todas(self):
+        self.proponer()
+        self.turno("No", "rechazar_actividad")
+        r = self.turno("No", "rechazar_actividad")
+        self.assertEqual(r.estado, Estado.ESPERA_PREFERENCIA)
+        self.assertIsNone(r.propuesta)
+
+    def test_sin_actividad_disponible(self):
+        self.recomendador.abierta = False
+        r = self.proponer()
+        self.assertEqual(r.motivo, "sin_oferta_disponible")
+        self.assertIsNone(r.siguiente_modulo)
+        self.assertEqual(r.estado, Estado.ESPERA_PREFERENCIA)
+
+    def test_preferencia_actualiza_busqueda(self):
+        self.proponer()
+        self.turno("Cerca de Patraix", "proporcionar_preferencia", filtros={"centro": "Patraix"})
+        self.assertIn("Patraix", self.recomendador.llamadas[-1][0])
+        self.assertEqual(self.recomendador.llamadas[-1][1], {"centro": "Patraix"})
+
+    def test_respuesta_ambigua_no_acepta(self):
+        self.proponer()
+        for texto, intencion, confianza in [
+            ("Sí, aunque no sé", "aceptar_actividad", .99),
+            ("Sí", "aceptar_actividad", .25),
+            ("Sí", "autorizar_uso_datos", .99),
+            ("Sí", "autorizar_almacenamiento", .99),
+            ("No sé si quiero", "aceptar_actividad", .99),
+        ]:
+            r = self.turno(texto, intencion, confianza)
+            self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
+            self.assertIsNone(r.siguiente_modulo)
+
+    def test_aceptacion_sin_propuesta(self):
+        r = self.turno("Sí", "aceptar_actividad")
+        self.assertEqual(r.estado, Estado.INICIO)
+        self.assertIsNone(r.siguiente_modulo)
+
+    def test_vigencia_entre_propuesta_y_aceptacion(self):
+        self.proponer()
+        self.recomendador.abierta = False
+        r = self.turno("Sí", "aceptar_actividad")
+        self.assertEqual(r.estado, Estado.ESPERA_PREFERENCIA)
+        self.assertEqual(r.motivo, "vigencia_no_confirmada")
+        self.assertIsNone(r.siguiente_modulo)
+
+    def test_cancelacion_limpia_sesion(self):
+        self.proponer()
+        r = self.turno("Quiero cancelar", "intencion_desconocida")
+        self.assertEqual(r.estado, Estado.CANCELADO)
+        self.assertEqual(self.s.peticion, "")
+        self.assertIsNone(self.s.propuesta)
+        self.assertEqual(self.s.filtros, {})
+        self.assertEqual(self.gestor.procesar(self.s, "Sí").estado, Estado.CANCELADO)
+
+    def test_sesiones_independientes(self):
+        self.proponer()
+        otra = self.gestor.crear_sesion()
+        self.assertNotEqual(self.s.id, otra.id)
+        self.assertIsNone(otra.propuesta)
+        self.assertEqual(otra.estado, Estado.INICIO)
+
+    def test_error_modelo_no_produce_propuesta(self):
+        self.recomendador.error = True
+        r = self.proponer()
+        self.assertEqual(r.motivo, "error_recomendador")
+        self.assertIsNone(r.propuesta)
+
+
+def actividad(id_, tipo, estado="abierta", url="https://www.valencia.es/ejemplo"):
+    return {
+        "id": id_, "actividad_tipo_id": tipo, "nombre": tipo,
+        "origen": "web", "fuente_validada": True, "url_fuente": url,
+        "fecha_verificacion": date.today().isoformat(),
+        "estado_inscripcion": estado, "municipio": "València",
+        "centro_nombre": "Patraix",
+    }
+
+
+class MotorDoble:
+    backend = "e5"
+
+    def __init__(self, actividades, scores):
+        self.actividades = actividades
+        self.scores = scores
+
+    def puntuar(self, peticion):
+        return self.scores
+
+
+class PruebasAdaptador(unittest.TestCase):
+    def buscar(self, actividades, scores, filtros=None, rechazadas=None):
+        adaptador = RecomendadorE5(MotorDoble(actividades, scores), Calibracion(.8377, .0145))
+        return adaptador.buscar("Ejercicio", filtros or {}, rechazadas or set())
+
+    def test_agrupa_tipos_y_aplica_margen(self):
+        r = self.buscar([actividad("a", "yoga"), actividad("b", "yoga"),
+                         actividad("c", "taichi")], [.91, .90, .85])
+        self.assertEqual(r.propuesta.id, "a")
+
+    def test_rechaza_puntuacion_o_margen_insuficiente(self):
+        a = [actividad("a", "yoga"), actividad("b", "taichi")]
+        for valores in ([.91, .90], [.82, .76]):
+            self.assertEqual(self.buscar(a, valores).motivo, "abstencion_semantica")
+
+    def test_bloquea_tipo_fuerte_cerrado_sin_forzar_otro(self):
+        a = [actividad("a", "yoga", "cerrada"), actividad("b", "taichi")]
+        self.assertEqual(self.buscar(a, [.95, .88]).motivo, "mejor_tipo_no_disponible")
+
+    def test_no_acepta_fuente_externa_ni_convocatoria_futura(self):
+        a = [actividad("a", "yoga", "proxima"),
+             actividad("b", "taichi", url="https://example.org/actividad")]
+        self.assertEqual(self.buscar(a, [.98, .97]).motivo, "sin_oferta_disponible")
+
+    def test_no_ignora_filtro_no_implementado(self):
+        a = [actividad("a", "ingles"), actividad("b", "otra")]
+        self.assertEqual(self.buscar(a, [.95, .85], {"idioma": "italiano"}).motivo,
+                         "restriccion_no_soportada")
+
+    def test_no_recomienda_tipo_rechazado(self):
+        a = [actividad("a", "yoga"), actividad("b", "taichi"), actividad("c", "gimnasia")]
+        r = self.buscar(a, [.97, .91, .87], rechazadas={"yoga"})
+        self.assertEqual(r.propuesta.tipo, "taichi")
+
+    def test_un_solo_tipo_no_inventa_margen(self):
+        self.assertEqual(self.buscar([actividad("a", "yoga")], [.95]).motivo, "abstencion_semantica")
+
+    def test_revalida_vigencia(self):
+        a = [actividad("a", "yoga"), actividad("b", "taichi")]
+        adaptador = RecomendadorE5(MotorDoble(a, [.92, .85]), Calibracion(.8377, .0145))
+        p = adaptador.buscar("Ejercicio", {}, set()).propuesta
+        self.assertTrue(adaptador.vigente(p, {}))
+        a[0]["estado_inscripcion"] = "cerrada"
+        self.assertFalse(adaptador.vigente(p, {}))
+
+
+if __name__ == "__main__":
+    unittest.main()

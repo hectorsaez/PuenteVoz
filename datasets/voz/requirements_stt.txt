@@ -1,0 +1,7 @@
+numpy
+scipy
+soundfile
+torch
+openai-whisper
+# Opcional: Wav2Vec2 y el checkpoint ajustado de BETO.
+transformers>=4.45

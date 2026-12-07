@@ -1,0 +1,171 @@
+"""Adaptadores de los modelos seleccionados; la carga se realiza al instanciarlos."""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from .gestor import Prediccion, Propuesta, ResultadoBusqueda
+
+
+INTENCIONES = {
+    "solicitar_actividad", "proporcionar_preferencia", "aceptar_actividad",
+    "rechazar_actividad", "proporcionar_dato", "confirmar_dato", "corregir_dato",
+    "autorizar_almacenamiento", "rechazar_almacenamiento", "autorizar_uso_datos",
+    "rechazar_uso_datos", "cancelar_proceso", "intencion_desconocida",
+}
+
+
+class ClasificadorBETO:
+    """Requiere el checkpoint ajustado y su tokenizador, no el BETO base."""
+
+    def __init__(self, checkpoint: str | Path, dispositivo: str = "cpu"):
+        ruta = Path(checkpoint)
+        if not ruta.is_dir():
+            raise FileNotFoundError(f"Falta el checkpoint ajustado: {ruta}")
+        from transformers import AutoModelForSequenceClassification, AutoTokenizer
+        import torch
+
+        self.torch = torch
+        self.dispositivo = dispositivo
+        self.tokenizador = AutoTokenizer.from_pretrained(
+            ruta, local_files_only=True, trust_remote_code=False)
+        self.modelo = AutoModelForSequenceClassification.from_pretrained(
+            ruta, local_files_only=True, trust_remote_code=False).to(dispositivo)
+        self.modelo.eval()
+        if set(self.modelo.config.id2label.values()) != INTENCIONES:
+            raise ValueError("El checkpoint de BETO no tiene las 13 etiquetas de PuenteVoz.")
+
+    def clasificar(self, texto: str, contexto: str) -> Prediccion:
+        # Misma entrada por pares y longitud máxima del benchmark de BETO.
+        entrada = self.tokenizador(contexto, texto, truncation=True, max_length=128,
+                                   return_tensors="pt").to(self.dispositivo)
+        with self.torch.inference_mode():
+            probs = self.modelo(**entrada).logits.softmax(-1)[0]
+            i = int(probs.argmax().item())
+        return Prediccion(self.modelo.config.id2label[i], float(probs[i].item()))
+
+
+@dataclass(frozen=True)
+class Calibracion:
+    umbral: float
+    margen: float
+
+    def __post_init__(self):
+        if not (-1.01 <= self.umbral <= 1.01 and 0 <= self.margen <= 2.01):
+            raise ValueError("Umbral o margen de similitud no válido.")
+
+    @classmethod
+    def desde_benchmark(cls, ruta: str | Path) -> Calibracion:
+        """Lee los valores completos del JSON exportado por el notebook V2."""
+        datos = json.loads(Path(ruta).read_text(encoding="utf-8"))
+        cfg = datos["resultados"]["e5"]["calibracion"]
+        return cls(float(cfg["umbral"]), float(cfg["margen"]))
+
+
+def _cargar_motor_local():
+    # El motor forma parte del servicio de intención, sin depender de un notebook.
+    import recomendar
+
+    return recomendar
+
+
+FILTROS_IMPLEMENTADOS = {
+    "municipio", "centro_id", "centro", "fecha_actividad", "edad",
+    "precio_maximo", "modalidad", "horario", "accesibilidad",
+}
+
+
+class RecomendadorE5:
+    """Adapta el índice existente y aplica umbral, margen y disponibilidad.
+
+    La referencia semántica puede incluir convocatorias cerradas (contraste
+    entre tipos), pero una propuesta y su aceptación requieren una oferta
+    compatible y abierta. No se fuerza una actividad distinta por ser la única
+    disponible. Esta política integrada requiere una evaluación independiente.
+    """
+
+    def __init__(self, motor: Any, calibracion: Calibracion):
+        if motor.backend != "e5":
+            raise ValueError("El orquestador espera el modelo seleccionado E5-small.")
+        self.motor = motor
+        self.calibracion = calibracion
+        self.reglas = _cargar_motor_local()
+
+    @classmethod
+    def desde_catalogo(cls, ruta: str | Path, calibracion: Calibracion) -> RecomendadorE5:
+        reglas = _cargar_motor_local()
+        motor = reglas.Recomendador(reglas.cargar_catalogo(ruta), backend="e5")
+        return cls(motor, calibracion)
+
+    def _fuente_permitida(self, a: dict[str, Any]) -> bool:
+        url = urlparse(a.get("url_fuente") or "")
+        return (a.get("origen") == "web" and a.get("fuente_validada") is True
+                and bool(a.get("fecha_verificacion"))
+                and url.scheme == "https" and url.hostname in self.reglas.DOMINIOS_PROTOTIPO)
+
+    def buscar(self, peticion: str, filtros: dict[str, Any],
+               tipos_rechazados: set[str]) -> ResultadoBusqueda:
+        if set(filtros) - FILTROS_IMPLEMENTADOS:
+            return ResultadoBusqueda(None, "restriccion_no_soportada")
+        if not peticion.strip():
+            return ResultadoBusqueda(None, "peticion_vacia")
+        disponibles = [
+            a for a in self.motor.actividades
+            if a.get("actividad_tipo_id") not in tipos_rechazados
+            and self.reglas.compatible(a, filtros, permitir_pruebas=False)
+        ]
+        if not disponibles:
+            return ResultadoBusqueda(None, "sin_oferta_disponible")
+        ids_disponibles = {a["id"] for a in disponibles}
+        puntuaciones = self.motor.puntuar(peticion)
+        if len(puntuaciones) != len(self.motor.actividades):
+            return ResultadoBusqueda(None, "puntuaciones_invalidas")
+        referencia = []
+        for a, score in zip(self.motor.actividades, puntuaciones):
+            tipo = a.get("actividad_tipo_id")
+            if not tipo or tipo in tipos_rechazados or not self._fuente_permitida(a):
+                continue
+            if not self.reglas.compatible_ubicacion(a, filtros):
+                continue
+            score = float(score)
+            if not math.isfinite(score):
+                return ResultadoBusqueda(None, "puntuaciones_invalidas")
+            referencia.append((score, a))
+        referencia.sort(key=lambda t: -t[0])
+        if not referencia:
+            return ResultadoBusqueda(None, "sin_referencia")
+        tipo_top = referencia[0][1]["actividad_tipo_id"]
+        # No se ofrece una actividad alternativa simplemente porque la
+        # actividad solicitada esté cerrada. Se respeta el tipo mejor puntuado.
+        opciones = [(score, a) for score, a in referencia
+                    if a["actividad_tipo_id"] == tipo_top and a["id"] in ids_disponibles]
+        if not opciones:
+            return ResultadoBusqueda(None, "mejor_tipo_no_disponible")
+        score, a = opciones[0]
+        siguiente = next((v for v, otro in referencia
+                          if otro["actividad_tipo_id"] != tipo_top), None)
+        margen = score - siguiente if siguiente is not None else 0.0
+        if score < self.calibracion.umbral or margen < self.calibracion.margen:
+            return ResultadoBusqueda(None, "abstencion_semantica")
+        return ResultadoBusqueda(
+            Propuesta(a["id"], tipo_top, a["nombre"], a.get("centro_nombre"),
+                      a.get("fecha_inicio"), a["url_fuente"], a.get("url_tramite"), score),
+            "propuesta",
+        )
+
+    def vigente(self, propuesta: Propuesta, filtros: dict[str, Any]) -> bool:
+        if set(filtros) - FILTROS_IMPLEMENTADOS:
+            return False
+        return any(
+            a["id"] == propuesta.id
+            and a.get("actividad_tipo_id") == propuesta.tipo
+            and a.get("url_fuente") == propuesta.url_fuente
+            and a.get("nombre") == propuesta.nombre
+            and self.reglas.compatible(a, filtros, permitir_pruebas=False)
+            for a in self.motor.actividades
+        )

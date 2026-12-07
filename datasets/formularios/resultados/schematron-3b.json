@@ -1,0 +1,6 @@
+{
+  "modelo": "inference-net/Schematron-3B",
+  "estado": "bloqueado",
+  "evaluados": 0,
+  "motivo": "Dependencias no instaladas: transformers, accelerate, huggingface_hub"
+}

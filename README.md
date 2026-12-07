@@ -18,8 +18,10 @@ audio → ASR (STT) → clasificador de intenciones → orquestador → TTS → 
 
 ## Estado
 
-Proyecto en fase inicial. El clasificador de intenciones y `resolver_pagina` ya son
-módulos en `services/intent/src`; `interprete` los une; el resto de servicios son solo la estructura de carpetas.
+Proyecto en fase de integración. El clasificador inicial de intenciones y
+`resolver_pagina` siguen disponibles en `services/intent/src`; `interprete` los une.
+Además, se han incorporado los modelos y experimentos del equipo para la
+clasificación contextual, recomendación, extracción, voz y orquestación.
 
 | Pieza | Estado |
 |---|---|
@@ -28,7 +30,18 @@ módulos en `services/intent/src`; `interprete` los une; el resto de servicios s
 | `services/intent/src/resolver_pagina/` | Módulo `resolver_pagina` |
 | `services/intent/src/interprete/` | `interpretar(texto)`: une el clasificador con `resolver_pagina` |
 | `notebooks/resolver_pagina.ipynb` | Demo del módulo (necesita claves) |
-| `services/asr`, `orchestrator`, `tts` | Carpetas vacías |
+| `services/orchestrator/src/orquestador/` | Gestor de diálogo con BETO (13 intenciones) y E5-small; requiere checkpoint y calibración |
+| `services/intent/src/recomendar.py` | Recomendador E5-small y referencia TF-IDF |
+| `services/intent/src/extractor.py` | Extractor contextual mediante reglas; benchmark de NuExtract3 aparte |
+| `services/asr/src/asr/` y `services/tts/src/tts/` | Interfaces STT y TTS con adaptadores compartidos en `shared/modelos_voz.py` |
+| `datasets/` | Bancos de evaluación sintéticos, catálogo municipal y scripts de reproducibilidad |
+| `notebooks/PuenteVoz_benchmark_*.ipynb` | Seis notebooks de experimentación |
+
+El flujo conversacional nuevo no sustituye todavía a `interpretar(texto)`.
+La conexión con el localizador de formularios, la selección definitiva de voz
+y las pruebas de inferencia conjunta quedan pendientes. Consulte la
+[guía de modelos integrados](docs/modelos.md) para ejecutar las pruebas,
+preparar los pesos y conocer los resultados anteriores.
 
 ### Intenciones
 
@@ -103,11 +116,13 @@ Los umbrales (0.8 y 0.5) son provisionales y deben ajustarse con casos reales.
 ```
 configs/        configuración
 data/           datos (no se versionan)
+datasets/       benchmarks y catálogo público/sintético reproducible
 docker/         imágenes
 models/         modelos entrenados (no se versionan)
 notebooks/      prototipos y experimentos
 services/       asr · intent (clasificador_intenciones, resolver_pagina) · orchestrator · tts
-shared/         código común
+shared/         adaptadores comunes de voz
+docs/           documentación de integración de modelos
 tests/          tests de integración
 ```
 
@@ -137,7 +152,8 @@ Si una clave se expone, revócala y genera una nueva.
 uv run pytest
 ```
 
-Son offline: no necesitan red ni claves. Cubren el clasificador, `resolver_pagina` y `interprete`.
+Son offline: no necesitan red ni claves. Cubren el clasificador inicial,
+`resolver_pagina`, `interprete`, el orquestador y voz con dobles de modelos.
 
 ### Notebooks
 
@@ -147,6 +163,6 @@ uv run jupyter lab
 
 ## Siguientes pasos
 
-- Implementar la recomendación de eventos (`recommend`) y conectarla en `interprete`.
+- Validar BETO y E5 con el checkpoint ajustado y la calibración original; decidir el punto de entrada común con `interprete`.
 - Sustituir los datos de ejemplo por transcripciones reales del ASR.
-- Definir la interfaz entre el orquestador y los servicios.
+- Conectar el orquestador a voz, extracción contextual y al localizador de formularios sin enviar inscripciones.

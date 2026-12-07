@@ -1,0 +1,122 @@
+[
+  {
+    "id": "gimnasia_suave", "origen": "prueba_sintetica",
+    "nombre": "Gimnasia de mantenimiento", "categoria": "Deporte y salud",
+    "descripcion": "Ejercicio suave en grupo para mejorar la movilidad, el equilibrio y la flexibilidad de las personas mayores.",
+    "entidad": "Centro de prueba", "municipio": "València", "zona": "Centro",
+    "modalidad": "presencial", "horarios": ["lunes y miércoles por la mañana"],
+    "edad_minima": 60, "edad_maxima": null, "precio_euros": 0,
+    "accesibilidad": ["sin escalones"], "requisitos": [], "url_fuente": null,
+    "estado_inscripcion": "abierta", "fuente_validada": true, "fecha_verificacion": "2026-12-04"
+  },
+  {
+    "id": "natacion_mayores", "origen": "prueba_sintetica",
+    "nombre": "Natación para mayores", "categoria": "Deporte acuático",
+    "descripcion": "Sesiones de natación y ejercicio en piscina para adultos mayores, con monitor y movimientos adaptados.",
+    "entidad": "Centro de prueba", "municipio": "València", "zona": "Centro",
+    "modalidad": "presencial", "horarios": ["martes y jueves por la mañana"],
+    "edad_minima": 60, "edad_maxima": null, "precio_euros": 15,
+    "accesibilidad": [], "requisitos": [], "url_fuente": null,
+    "estado_inscripcion": "abierta", "fuente_validada": true, "fecha_verificacion": "2026-12-04"
+  },
+  {
+    "id": "yoga", "origen": "prueba_sintetica",
+    "nombre": "Yoga y relajación", "categoria": "Bienestar",
+    "descripcion": "Clases de yoga suave, respiración, estiramientos y relajación para principiantes.",
+    "entidad": "Centro de prueba", "municipio": "València", "zona": "Benimaclet",
+    "modalidad": "presencial", "horarios": ["viernes por la tarde"],
+    "edad_minima": 18, "edad_maxima": null, "precio_euros": 10,
+    "accesibilidad": [], "requisitos": [], "url_fuente": null,
+    "estado_inscripcion": "abierta", "fuente_validada": true, "fecha_verificacion": "2026-12-04"
+  },
+  {
+    "id": "informatica", "origen": "prueba_sintetica",
+    "nombre": "Informática básica", "categoria": "Formación digital",
+    "descripcion": "Aprender a utilizar el ordenador, el teléfono móvil, internet y el correo electrónico desde cero.",
+    "entidad": "Centro de prueba", "municipio": "València", "zona": "Ruzafa",
+    "modalidad": "presencial", "horarios": ["lunes por la tarde"],
+    "edad_minima": 60, "edad_maxima": null, "precio_euros": 0,
+    "accesibilidad": ["sin escalones"], "requisitos": [], "url_fuente": null,
+    "estado_inscripcion": "abierta", "fuente_validada": true, "fecha_verificacion": "2026-12-04"
+  },
+  {
+    "id": "pintura", "origen": "prueba_sintetica",
+    "nombre": "Taller de pintura y dibujo", "categoria": "Arte y creatividad",
+    "descripcion": "Taller artístico para aprender técnicas de pintura, dibujo y expresión creativa.",
+    "entidad": "Centro de prueba", "municipio": "València", "zona": "Centro",
+    "modalidad": "presencial", "horarios": ["miércoles por la tarde"],
+    "edad_minima": 18, "edad_maxima": null, "precio_euros": 5,
+    "accesibilidad": [], "requisitos": [], "url_fuente": null,
+    "estado_inscripcion": "abierta", "fuente_validada": true, "fecha_verificacion": "2026-12-04"
+  },
+  {
+    "id": "teatro", "origen": "prueba_sintetica",
+    "nombre": "Grupo de teatro", "categoria": "Cultura y socialización",
+    "descripcion": "Interpretación, expresión oral y actividades teatrales en grupo para conocer gente y participar en actuaciones.",
+    "entidad": "Centro de prueba", "municipio": "València", "zona": "Centro",
+    "modalidad": "presencial", "horarios": ["jueves por la tarde"],
+    "edad_minima": 60, "edad_maxima": null, "precio_euros": 0,
+    "accesibilidad": [], "requisitos": [], "url_fuente": null,
+    "estado_inscripcion": "abierta", "fuente_validada": true, "fecha_verificacion": "2026-12-04"
+  },
+  {
+    "id": "ingles", "origen": "prueba_sintetica",
+    "nombre": "Inglés para principiantes", "categoria": "Idiomas",
+    "descripcion": "Curso de conversación y aprendizaje de inglés básico para personas mayores sin experiencia previa.",
+    "entidad": "Centro de prueba", "municipio": "València", "zona": "Algirós",
+    "modalidad": "presencial", "horarios": ["martes por la mañana"],
+    "edad_minima": 60, "edad_maxima": null, "precio_euros": 20,
+    "accesibilidad": [], "requisitos": [], "url_fuente": null,
+    "estado_inscripcion": "abierta", "fuente_validada": true, "fecha_verificacion": "2026-12-04"
+  },
+  {
+    "id": "fotografia", "origen": "prueba_sintetica",
+    "nombre": "Fotografía con el móvil", "categoria": "Arte y tecnología",
+    "descripcion": "Aprender a tomar fotografías con el teléfono, mejorar las imágenes y crear un álbum digital.",
+    "entidad": "Centro de prueba", "municipio": "València", "zona": "Ruzafa",
+    "modalidad": "presencial", "horarios": ["sábado por la mañana"],
+    "edad_minima": 60, "edad_maxima": null, "precio_euros": 0,
+    "accesibilidad": [], "requisitos": [], "url_fuente": null,
+    "estado_inscripcion": "abierta", "fuente_validada": true, "fecha_verificacion": "2026-12-04"
+  },
+  {
+    "id": "memoria", "origen": "prueba_sintetica",
+    "nombre": "Taller de memoria", "categoria": "Estimulación cognitiva",
+    "descripcion": "Juegos y actividades para ejercitar la memoria, la concentración y la agilidad mental.",
+    "entidad": "Centro de prueba", "municipio": "València", "zona": "Benimaclet",
+    "modalidad": "presencial", "horarios": ["miércoles por la mañana"],
+    "edad_minima": 60, "edad_maxima": null, "precio_euros": 0,
+    "accesibilidad": [], "requisitos": [], "url_fuente": null,
+    "estado_inscripcion": "abierta", "fuente_validada": true, "fecha_verificacion": "2026-12-04"
+  },
+  {
+    "id": "paseos", "origen": "prueba_sintetica",
+    "nombre": "Grupo de paseos saludables", "categoria": "Deporte al aire libre",
+    "descripcion": "Caminatas tranquilas y paseos en grupo por parques de la ciudad para mantener una vida activa y conocer gente.",
+    "entidad": "Centro de prueba", "municipio": "Burjassot", "zona": null,
+    "modalidad": "presencial", "horarios": ["lunes por la mañana"],
+    "edad_minima": 18, "edad_maxima": null, "precio_euros": 0,
+    "accesibilidad": [], "requisitos": [], "url_fuente": null,
+    "estado_inscripcion": "abierta", "fuente_validada": true, "fecha_verificacion": "2026-12-04"
+  },
+  {
+    "id": "informatica_cerrada", "origen": "prueba_sintetica",
+    "nombre": "Curso de ordenador e internet", "categoria": "Formación digital",
+    "descripcion": "Curso de ordenador, internet y correo electrónico para principiantes.",
+    "entidad": "Centro de prueba", "municipio": "València", "zona": "Centro",
+    "modalidad": "presencial", "horarios": ["lunes por la tarde"],
+    "edad_minima": 60, "edad_maxima": null, "precio_euros": 0,
+    "accesibilidad": [], "requisitos": [], "url_fuente": null,
+    "estado_inscripcion": "cerrada", "fuente_validada": true, "fecha_verificacion": "2026-12-04"
+  },
+  {
+    "id": "yoga_no_verificado", "origen": "prueba_sintetica",
+    "nombre": "Yoga gratuito", "categoria": "Bienestar",
+    "descripcion": "Yoga gratuito y relajación por la mañana.",
+    "entidad": "Centro de prueba", "municipio": "València", "zona": "Centro",
+    "modalidad": "presencial", "horarios": ["viernes por la mañana"],
+    "edad_minima": 18, "edad_maxima": null, "precio_euros": 0,
+    "accesibilidad": [], "requisitos": [], "url_fuente": null,
+    "estado_inscripcion": "desconocida", "fuente_validada": false, "fecha_verificacion": null
+  }
+]

@@ -1,0 +1,132 @@
+"""Pruebas funcionales sin descargar pesos ni acceder a grabaciones reales."""
+
+import io
+import json
+import sys
+import tempfile
+import types
+import unittest
+import wave
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+
+import modelos_voz as mv
+import stt_benchmark as stt
+import tts_benchmark as tts
+from voz_comun import acierto_criticos,distancia,errores_texto,ruido_snr
+
+
+BASE=Path(__file__).parent
+BANCO=json.loads((BASE/"banco_voz.json").read_text())
+
+
+def onda():
+    return (.1*np.sin(np.arange(16000)*.05)).astype(np.float32)
+
+
+class WhisperDoble:
+    def __init__(self,*args):
+        self.parametros_mib=1
+        self.n=0
+    def transcribir(self,x):
+        self.n+=1
+        return "hola" if np.any(x) else ""
+
+
+class Verificacion(unittest.TestCase):
+    def test_audio_pcm_y_mono(self):
+        x=np.column_stack([np.ones(8000,dtype=np.int16)*16384]*2)
+        y=mv.audio_mono(x,8000)
+        self.assertEqual(len(y),16000)
+        self.assertAlmostEqual(float(np.median(y)),.5,places=2)
+        with self.assertRaises(ValueError): mv.audio_mono(x,0)
+        with self.assertRaises(ValueError): mv.audio_mono(np.array([np.nan]),16000)
+
+    def test_wav_serializable(self):
+        b=mv.audio_a_wav(onda(),16000)
+        with wave.open(io.BytesIO(b),"rb") as w:
+            self.assertEqual((w.getnchannels(),w.getframerate(),w.getsampwidth()),(1,16000,2))
+        x,sr=mv.leer_audio(b)
+        np.testing.assert_allclose(mv.audio_mono(x,sr),onda(),atol=5e-5)
+        with self.assertRaises(ValueError): mv.audio_a_wav(np.zeros(10),16000)
+
+    def test_api_stt(self):
+        with patch.object(mv,"Whisper",WhisperDoble):
+            m=mv.STT("small","cpu",max_segundos=2)
+            self.assertEqual(m.transcribir(onda()),"hola")
+            self.assertEqual(m.transcribir_archivo(mv.audio_a_wav(onda(),16000)),"hola")
+            with self.assertRaises(ValueError): m.transcribir(np.ones(48000))
+            self.assertEqual(m.modelo.n,2)
+
+    def test_api_tts(self):
+        with patch.object(mv,"cargar_piper",return_value=(object(),1)), patch.object(mv,"piper_sintetizar",return_value=(onda(),16000)):
+            m=mv.TTS("piper","cpu")
+            self.assertTrue(m.sintetizar_wav("Hola").startswith(b"RIFF"))
+            with self.assertRaises(ValueError): m.sintetizar("")
+
+    def test_metricas(self):
+        self.assertEqual(distancia(["a","b"],["a","c"]),1)
+        self.assertEqual(acierto_criticos("prueba@example.invalid",[["prueba arroba example punto invalid"]]),(1,1))
+        self.assertEqual(acierto_criticos("guardes",[["no guardes"]]),(0,1))
+        self.assertTrue(errores_texto("", "hola")["alucinacion_sin_voz"])
+        self.assertFalse(errores_texto("", "")["alucinacion_sin_voz"])
+
+    def test_ruido_reproducible(self):
+        a=onda(); b=ruido_snr(a,10,42)
+        np.testing.assert_array_equal(b,ruido_snr(a,10,42))
+        snr=10*np.log10(np.mean(a*a)/np.mean((b-a)**2))
+        self.assertAlmostEqual(float(snr),10,places=2)
+
+    def test_corpus_edades(self):
+        rows=[
+            {"age":"sixties","accent":"España","client_id":"a","sentence":"uno"},
+            {"age":"seventies","accent":"España","client_id":"a","sentence":"dos"},
+            {"age":"eighties","accent":"España","client_id":"b","sentence":"tres"},
+            {"age":"thirties","accent":"España","client_id":"c","sentence":"cuatro"},
+            {"age":"fifties","accent":"México","client_id":"d","sentence":"cinco"},
+            {"age":"twenties","accent":"España","client_id":"e","sentence":"seis"},
+            {"age":None,"accent":"España","client_id":"f","sentence":"siete"},
+        ]
+        for r in rows: r["audio"]={"array":onda(),"sampling_rate":16000}
+        class DatasetDoble(list):
+            def cast_column(self,*args): return self
+            def shuffle(self,**kwargs): return self
+        fake=types.ModuleType("datasets")
+        fake.Audio=lambda **kwargs: object()
+        fake.load_dataset=lambda *args,**kwargs: DatasetDoble(rows)
+        with patch.dict(sys.modules,{"datasets":fake}):
+            muestras,info=stt.corpus_edades("fixture",2,True,42,100,1)
+        self.assertEqual(info["reales_por_grupo"],{"60+":2,"20-59":2})
+        self.assertEqual(info["locutores_observados"],{"60+":2,"20-59":2})
+        self.assertTrue(all("client_id" not in m for m in muestras))
+        self.assertEqual(len(stt.condiciones_audio(muestras,True,10,42)),10)
+
+    def test_resultado_escucha_solo_bloques_completos(self):
+        clave=[{"codigo":"A","modelo":"piper","id":"T01"},
+               {"codigo":"B","modelo":"kokoro","id":"T01"}]
+        rows=[
+            {"evaluador_id":"fixture1","grupo_edad":"60+","codigo":c,"claridad":4,
+             "naturalidad":3,"ritmo":5,"comprension":1} for c in ("A","B")]
+        rows.append({"evaluador_id":"fixture2","grupo_edad":"20-59","codigo":"A",
+                     "claridad":4,"naturalidad":3,"ritmo":5,"comprension":0})
+        with tempfile.TemporaryDirectory() as tmp:
+            ruta=Path(tmp)/"test.csv"
+            pd.DataFrame(rows).to_csv(ruta,index=False)
+            _,r=tts.evaluar_valoraciones(ruta,clave)
+            self.assertEqual(len(r),2)
+            self.assertEqual(set(r["grupo_edad"]),{"60+"})
+            pd.DataFrame(rows[-1:]).to_csv(ruta,index=False)
+            _,r=tts.evaluar_valoraciones(ruta,clave)
+            self.assertTrue(r.empty)
+
+    def test_banco_voz(self):
+        self.assertEqual(len(BANCO["stt"]),24)
+        self.assertEqual(len(BANCO["tts"]),18)
+        self.assertEqual(len({x["intencion"] for x in BANCO["stt"]}),13)
+
+
+if __name__=="__main__":
+    unittest.main(verbosity=2)

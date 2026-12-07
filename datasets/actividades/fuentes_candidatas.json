@@ -1,0 +1,92 @@
+[
+  {
+    "id": "valencia_cmapm",
+    "entidad": "Ajuntament de València",
+    "url": "https://www.valencia.es/cas/inicio/-/content/servicios-municipales-3?uid=47510B5AD36DD019C1258025003C9864",
+    "tipo": "informacion_general",
+    "interes": "Talleres, cultura, ocio y actividad física para mayores de 60 años.",
+    "observacion": "La página describe actividades de los centros; hacen falta fichas concretas y vigencia de cada inscripción.",
+    "estado_revision_equipo": "seleccionada_prototipo"
+  },
+  {
+    "id": "valencia_apuntate_talleres",
+    "entidad": "Ajuntament de València",
+    "url": "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=2",
+    "tipo": "listado_actividades",
+    "interes": "Listado de talleres y cursos para mayores, con nombres concretos de actividades.",
+    "observacion": "Adecuado para prototipar la extracción de títulos, pero no se ha verificado una inscripción abierta. El plazo general del programa terminó en mayo.",
+    "estado_revision_equipo": "seleccionada_prototipo"
+  },
+  {
+    "id": "valencia_programa_mayores_2026_2027",
+    "entidad": "Ajuntament de València",
+    "url": "https://www.valencia.es/cas/inicio/-/content/programa-actividades-mayores-2026-2027",
+    "tipo": "programa",
+    "interes": "Actividades gratuitas de ocio, cultura y ejercicio.",
+    "observacion": "El plazo general publicado (11–25 de mayo de 2026) ya terminó. No recomendar sin localizar una convocatoria vigente.",
+    "estado_revision_equipo": "seleccionada_prototipo"
+  },
+  {
+    "id": "valencia_cmapm_directorio",
+    "entidad": "Ajuntament de València",
+    "url": "https://www.valencia.es/documents/d/guest/listado-cmapm-1-pdf",
+    "tipo": "directorio_centros",
+    "interes": "Directorio de los 51 CMAPM, con direcciones y teléfonos.",
+    "observacion": "Utilizar la versión de octubre de 2026 como referencia de ubicación, no como prueba de disponibilidad de actividades.",
+    "estado_revision_equipo": "seleccionada_prototipo"
+  },
+  {
+    "id": "valencia_cmapm_programa_pdf",
+    "entidad": "Ajuntament de València",
+    "url": "https://www.valencia.es/documents/d/guest/20260506-castellano-pdf",
+    "tipo": "programa_pdf",
+    "interes": "Relación de actividades y centros que las ofrecen, visitas culturales y requisitos.",
+    "observacion": "El programa anual tiene un plazo general de inscripción cerrado. Respetar los periodos individuales de las nuevas convocatorias.",
+    "estado_revision_equipo": "seleccionada_prototipo"
+  },
+  {
+    "id": "valencia_convocatoria_circo_2026",
+    "entidad": "Ajuntament de València",
+    "url": "https://www.valencia.es/cas/campa%C3%B1as-municipales/-/content/circo-actividades-personas-mayores",
+    "tipo": "convocatoria",
+    "interes": "Celebración intergeneracional de Navidad, con inscripción del 7 al 17 de diciembre de 2026.",
+    "observacion": "Caso candidato para la demostración del 10 de diciembre. Verificar el formulario y la vigencia cuando se abra el plazo.",
+    "estado_revision_equipo": "seleccionada_prototipo"
+  },
+  {
+    "id": "valencia_apuntate_socioculturales",
+    "entidad": "Ajuntament de València",
+    "url": "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4",
+    "tipo": "portal_inscripcion",
+    "interes": "Portal municipal de actividades socioculturales, incluida la celebración navideña.",
+    "observacion": "Comprobar el flujo público de inscripción sin acceder a cuentas ni enviar datos. No asumir que todas las actividades listadas están abiertas.",
+    "estado_revision_equipo": "seleccionada_prototipo"
+  },
+  {
+    "id": "valencia_convocatoria_semana_mayores_2026",
+    "entidad": "Ajuntament de València",
+    "url": "https://www.valencia.es/cas/mayores/inicio/-/content/actividades-semana-mayores",
+    "tipo": "convocatoria",
+    "interes": "Actividades culturales y recreativas de noviembre de 2026.",
+    "observacion": "Plazo cerrado el 8 de noviembre de 2026. Referencia documental, no actividad disponible.",
+    "estado_revision_equipo": "seleccionada_prototipo"
+  },
+  {
+    "id": "fdm_valencia",
+    "entidad": "Fundación Deportiva Municipal de València",
+    "url": "https://www.fdmvalencia.es/es/la-fundacion/programas/actividades-en-instalaciones-deportivas-municipales/",
+    "tipo": "programa",
+    "interes": "Actividades deportivas dirigidas, gimnasia suave, yoga, natación y otros cursos.",
+    "observacion": "La página general no acredita plazas ni horarios concretos. Hay que consultar las actividades de cada instalación.",
+    "estado_revision_equipo": "no_seleccionada_prototipo"
+  },
+  {
+    "id": "upv_agora_plus_60",
+    "entidad": "Universitat Politècnica de València",
+    "url": "https://www.upv.es/entidades/acdl/cursos-idiomas-plus-60-2-2/",
+    "tipo": "programa",
+    "interes": "Cursos de inglés y talleres de lengua y cultura para mayores de 60 años.",
+    "observacion": "La matrícula del segundo cuatrimestre se anuncia del 10 de diciembre de 2026 al 12 de enero de 2027; hay que verificarla antes de recomendar.",
+    "estado_revision_equipo": "no_seleccionada_prototipo"
+  }
+]

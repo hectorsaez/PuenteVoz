@@ -1,0 +1,42 @@
+[
+  {
+    "id": "cmapm_navidad_circo_2026",
+    "actividad_tipo_id": "circo_navidad",
+    "nombre": "Celebración intergeneracional de Navidad: circo Wonderland",
+    "categoria": "Cultura, ocio y convivencia familiar",
+    "descripcion": "Representación circense navideña y jornada de convivencia de personas mayores con sus nietos.",
+    "direccion_sede": "Avenida de Pío Baroja, 82, València (frente al Bioparc)",
+    "horarios": ["28 de diciembre a las 16:30 (tarde)"],
+    "fecha_inicio": "2026-12-28",
+    "fecha_fin": "2026-12-28",
+    "fecha_apertura_inscripcion": "2026-12-07",
+    "fecha_limite_inscripcion": "2026-12-17",
+    "precio_euros": null,
+    "requisitos": ["Mayor de 60 años según la convocatoria", "Empadronamiento en València", "Ser jubilado/a o pensionista"],
+    "url_fuente": "https://www.valencia.es/cas/campa%C3%B1as-municipales/-/content/circo-actividades-personas-mayores",
+    "url_tramite": "https://www.valencia.es/apuntate-online/",
+    "estado_inscripcion": "proxima",
+    "fecha_verificacion": "2026-12-04",
+    "observaciones": "Plazo futuro publicado. Se requiere comprobación de la apertura y del formulario una vez iniciado el plazo. No se presume disponibilidad de invitaciones ni se realizará una inscripción."
+  },
+  {
+    "id": "cmapm_semana_mayores_2026",
+    "actividad_tipo_id": "semana_mayores",
+    "nombre": "Semana de las Personas Mayores",
+    "categoria": "Cultura, ocio y convivencia",
+    "descripcion": "Programa de cine, turismo urbano, teatro, actuaciones musicales y clausura con baile.",
+    "direccion_sede": null,
+    "horarios": [],
+    "fecha_inicio": "2026-11-16",
+    "fecha_fin": "2026-11-20",
+    "fecha_apertura_inscripcion": "2026-10-26",
+    "fecha_limite_inscripcion": "2026-11-08",
+    "precio_euros": null,
+    "requisitos": ["Mayor de 60 años según la convocatoria", "Empadronamiento en València", "Ser jubilado/a o pensionista"],
+    "url_fuente": "https://www.valencia.es/cas/mayores/inicio/-/content/actividades-semana-mayores",
+    "url_tramite": "https://www.valencia.es/apuntate-online/",
+    "estado_inscripcion": "cerrada",
+    "fecha_verificacion": "2026-12-04",
+    "observaciones": "Convocatoria pasada, conservada para evaluación y referencia."
+  }
+]
