@@ -1,0 +1,41 @@
+{
+  "fecha_verificacion": "2026-12-04",
+  "fuente_directorio": "https://www.valencia.es/documents/d/guest/listado-cmapm-1-pdf",
+  "fuente_programa": "https://www.valencia.es/documents/d/guest/20260506-castellano-pdf",
+  "fuente_condiciones": "https://www.valencia.es/cas/inicio/-/content/programa-actividades-mayores-2026-2027",
+  "url_tramite": "https://www.valencia.es/apuntate-online/",
+  "fecha_apertura_inscripcion": "2026-05-11",
+  "fecha_limite_inscripcion": "2026-05-25",
+  "requisitos": ["Mayor de 60 años según el texto del programa", "Empadronamiento en València", "Ser jubilado/a o pensionista", "Disponer de correo electrónico", "Solo una actividad de cada tipo"],
+  "otras_sedes": {
+    "escuela_jardineria_malilla": {"nombre": "Escuela Municipal de Jardinería — Parque Urbano Malilla", "direccion": "C/ Ingeniero Joaquín Benlloch, s/n"},
+    "escuela_jardineria_suarez": {"nombre": "Escuela Municipal de Jardinería", "direccion": "C/ Antonio Suárez, 7"},
+    "jubilados_ayuntamiento": {"nombre": "Jubilados Ayuntamiento", "direccion": "C/ Amadeu de Savoia, 11"}
+  },
+  "actividades": [
+    {"tipo_id": "pintura_oleo", "nombre": "Pintura al óleo", "categoria": "Arte y creatividad", "grupo": "taller_curso", "centros": [3,5,7,18,22,23,24,30]},
+    {"tipo_id": "informatica", "nombre": "Informática", "categoria": "Formación digital", "grupo": "taller_curso", "centros": [1,7,9,11,12,16,17,20,26,27,34,36,37,39,43,47,48]},
+    {"tipo_id": "pintura_tela", "nombre": "Pintura sobre tela", "categoria": "Arte y creatividad", "grupo": "taller_curso", "centros": [20,27,29]},
+    {"tipo_id": "munecas_lana", "nombre": "Muñecas de lana", "categoria": "Artesanía", "grupo": "taller_curso", "centros": [33,45]},
+    {"tipo_id": "porcelana_rusa", "nombre": "Porcelana rusa", "categoria": "Artesanía", "grupo": "taller_curso", "centros": [40]},
+    {"tipo_id": "fotografia_digital", "nombre": "Fotografía digital", "categoria": "Arte y tecnología", "grupo": "taller_curso", "centros": [14,6,9,13,25,32,37,43,44,46,47,48,49]},
+    {"tipo_id": "ingles", "nombre": "Inglés", "categoria": "Idiomas", "grupo": "taller_curso", "centros": [26,31,42,50]},
+    {"tipo_id": "bolillos", "nombre": "Bolillos", "categoria": "Artesanía", "grupo": "taller_curso", "centros": [21,22,28,51]},
+    {"tipo_id": "coro", "nombre": "Coro", "categoria": "Música y cultura", "grupo": "taller_curso", "centros": [9,16,31]},
+    {"tipo_id": "esmaltes", "nombre": "Esmaltes", "categoria": "Artesanía", "grupo": "taller_curso", "centros": [26]},
+    {"tipo_id": "jardineria", "nombre": "Jardinería", "categoria": "Naturaleza y ocio", "grupo": "taller_curso", "centros": [], "otras_sedes": ["escuela_jardineria_malilla"]},
+    {"tipo_id": "arte_floral", "nombre": "Arte floral", "categoria": "Arte y creatividad", "grupo": "taller_curso", "centros": [], "otras_sedes": ["escuela_jardineria_suarez"]},
+    {"tipo_id": "teatro", "nombre": "Teatro", "categoria": "Cultura y socialización", "grupo": "taller_curso", "centros": [36]},
+    {"tipo_id": "gimnasia_mantenimiento", "nombre": "Gimnasia de mantenimiento", "categoria": "Actividad física", "grupo": "actividad_fisica", "centros": [2,3,4,5,6,7,8,9,10,11,13,12,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,42,45,46,47,48,49,50,51]},
+    {"tipo_id": "yoga", "nombre": "Yoga", "categoria": "Actividad física", "grupo": "actividad_fisica", "centros": [6,9,22,25,32]},
+    {"tipo_id": "taichi", "nombre": "Taichí", "categoria": "Actividad física", "grupo": "actividad_fisica", "centros": [2,8,12,14,20,29]},
+    {"tipo_id": "baile_linea", "nombre": "Baile en línea", "categoria": "Actividad física y baile", "grupo": "actividad_fisica", "centros": [12,13,16,24]},
+    {"tipo_id": "bailes_salon", "nombre": "Bailes de salón", "categoria": "Actividad física y baile", "grupo": "actividad_fisica", "centros": [1,20,24,27,35,36,42,51]}
+  ],
+  "visitas": [
+    {"tipo_id": "visita_elche", "destino": "Elche", "descripcion": "Recorrido cultural en tren turístico y visitas a la basílica de Santa María, el palacio de Altamira y el Museo Casa de la Festa.", "sesiones": [["2026-10-15",33],["2026-10-20",41],["2026-10-22",12],["2026-10-27",38],["2026-10-29",19],["2026-11-03",9],["2026-11-05",42],["2026-12-01",32],["2026-12-03",46],["2026-12-10",51],["2026-12-15",36],["2026-12-17",49],["2027-01-12",3],["2027-01-14",44]]},
+    {"tipo_id": "visita_peniscola", "destino": "Peñíscola", "descripcion": "Visita del casco histórico, sus murallas y espacios del entorno del castillo y el Museo del Mar.", "sesiones": [["2026-11-10",27],["2026-11-12",30],["2026-11-17",22],["2026-11-19",20],["2026-11-24",6],["2026-11-26",35],["2027-01-19",8],["2027-01-21",4],["2027-01-26",28],["2027-01-28",2],["2027-02-02",43],["2027-02-04",5]]},
+    {"tipo_id": "visita_busot", "destino": "Busot", "descripcion": "Itinerario por el centro histórico, arte mural, cuevas de Canelobre, castillo y espacios culturales de Busot.", "sesiones": [["2027-02-09",14],["2027-02-11","jubilados_ayuntamiento"],["2027-02-16",39],["2027-02-18",17],["2027-02-23",18],["2027-02-25",40],["2027-03-02",21],["2027-04-15",45],["2027-04-20",50],["2027-04-22",25],["2027-04-27",37],["2027-04-29",31],["2027-05-04",1],["2027-05-06",15]]},
+    {"tipo_id": "visita_anna", "destino": "Anna", "descripcion": "Recorrido por el patrimonio, el palacio de los Condes de Cervellón y los parajes naturales de Anna.", "sesiones": [["2027-03-04",23],["2027-03-09",24],["2027-03-23",26],["2027-04-06",47],["2027-04-08",29],["2027-04-13",34],["2027-05-11",13],["2027-05-13",11],["2027-05-18",48],["2027-05-20",7],["2027-05-25",16],["2027-05-27",10]]}
+  ]
+}

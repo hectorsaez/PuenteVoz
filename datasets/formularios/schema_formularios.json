@@ -1,0 +1,58 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": [
+    "campos"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "campos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id_campo",
+          "tipo_dato"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id_campo": {
+            "type": "string",
+            "description": "ID de un control presente en la entrada, sin inventar."
+          },
+          "tipo_dato": {
+            "type": "string",
+            "enum": [
+              "nombre",
+              "apellidos",
+              "nombre_completo",
+              "dni",
+              "fecha_nacimiento",
+              "edad",
+              "telefono",
+              "email",
+              "direccion",
+              "codigo_postal",
+              "localidad",
+              "provincia",
+              "actividad",
+              "fecha_actividad",
+              "horario",
+              "centro",
+              "nivel",
+              "numero_plazas",
+              "observaciones",
+              "preferencia_contacto",
+              "consentimiento_privacidad",
+              "consentimiento_comercial",
+              "aceptar_condiciones",
+              "dato_no_permitido",
+              "desconocido"
+            ],
+            "description": "Significado semántico del campo; desconocido si no se puede determinar."
+          }
+        }
+      }
+    }
+  }
+}

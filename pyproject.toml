@@ -20,5 +20,5 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["services/intent/src"]
-testpaths = ["services/intent/tests"]
+pythonpath = ["services/intent/src", "services/orchestrator/src", "services/asr/src", "services/tts/src", "shared", "datasets/voz"]
+testpaths = ["services/intent/tests", "services/orchestrator/tests", "datasets/voz/test_voz.py"]

@@ -1,0 +1,36 @@
+{
+  "auditoria": {
+    "estado": "ok",
+    "formularios_verificados": 40,
+    "campos_verificados": 225,
+    "pruebas_negativas": "ok",
+    "nota": "Verificación del evaluador con el gold, no evaluación de un modelo."
+  },
+  "modelos": [
+    {
+      "modelo": "inference-net/Schematron-3B",
+      "estado": "bloqueado",
+      "evaluados": 0,
+      "motivo": "Dependencias no instaladas: transformers, accelerate, huggingface_hub"
+    },
+    {
+      "modelo": "numind/NuExtract3",
+      "estado": "bloqueado",
+      "evaluados": 0,
+      "motivo": "Dependencias no instaladas: transformers, accelerate, huggingface_hub"
+    },
+    {
+      "modelo": "numind/NuExtract-2.0-2B",
+      "estado": "bloqueado",
+      "evaluados": 0,
+      "motivo": "Dependencias no instaladas: transformers, accelerate, huggingface_hub"
+    },
+    {
+      "modelo": "numind/NuExtract-1.5-tiny",
+      "estado": "bloqueado",
+      "evaluados": 0,
+      "motivo": "Dependencias no instaladas: transformers, accelerate, huggingface_hub"
+    }
+  ],
+  "limite": 40
+}

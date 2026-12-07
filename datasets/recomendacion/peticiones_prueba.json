@@ -1,0 +1,17 @@
+[
+  {"peticion": "Quiero apuntarme a un curso de informática", "esperadas": ["informatica"]},
+  {"peticion": "Me cuesta manejar el ordenador y me gustaría aprender", "esperadas": ["informatica"]},
+  {"peticion": "Quiero aprender a enviar correos electrónicos", "esperadas": ["informatica"]},
+  {"peticion": "Me gustaría hacer ejercicio suave para moverme mejor", "esperadas": ["gimnasia_suave"]},
+  {"peticion": "Quiero estirar y relajarme", "esperadas": ["yoga", "gimnasia_suave"]},
+  {"peticion": "Me gustaría nadar en una piscina", "esperadas": ["natacion_mayores"]},
+  {"peticion": "Quiero aprender a dibujar cuadros", "esperadas": ["pintura"]},
+  {"peticion": "Quisiera hacer algo artístico con pinceles", "esperadas": ["pintura"]},
+  {"peticion": "Quiero hacer teatro con otras personas", "esperadas": ["teatro"]},
+  {"peticion": "Me gustaría aprender otro idioma, sobre todo inglés", "esperadas": ["ingles"]},
+  {"peticion": "Quiero aprender a hacer mejores fotos con el móvil", "esperadas": ["fotografia"]},
+  {"peticion": "Quiero ejercicios que me ayuden a recordar cosas", "esperadas": ["memoria"]},
+  {"peticion": "Me gustaría hacer caminatas con un grupo", "esperadas": ["paseos"]},
+  {"peticion": "Quiero un deporte por la mañana que no me cueste dinero", "filtros": {"precio_maximo": 0, "horario": "mañana", "municipio": "València", "edad": 70}, "esperadas": ["gimnasia_suave"]},
+  {"peticion": "Quiero un curso de informática gratis en Valencia", "filtros": {"precio_maximo": 0, "municipio": "Valencia"}, "esperadas": ["informatica"]}
+]

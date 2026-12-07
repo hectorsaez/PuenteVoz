@@ -1,0 +1,6 @@
+{
+  "modelo": "numind/NuExtract-1.5-tiny",
+  "estado": "bloqueado",
+  "evaluados": 0,
+  "motivo": "Dependencias no instaladas: transformers, accelerate, huggingface_hub"
+}
