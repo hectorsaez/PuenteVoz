@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f3a5f">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icono-192.png">
+  <title>PuenteVoz</title>
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <header><h1>PuenteVoz</h1><button id="nueva" type="button">Nueva conversación</button></header>
+  <main id="chat" aria-live="polite"></main>
+  <footer>
+    <p id="estado" role="status"></p>
+    <button id="hablar" type="button" aria-label="Pulsa para hablar">🎤 Pulsa para hablar</button>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>
