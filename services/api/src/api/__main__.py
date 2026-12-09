@@ -15,6 +15,11 @@ import secrets
 from pathlib import Path
 
 PRESENTACION = "{url}/#t={token}"
+# Sesga a Whisper hacia el vocabulario esperado (eventos, trámites y verbos de petición).
+PROMPT_STT = ("Conversación en español de España con un asistente de voz para apuntarse a eventos y "
+              "actividades (maratón de Valencia, concierto, carrera popular, torneo, festival, feria, "
+              "taller, curso, excursión, entradas, inscripción) y para hacer trámites: renovar el DNI, "
+              "pasaporte, empadronamiento, certificado, NIE, cita previa, Seguridad Social.")
 
 
 def main():
@@ -23,6 +28,11 @@ def main():
     p.add_argument("--resumen-benchmark", required=True, type=Path)
     p.add_argument("--catalogo", type=Path, default=Path("datasets/actividades/catalogo_cmapm.json"))
     p.add_argument("--stt", default="small", help="tiny, base, small, turbo o wav2vec2")
+    p.add_argument("--stt-prompt", default=PROMPT_STT,
+                   help="Vocabulario esperado para Whisper (cadena vacía = sin prompt).")
+    p.add_argument("--haces", type=int, default=5, help="Haces de la búsqueda de Whisper (1 = voraz, más rápido).")
+    p.add_argument("--depurar", action="store_true",
+                   help="Registra transcripciones y predicciones de BETO (contiene lo que dice el usuario).")
     p.add_argument("--dispositivo", choices=["auto", "cpu", "cuda"], default="auto")
     p.add_argument("--modelo-e5-local", type=Path)
     p.add_argument("--sin-web", action="store_true", help="Solo catálogo municipal, sin búsqueda en internet.")
@@ -52,13 +62,21 @@ def main():
     gestor = crear_orquestador_prototipo(
         args.checkpoint_beto, args.catalogo, Calibracion.desde_benchmark(args.resumen_benchmark),
         "cuda" if args.dispositivo == "cuda" else "cpu", modelo_e5_local=ruta_e5, web=not args.sin_web)
-    stt = STT(args.stt, args.dispositivo)
+    stt = STT(args.stt, args.dispositivo, prompt=args.stt_prompt or None, beam_size=args.haces)
+    transcriptor = transcriptor_de_stt(stt, leer_audio)
+    if args.depurar:
+        import logging
+        from .depuracion import ClasificadorRegistrado, transcriptor_registrado
+        logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+        logging.getLogger("api.depuracion").setLevel(logging.INFO)
+        gestor.clasificador = ClasificadorRegistrado(gestor.clasificador)
+        transcriptor = transcriptor_registrado(transcriptor)
     token = None if args.sin_token else (os.environ.get("PUENTEVOZ_TOKEN") or secrets.token_urlsafe(16))
     sintetizador = None
     if not args.sin_voz:
         tts = TTS("piper")  # voz local, sin enviar texto a servicios externos
         sintetizador = tts.sintetizar_wav
-    app = crear_app(transcriptor_de_stt(stt, leer_audio), gestor, token=token, sintetizador=sintetizador)
+    app = crear_app(transcriptor, gestor, token=token, sintetizador=sintetizador)
 
     esquema = "https" if args.ssl_certfile else "http"
     host = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host

@@ -219,3 +219,29 @@ def test_error_de_sintesis_devuelve_422():
     c, _ = sistema_con_voz(sintetizador=falla)
     sid = sesion(c)
     assert c.get(f"/api/sesiones/{sid}/voz", headers=auth()).status_code == 422
+
+
+def test_depuracion_registra_transcripcion_y_prediccion(caplog):
+    import logging
+    from api.depuracion import ClasificadorRegistrado, transcriptor_registrado
+
+    beto = ClasificadorRegistrado(Beto())
+    gestor = Orquestador(beto, Recomendador())
+    app = crear_app(transcriptor_registrado(lambda a: "quiero pintar"), gestor, token=TOKEN, servir_web=False)
+    c = TestClient(app)
+    sid = sesion(c)
+    with caplog.at_level(logging.INFO, logger="api.depuracion"):
+        c.post(f"/api/sesiones/{sid}/audio", content=WAV, headers=auth())
+    registro = "\n".join(caplog.messages)
+    assert "STT 'quiero pintar'" in registro and "BETO solicitar_actividad 0.99" in registro
+    assert "¿En qué puedo ayudarte?" in registro
+
+
+def test_sin_depuracion_no_se_registra_lo_que_dice_el_usuario(caplog):
+    import logging
+
+    c, *_ = sistema("quiero pintar")
+    sid = sesion(c)
+    with caplog.at_level(logging.DEBUG):
+        c.post(f"/api/sesiones/{sid}/audio", content=WAV, headers=auth())
+    assert "quiero pintar" not in "\n".join(caplog.messages)
