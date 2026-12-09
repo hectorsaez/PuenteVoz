@@ -7,19 +7,23 @@ from .web import (buscar, buscar_formulario, contenido_pagina, es_oficial, filtr
                   fragmentos_plazo, verificar)
 
 UMBRAL_ENVIAR, UMBRAL_CONFIRMAR = 0.8, 0.5
+CIUDAD_TRAMITES = "Valencia"  # ciudad de los trámites cuando el usuario no dice ninguna
 
 
 def extraer_entidad(texto: str, hoy: date | None = None) -> Entidad:
     hoy = hoy or date.today()
     system = (f"Hoy es {hoy.isoformat()} ({hoy.strftime('%A')}). El texto viene de un reconocedor de voz: "
               "puede tener errores y no tiene puntuación. Extrae el evento al que el usuario quiere "
-              "inscribirse. Resuelve fechas relativas ('el sábado', 'mañana') a la próxima fecha futura. "
-              "Clasifica también el tipo de evento. No inventes datos que no aparezcan.")
+              "inscribirse o el trámite administrativo que quiere realizar. Resuelve fechas relativas ('el sábado', 'mañana') a la próxima fecha futura. "
+              "Clasifica también el tipo. No inventes datos que no aparezcan.")
     return llamar_json(system, texto, Entidad)
 
 
 def elegir(ent: Entidad, resultados: list[dict]) -> Eleccion:
-    system = ("Eliges la página donde el usuario puede inscribirse o comprar entrada para un evento. "
+    system = ("Eliges la página donde el usuario puede inscribirse o comprar entrada para un evento, o iniciar un trámite. "
+              "Si es un trámite administrativo, elige la página oficial (sede electrónica, cita previa o ficha del trámite "
+              "de la administración competente) y descarta gestorías, sitios que cobran por intermediar y "
+              "embajadas o consulados (el usuario está en España). "
               "Prefiere la web oficial del organizador o su plataforma de inscripción; los resultados marcados "
               "[ADMIN] son de una administración pública y, en actividades municipales, son más fiables que la prensa. "
               "Descarta agregadores, "
@@ -33,7 +37,12 @@ def elegir(ent: Entidad, resultados: list[dict]) -> Eleccion:
 
 
 def comprobar_plazo(url: str, ent: Entidad, hoy: date | None = None) -> Plazo | None:
-    """None si no se pudo leer la página; desconocido (sin llamar al LLM) si no hay fechas."""
+    """None si no se pudo leer la página; desconocido (sin llamar al LLM) si no hay fechas.
+
+    Los trámites administrativos no tienen plazo de inscripción: no se comprueba.
+    """
+    if ent.tipo == "tramite_administrativo":
+        return None
     texto = contenido_pagina(url)
     if not texto:
         return None
@@ -63,6 +72,8 @@ def resolver_pagina(texto: str, ciudad_por_defecto: str | None = None, verificar
     """Devuelve siempre un dict con `accion`: enviar | confirmar | plazo_cerrado | no_encontrado."""
     ent = extraer_entidad(texto)
     ent.ciudad = ent.ciudad or ciudad_por_defecto
+    if ent.tipo == "tramite_administrativo":
+        ent.ciudad = ent.ciudad or CIUDAD_TRAMITES
     resultados = filtrar(buscar(ent))
     if not resultados:
         return {"accion": "no_encontrado", "entidad": ent.model_dump()}
@@ -72,7 +83,7 @@ def resolver_pagina(texto: str, ciudad_por_defecto: str | None = None, verificar
     ok = verificar(url, ent) if verificar_pagina and url else False
     plazo = comprobar_plazo(url, ent) if comprobar_plazos and url else None
     d = decidir(el, resultados, ok, plazo)
-    if seguir_enlaces and d["accion"] in ("enviar", "confirmar"):
+    if seguir_enlaces and ent.tipo != "tramite_administrativo" and d["accion"] in ("enviar", "confirmar"):
         form = buscar_formulario(d["url"], ent.ciudad)
         if form:
             d["url_inscripcion"] = form

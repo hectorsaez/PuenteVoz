@@ -258,7 +258,8 @@ class RecomendadorWeb:
         return ResultadoBusqueda(
             Propuesta(tipo, tipo, r.get("titulo") or ent.get("evento") or url, None,
                       ent.get("fecha"), url, r.get("url_inscripcion") or url,
-                      float(r.get("confianza", 0.0))),
+                      float(r.get("confianza", 0.0)),
+                      ent.get("tipo") == "tramite_administrativo"),
             "propuesta",
         )
 

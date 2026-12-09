@@ -5,13 +5,19 @@ from pydantic import BaseModel, Field
 
 
 class Entidad(BaseModel):
-    evento: str = Field(description="Nombre o tema del evento, sin verbos de inscripción")
+    evento: str = Field(description="Nombre o tema del evento o trámite, sin verbos como inscribirse o solicitar")
     fecha: str | None = Field(description="Fecha ISO YYYY-MM-DD si se puede deducir, si no null")
     ciudad: str | None = Field(description="Ciudad si se menciona, si no null")
-    tipo: Literal["con_entradas", "actividad_municipal"] = Field(description=(
+    tipo: Literal["con_entradas", "actividad_municipal", "tramite_administrativo"] = Field(description=(
         "con_entradas: conciertos, carreras, congresos, espectáculos (se compra entrada o dorsal). "
         "actividad_municipal: cursos, talleres o deporte de ayuntamientos y servicios públicos, "
-        "p. ej. actividades para mayores, polideportivos, escuelas municipales"))
+        "p. ej. actividades para mayores, polideportivos, escuelas municipales. "
+        "tramite_administrativo: gestiones con la administración (renovar el DNI o el pasaporte, "
+        "cita previa, empadronamiento, certificados, tasas, licencias)"))
+    organismo: str | None = Field(default=None, description=(
+        "Solo en trámites administrativos: organismo español competente, p. ej. 'Policía Nacional' "
+        "(DNI, pasaporte, NIE), 'Ayuntamiento' (padrón), 'Seguridad Social', 'Agencia Tributaria', "
+        "'Dirección General de Tráfico'. Si no se sabe, null"))
 
 
 class Eleccion(BaseModel):
