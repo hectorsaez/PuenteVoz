@@ -56,7 +56,7 @@ def sesion(c):
 
 def test_salud_no_requiere_token():
     c, *_ = sistema()
-    assert c.get("/api/salud").json() == {"ok": True, "autenticacion": True}
+    assert c.get("/api/salud").json() == {"ok": True, "autenticacion": True, "voz": False}
 
 
 def test_rutas_exigen_token():
@@ -163,3 +163,59 @@ def test_adaptador_convierte_audio_ilegible_en_valueerror():
     with pytest.raises(ValueError, match="formato de audio"):
         transcriptor_de_stt(Stt(), lector_roto)(b"basura")
     assert transcriptor_de_stt(Stt(), lambda b: ([0.0] * 3, 16000))(b"ok") == "3@16000"
+
+
+# --- Voz de las respuestas ---
+
+def sistema_con_voz(texto="quiero pintar", sintetizador=None):
+    pedidos = []
+
+    def sint(t):
+        pedidos.append(t)
+        return b"RIFFfakeWAVE"
+
+    gestor = Orquestador(Beto(), Recomendador(), localizador=Localizador())
+    app = crear_app(lambda a: texto, gestor, token=TOKEN, servir_web=False,
+                    sintetizador=sintetizador or sint)
+    return TestClient(app), pedidos
+
+
+def test_salud_indica_si_hay_voz():
+    c, _ = sistema_con_voz()
+    assert c.get("/api/salud").json()["voz"] is True
+    assert sistema()[0].get("/api/salud").json()["voz"] is False
+
+
+def test_voz_sintetiza_la_ultima_respuesta_de_la_sesion():
+    c, pedidos = sistema_con_voz()
+    sid = sesion(c)
+    r = c.get(f"/api/sesiones/{sid}/voz", headers=auth())
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
+    assert r.headers["cache-control"] == "no-store" and r.content == b"RIFFfakeWAVE"
+    assert pedidos == ["¿En qué puedo ayudarte?"]
+    texto = c.post(f"/api/sesiones/{sid}/audio", content=WAV, headers=auth()).json()["respuesta"]["texto"]
+    c.get(f"/api/sesiones/{sid}/voz", headers=auth())
+    assert pedidos[-1] == texto
+
+
+def test_voz_exige_token_y_sesion_valida():
+    c, pedidos = sistema_con_voz()
+    sid = sesion(c)
+    assert c.get(f"/api/sesiones/{sid}/voz").status_code == 401
+    assert c.get("/api/sesiones/nope/voz", headers=auth()).status_code == 404
+    assert pedidos == []
+
+
+def test_voz_no_disponible_devuelve_501():
+    c, *_ = sistema()
+    sid = sesion(c)
+    assert c.get(f"/api/sesiones/{sid}/voz", headers=auth()).status_code == 501
+
+
+def test_error_de_sintesis_devuelve_422():
+    def falla(t):
+        raise ValueError("Audio prácticamente silencioso")
+
+    c, _ = sistema_con_voz(sintetizador=falla)
+    sid = sesion(c)
+    assert c.get(f"/api/sesiones/{sid}/voz", headers=auth()).status_code == 422

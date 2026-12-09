@@ -15,6 +15,39 @@ const cabeceras = (extra = {}) => {
 
 let sesion = null, grabador = null, flujo = null, trozos = [], temporizador = null;
 
+// --- Voz de las respuestas (TTS del servidor) ---
+// Un único elemento <audio> reutilizado: se "desbloquea" con el primer toque del usuario
+// (necesario en iOS) y después puede reproducir sin nuevos gestos.
+const reproductor = new Audio();
+const SILENCIO = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+let vozDisponible = false, vozActiva = localStorage.getItem("pv_voz") !== "0", urlAudio = null;
+const botonVoz = $("voz"), botonRepetir = $("repetir");
+
+function pintarVoz() { botonVoz.textContent = vozActiva ? "🔊" : "🔇"; }
+function desbloquearAudio() { reproductor.src = SILENCIO; reproductor.play().catch(() => {}); }
+function callar() { reproductor.pause(); }
+
+async function hablar() {
+  if (!vozDisponible || !sesion) return;
+  try {
+    const r = await fetch("/api/sesiones/" + sesion + "/voz", { headers: cabeceras() });
+    if (!r.ok) return;
+    const url = URL.createObjectURL(await r.blob());
+    if (urlAudio) URL.revokeObjectURL(urlAudio);
+    urlAudio = url; reproductor.src = url;
+    await reproductor.play();
+  } catch (_) { /* la voz es un extra: si falla, el texto ya está en pantalla */ }
+}
+
+botonVoz.addEventListener("click", () => {
+  vozActiva = !vozActiva; localStorage.setItem("pv_voz", vozActiva ? "1" : "0"); pintarVoz();
+  vozActiva ? desbloquearAudio() : callar();
+});
+botonRepetir.addEventListener("click", () => { desbloquearAudio(); hablar(); });
+fetch("/api/salud").then(r => r.json()).then(d => {
+  vozDisponible = !!d.voz; botonVoz.hidden = botonRepetir.hidden = !vozDisponible; pintarVoz();
+}).catch(() => {});
+
 function burbuja(texto, clase, enlace) {
   const d = document.createElement("div");
   d.className = "burbuja " + clase;
@@ -42,7 +75,7 @@ async function api(ruta, opciones = {}) {
 
 async function nuevaConversacion() {
   if (sesion) api("/api/sesiones/" + sesion, { method: "DELETE" }).catch(() => {});
-  chat.textContent = ""; sesion = null;
+  callar(); chat.textContent = ""; sesion = null;
   try {
     const d = await api("/api/sesiones", { method: "POST" });
     sesion = d.sesion_id; burbuja(d.pregunta, "sistema"); ponerEstado("");
@@ -69,6 +102,8 @@ async function aWav(blob) {
 }
 
 async function empezar() {
+  desbloquearAudio();  // gesto del usuario: permite reproducir la respuesta después
+  callar();            // la voz del asistente no debe entrar en la grabación
   if (!sesion) return nuevaConversacion();
   try {
     flujo = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
@@ -103,6 +138,7 @@ async function enviar() {
     burbuja(d.transcripcion || "(no se ha entendido nada)", "usuario");
     burbuja(d.respuesta.texto, "sistema", d.respuesta.url_portal);
     ponerEstado("");
+    if (vozActiva) hablar();
   } catch (e) { burbuja(e.message, "error"); ponerEstado(""); }
   boton.disabled = false;
 }

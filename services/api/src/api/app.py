@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 
 WEB = Path(__file__).parent / "web"
@@ -59,9 +59,14 @@ class _Almacen:
 
 
 def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None = None,
+              sintetizador: Callable[[str], bytes] | None = None,
               max_bytes: int = 5 * 2**20, ttl: float = 1800, max_sesiones: int = 100,
               servir_web: bool = True) -> FastAPI:
-    """`transcriptor` recibe los bytes de un WAV y devuelve el texto; `gestor` es un Orquestador."""
+    """`transcriptor` recibe los bytes de un WAV y devuelve el texto; `gestor` es un Orquestador.
+
+    `sintetizador` (opcional) recibe un texto y devuelve los bytes de un WAV; sin él no hay voz.
+    """
+    cerrojo_voz = threading.Lock()  # los motores TTS no son reentrantes
     almacen = _Almacen(gestor, ttl, max_sesiones)
     app = FastAPI(title="PuenteVoz", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -75,7 +80,7 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
 
     @app.get("/api/salud")
     def salud():
-        return {"ok": True, "autenticacion": token is not None}
+        return {"ok": True, "autenticacion": token is not None, "voz": sintetizador is not None}
 
     @app.post("/api/sesiones", dependencies=[Depends(autorizar)])
     def crear_sesion():
@@ -85,6 +90,21 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
     @app.delete("/api/sesiones/{sesion_id}", dependencies=[Depends(autorizar)], status_code=204)
     def borrar_sesion(sesion_id: str):
         almacen.borrar(sesion_id)
+
+    # Solo se sintetiza la última respuesta de la sesión: el cliente no puede pedir texto arbitrario.
+    @app.get("/api/sesiones/{sesion_id}/voz", dependencies=[Depends(autorizar)])
+    def voz(sesion_id: str):
+        if sintetizador is None:
+            raise HTTPException(501, "Este servidor no tiene voz activada.")
+        s, cerrojo = almacen.obtener(sesion_id)
+        with cerrojo:
+            texto = s.pregunta
+        with cerrojo_voz:
+            try:
+                wav = sintetizador(texto)
+            except ValueError as e:
+                raise HTTPException(422, f"No he podido sintetizar la respuesta: {e}") from None
+        return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
     # Función síncrona: FastAPI la ejecuta en un hilo, así la inferencia no bloquea el servidor.
     @app.post("/api/sesiones/{sesion_id}/audio", dependencies=[Depends(autorizar)])

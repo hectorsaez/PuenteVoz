@@ -3,6 +3,7 @@
     PYTHONPATH=services/api/src:services/orchestrator/src:services/intent/src:shared \\
       uv run --with-requirements datasets/voz/requirements_stt.txt \\
       --with-requirements datasets/recomendacion/requirements.txt \\
+      --with "piper-tts>=1.3" --with huggingface_hub \\
       python -m api --checkpoint-beto models/BETO --resumen-benchmark data/resumen_benchmark.json
 
 Por defecto escucha solo en 127.0.0.1. Para usarlo desde el móvil, ver services/api/README.md.
@@ -29,6 +30,7 @@ def main():
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--ssl-certfile", type=Path)
     p.add_argument("--ssl-keyfile", type=Path)
+    p.add_argument("--sin-voz", action="store_true", help="No sintetiza las respuestas (no carga Piper).")
     p.add_argument("--sin-token", action="store_true", help="Desactiva la autenticación (solo en local).")
     args = p.parse_args()
     if bool(args.ssl_certfile) != bool(args.ssl_keyfile):
@@ -37,7 +39,7 @@ def main():
         p.error("--sin-token solo se permite escuchando en 127.0.0.1.")
 
     import uvicorn
-    from modelos_voz import STT, leer_audio
+    from modelos_voz import STT, TTS, leer_audio
     from orquestador.adaptadores import Calibracion
     from orquestador.prototipo import crear_orquestador_prototipo
 
@@ -52,7 +54,11 @@ def main():
         "cuda" if args.dispositivo == "cuda" else "cpu", modelo_e5_local=ruta_e5, web=not args.sin_web)
     stt = STT(args.stt, args.dispositivo)
     token = None if args.sin_token else (os.environ.get("PUENTEVOZ_TOKEN") or secrets.token_urlsafe(16))
-    app = crear_app(transcriptor_de_stt(stt, leer_audio), gestor, token=token)
+    sintetizador = None
+    if not args.sin_voz:
+        tts = TTS("piper")  # voz local, sin enviar texto a servicios externos
+        sintetizador = tts.sintetizar_wav
+    app = crear_app(transcriptor_de_stt(stt, leer_audio), gestor, token=token, sintetizador=sintetizador)
 
     esquema = "https" if args.ssl_certfile else "http"
     host = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host
