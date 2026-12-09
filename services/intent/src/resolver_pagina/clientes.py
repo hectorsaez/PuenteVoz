@@ -1,11 +1,16 @@
 """Clientes de Anthropic y Tavily. Se crean la primera vez que se usan, no al importar el módulo."""
+from __future__ import annotations
+
 import os
 from functools import cache
+from typing import TYPE_CHECKING
 
-import anthropic
 from dotenv import load_dotenv
 from pydantic import BaseModel
-from tavily import TavilyClient
+
+if TYPE_CHECKING:
+    import anthropic
+    from tavily import TavilyClient
 
 MODELO = "claude-haiku-5-5"
 
@@ -24,11 +29,13 @@ def _clave(nombre: str) -> str:
 
 @cache
 def claude() -> anthropic.Anthropic:
+    import anthropic
     return anthropic.Anthropic(api_key=_clave("ANTHROPIC_API_KEY"))
 
 
 @cache
 def tavily() -> TavilyClient:
+    from tavily import TavilyClient
     return TavilyClient(api_key=_clave("TAVILY_API_KEY"))
 
 

@@ -2,7 +2,7 @@
 import re
 import unicodedata
 from html import unescape
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -15,11 +15,29 @@ EXCLUIR = ["facebook.com", "instagram.com", "twitter.com", "x.com", "tiktok.com"
            "reddit.com", "youtube.com", "wikipedia.org", "viagogo.com", "stubhub.com"]  # redes y reventa
 
 PALABRAS_BUSQUEDA = {"con_entradas": "inscripción entradas registro",
-                     "actividad_municipal": "inscripción Ayuntamiento plazo"}
+                     "actividad_municipal": "inscripción Ayuntamiento plazo",
+                     "tramite_administrativo": "cita previa sede electrónica trámite oficial"}
 
 
 def buscar(ent: Entidad, max_resultados: int = 8) -> list[dict]:
-    q = " ".join(filter(None, [ent.evento, PALABRAS_BUSQUEDA[ent.tipo], ent.ciudad, ent.fecha]))
+    q = " ".join(filter(None, [ent.evento, ent.organismo if ent.tipo == "tramite_administrativo" else None,
+                               PALABRAS_BUSQUEDA[ent.tipo], ent.ciudad, ent.fecha]))
+    if ent.tipo == "tramite_administrativo":
+        # Los trámites se hacen en la sede oficial, pero las gestorías y guías de terceros dominan
+        # una búsqueda abierta. Se juntan dos búsquedas con la misma consulta y cada una con sus
+        # dominios: los de administración (estatal: DNI, pasaporte…) y los del ayuntamiento
+        # (padrón…). Si se mezclaran en una sola, lo municipal desplazaría a lo estatal.
+        # La estatal va sin ciudad: con ella solo salen resultados autonómicos y municipales.
+        base = " ".join(filter(None, [ent.evento, ent.organismo, "cita previa"]))
+        busquedas = [(base, list(SUFIJOS_ADMIN))]
+        if ent.ciudad and _slug(ent.ciudad):  # valencia.es, madrid.es…
+            busquedas.append((q, [f"{_slug(ent.ciudad)}.es", f"{_slug(ent.ciudad)}.cat"]))
+        out = []
+        for consulta, d in busquedas:
+            out += tavily().search(query=consulta, max_results=max_resultados, search_depth="basic",
+                                   include_domains=d)["results"]
+        if out:
+            return out
     r = tavily().search(query=q, max_results=max_resultados, search_depth="basic", exclude_domains=EXCLUIR)
     return r["results"]  # cada uno: title, url, content, score
 
@@ -56,7 +74,7 @@ def es_oficial(url: str, ciudad: str | None = None) -> bool:
 
 # --- contenido de páginas y verificación --------------------------------------------------------
 
-PISTAS = re.compile(r"inscri|registr|reserv|entradas?|tickets?|register|sign.?up|book", re.I)
+PISTAS = re.compile(r"inscri|registr|reserv|cita previa|tr[aá]mite|solicit|entradas?|tickets?|register|sign.?up|book", re.I)
 
 _CACHE: dict[str, str] = {}  # url -> contenido; solo se guardan los éxitos
 
@@ -86,6 +104,44 @@ def contenido_pagina(url: str) -> str:
     return _extraer(url)
 
 
+def url_autorizada(url: str, dominios: frozenset[str]) -> bool:
+    """Política más estricta para el prototipo: HTTPS y host exacto."""
+    try:
+        u = urlparse(url)
+        return (u.scheme == "https" and u.hostname in dominios
+                and u.username is None and u.password is None
+                and u.port in (None, 443))
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def leer_pagina_autorizada(url: str, dominios: frozenset[str]) -> tuple[str, str] | None:
+    """Lectura pública acotada; nunca sigue una redirección fuera de los dominios."""
+    try:
+        with httpx.Client(timeout=5, follow_redirects=False) as cliente:
+            for _ in range(4):
+                if not url_autorizada(url, dominios):
+                    return None
+                with cliente.stream("GET", url, headers={"Accept": "text/html"}) as r:
+                    if r.status_code in (301, 302, 303, 307, 308):
+                        destino = r.headers.get("location")
+                        if not destino:
+                            return None
+                        url = urljoin(url, destino)
+                        continue
+                    if r.status_code != 200 or "html" not in r.headers.get("content-type", "").lower():
+                        return None
+                    contenido = bytearray()
+                    for bloque in r.iter_bytes():
+                        contenido.extend(bloque)
+                        if len(contenido) > 2_000_000:
+                            return None
+                    return url, contenido.decode(r.encoding or "utf-8", errors="replace")
+    except (httpx.HTTPError, ValueError, LookupError):
+        return None
+    return None
+
+
 def verificar(url: str, ent: Entidad) -> bool:
     h = contenido_pagina(url)
     palabras = [p for p in re.findall(r"\w{4,}", ent.evento.lower())]
@@ -95,7 +151,7 @@ def verificar(url: str, ent: Entidad) -> bool:
 # --- enlace al formulario -----------------------------------------------------------------------
 
 ENLACE_MD = re.compile(r"(?<!!)\[([^\]]{0,120})\]\((https?://[^)\s]+)")
-PISTAS_ENLACE = re.compile(r"apunt|inscri|solicit|formulario|tr[aá]mite|reserv|registr|entradas?|tickets?|sign.?up|register", re.I)
+PISTAS_ENLACE = re.compile(r"apunt|inscri|cita|solicit|formulario|tr[aá]mite|reserv|registr|entradas?|tickets?|sign.?up|register", re.I)
 NO_ENLACE = re.compile(r"\.(?:jpe?g|png|gif|svg|webp|pdf|docx?|xlsx?|zip)(?:[?#]|$)|/documents/|^(?:mailto|tel):", re.I)
 PLATAFORMAS = ("pretix.eu", "eventbrite.es", "eventbrite.com", "ticketmaster.es", "entradas.com", "tickets.com", "sport-ticket.com")
 

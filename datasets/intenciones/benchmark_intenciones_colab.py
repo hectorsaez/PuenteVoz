@@ -1,7 +1,8 @@
 # %% [markdown]
 # PuenteVoz — benchmark de clasificación de intenciones
 #
-# Activa una GPU (T4 o superior) en Colab. Sube intenciones_puentevoz.csv.
+# Activa una GPU (T4 o superior) en Colab. Sube intenciones_puentevoz_v2.csv
+# (el banco con peticiones de eventos y trámites administrativos).
 # Se comparan regresión logística TF-IDF, E5-small congelado + regresión
 # logística, DistilBERT multilingüe y BETO ajustados a las 13 clases.
 # La selección y el umbral se realizan con validación; test queda reservado.
@@ -49,7 +50,7 @@ def set_seed():
 
 set_seed()
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-DATA = Path("intenciones_puentevoz.csv")
+DATA = Path("intenciones_puentevoz_v2.csv")
 if not DATA.exists():
     from google.colab import files
     files.upload()
@@ -223,7 +224,7 @@ MODELOS = {
     "DistilBERT": "distilbert/distilbert-base-multilingual-cased",
     "BETO": "dccuchile/bert-base-spanish-wwm-cased",
 }
-EPOCHS, BATCH, LR, MAX_LEN, PATIENCE = 8, 16, 2e-5, 128, 3
+EPOCHS, BATCH, LR, MAX_LEN, PATIENCE = 15, 16, 2e-5, 128, 3
 
 def loader(tokenizer, frame, shuffle=False):
     rows = frame[["contexto", "texto", "y"]].to_dict("records")
@@ -490,6 +491,15 @@ ejemplos = [
     ("¿Qué quieres que tenga en cuenta al buscar?", "Si hay un autobús directo, mejor.", "proporcionar_preferencia"),
     ("¿Hay algo que quieras hacer esta semana?", "Me gustaría aprender a tocar el piano.", "solicitar_actividad"),
     ("¿Qué información debemos añadir?", "Mi correo es prueba arroba example punto invalid.", "proporcionar_dato"),
+    # Trámites administrativos: frases que NO están en el banco, para medir generalización.
+    ("Dime, ¿qué te gustaría hacer?", "Tengo que renovar el carnet de identidad que caducó", "solicitar_actividad"),
+    ("¿Qué actividad te gustaría realizar?", "Necesito pedir hora para la vida laboral", "solicitar_actividad"),
+    ("No puedo recomendarte una actividad compatible y con inscripción abierta verificada. ¿Quieres contarme alguna otra preferencia?",
+     "Me hace falta un certificado de convivencia", "solicitar_actividad"),
+    ("He encontrado la página oficial de Certificado de vida laboral - Seguridad Social. ¿Quieres que te la muestre?",
+     "Sí, por favor", "aceptar_actividad"),
+    ("He encontrado la página oficial de Certificado de vida laboral - Seguridad Social. ¿Quieres que te la muestre?",
+     "No, gracias", "rechazar_actividad"),
 ]
 stress = pd.DataFrame(ejemplos, columns=["contexto", "texto", "intencion"])
 stress["y"] = stress["intencion"].map(label2id)
@@ -529,3 +539,20 @@ with zipfile.ZipFile("resultados_intenciones.zip", "w", zipfile.ZIP_DEFLATED) as
         z.write(p, p.name)
 from google.colab import files
 files.download("resultados_intenciones.zip")
+
+# %% [markdown]
+# 12. Pesos de BETO para el servidor. Descarga BETO_puentevoz.zip y, en el
+# portátil, extrae el directorio BETO/ en models/ (sustituye al anterior; haz
+# antes una copia de models/BETO). models/ no se versiona. Antes de instalarlo,
+# comprueba en las celdas 8-10 que no empeora respecto al entrenamiento anterior
+# (resultados_intenciones_v4.zip: F1 macro val 0,971; 0 autorizaciones erróneas)
+# y que la prueba de estrés de trámites acierta. Reinicia el servidor después.
+
+# %%
+# Exportación de los pesos ajustados, por separado del ZIP de métricas.
+import shutil
+checkpoint_beto = OUT / "BETO"
+assert (checkpoint_beto / "config.json").is_file(), "Entrena BETO antes de exportar."
+assert (checkpoint_beto / "model.safetensors").is_file(), "Faltan los pesos ajustados."
+archivo_beto = shutil.make_archive("BETO_puentevoz", "zip", root_dir=OUT, base_dir="BETO")
+files.download(archivo_beto)

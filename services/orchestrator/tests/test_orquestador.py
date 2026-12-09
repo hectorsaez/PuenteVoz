@@ -66,6 +66,15 @@ class PruebasGestor(unittest.TestCase):
         self.assertEqual(final.como_dict()["propuesta"]["id"], "a")
         self.assertIsNone(self.turno("Sí", "aceptar_actividad").siguiente_modulo)
 
+    def test_tramite_usa_frases_de_pagina_oficial(self):
+        self.recomendador.propuestas = [Propuesta("u", "u", "Pasaporte", None, None, "https://sede.policia.gob.es/p",
+                                                   None, .9, True)]
+        r = self.proponer()
+        self.assertEqual(r.texto, "He encontrado la página oficial de Pasaporte. ¿Quieres que te la muestre?")
+        self.assertNotIn("apuntarte", r.texto)
+        self.assertIn("página de Pasaporte", self.turno("mmm", "intencion_desconocida", .99).texto)
+        self.assertTrue(self.turno("Sí", "aceptar_actividad").propuesta.tramite)
+
     def test_no_aunque_modelo_prediga_si(self):
         self.proponer()
         respuesta = self.turno("No, gracias", "aceptar_actividad")
@@ -208,6 +217,28 @@ class PruebasAdaptador(unittest.TestCase):
         self.assertTrue(adaptador.vigente(p, {}))
         a[0]["estado_inscripcion"] = "cerrada"
         self.assertFalse(adaptador.vigente(p, {}))
+
+
+
+class PruebaLogErrorRecomendador(unittest.TestCase):
+    def test_registra_la_excepcion_del_recomendador(self):
+        class Roto:
+            def buscar(self, *a):
+                raise RuntimeError("sin red")
+
+            def vigente(self, *a):
+                return False
+
+        class Beto:
+            def clasificar(self, texto, contexto):
+                return Prediccion("solicitar_actividad", .99)
+
+        g = Orquestador(Beto(), Roto())
+        s = g.crear_sesion()
+        with self.assertLogs("orquestador.gestor", level="ERROR") as cap:
+            r = g.procesar(s, "quiero ir al circo")
+        self.assertEqual(r.motivo, "error_recomendador")
+        self.assertIn("sin red", "\n".join(cap.output))
 
 
 if __name__ == "__main__":

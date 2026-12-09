@@ -38,8 +38,10 @@ clasificación contextual, recomendación, extracción, voz y orquestación.
 | `notebooks/PuenteVoz_benchmark_*.ipynb` | Seis notebooks de experimentación |
 
 El flujo conversacional nuevo no sustituye todavía a `interpretar(texto)`.
-La conexión con el localizador de formularios, la selección definitiva de voz
-y las pruebas de inferencia conjunta quedan pendientes. Consulte la
+Ya conecta BETO, extractor contextual, E5 y el localizador municipal tras una
+aceptación explícita. Devuelve un portal localizado, no una inscripción
+completada; no envía datos. La selección definitiva de voz, NuExtract3 como
+servicio y las pruebas con pesos reales quedan pendientes. Consulte la
 [guía de modelos integrados](docs/modelos.md) para ejecutar las pruebas,
 preparar los pesos y conocer los resultados anteriores.
 

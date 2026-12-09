@@ -1,0 +1,71 @@
+# Servicio de entrada (móvil → PuenteVoz)
+
+Una web app instalable (PWA) graba la voz con el micrófono del móvil y la envía
+a un servidor que ejecuta STT → orquestador y devuelve la respuesta.
+
+```
+móvil (PWA) ──WAV 16 kHz──▶ POST /api/sesiones/{id}/audio ──▶ STT ──▶ orquestador ──▶ texto (+ url del portal)
+```
+
+- El cliente convierte la grabación a WAV PCM16 mono 16 kHz en el propio navegador;
+  el servidor no necesita `ffmpeg` y funciona igual con Android e iOS.
+- El audio y las transcripciones solo viven en memoria: no se guardan en disco ni en logs.
+- Todas las rutas `/api/*` (salvo `/api/salud`) exigen un token `Authorization: Bearer`.
+  Si no defines `PUENTEVOZ_TOKEN`, se genera uno aleatorio al arrancar.
+- Las respuestas se leen en voz alta con **Piper** (local, en CPU, sin enviar el texto a
+  servicios externos). `GET /api/sesiones/{id}/voz` devuelve el WAV de la última respuesta
+  de esa sesión; no acepta texto arbitrario. La app tiene botones para silenciar (🔊/🔇)
+  y repetir (🔁), y deja de hablar al empezar a grabar. `--sin-voz` la desactiva.
+
+## Arrancar el servidor
+
+Desde la raíz, con los pesos de BETO y E5 y la calibración instalados (ver
+`docs/artefactos_colab.md`):
+
+```bash
+PYTHONPATH=services/api/src:services/orchestrator/src:services/intent/src:shared \
+uv run --with-requirements datasets/voz/requirements_stt.txt \
+       --with-requirements datasets/recomendacion/requirements.txt \
+       --with "piper-tts>=1.3" --with huggingface_hub \
+python -m api --checkpoint-beto models/BETO --resumen-benchmark data/resumen_benchmark.json
+```
+
+Opciones útiles: `--stt tiny|base|small|turbo|wav2vec2` (por defecto `small`),
+`--sin-web` (solo catálogo municipal, sin claves), `--sin-voz`, `--port`, `--dispositivo cuda|cpu`.
+Para la búsqueda en internet hacen falta `ANTHROPIC_API_KEY` y `TAVILY_API_KEY` en `.env`.
+
+Al arrancar imprime una URL del tipo `http://localhost:8000/#t=<token>`. El token va
+en el fragmento (`#t=`), que el navegador no envía al servidor ni queda en sus logs;
+la app lo guarda en `sessionStorage` y lo borra de la barra de direcciones.
+
+## Usarlo desde el móvil
+
+**El micrófono solo funciona en páginas HTTPS** (o en `localhost`), así que abrir
+`http://<ip-del-portátil>:8000` en el móvil no sirve. Dos formas de resolverlo:
+
+1. **Túnel HTTPS (lo más simple).** Con el servidor escuchando en `127.0.0.1`,
+   crea un túnel (por ejemplo `cloudflared tunnel --url http://localhost:8000` o
+   Tailscale con `tailscale serve`) y abre en el móvil la URL HTTPS que te dé,
+   añadiendo `/#t=<token>`. El túnel hace público el servidor mientras esté activo:
+   el token es lo único que protege el acceso y el uso de tus claves de pago.
+2. **Red local con certificado propio.** Genera un certificado de confianza con
+   `mkcert` (instalando su CA en el móvil) y arranca con
+   `--host 0.0.0.0 --ssl-certfile cert.pem --ssl-keyfile clave.pem`.
+   Con un certificado autofirmado sin instalar, muchos móviles bloquean el micrófono.
+
+Una vez abierta, en Chrome/Android: menú → «Instalar aplicación» (o «Añadir a pantalla
+de inicio»). En iOS: Compartir → «Añadir a pantalla de inicio».
+
+`--sin-token` desactiva la autenticación y solo se permite con `--host 127.0.0.1`.
+No expongas el servidor a internet sin token.
+
+## Pruebas
+
+```bash
+uv run pytest services/api
+```
+
+Usan dobles de STT y orquestador: no requieren modelos, red ni micrófono. La interfaz
+del navegador (captura de micrófono, conversión a WAV) no tiene tests automáticos y
+conviene probarla en un móvil real. En particular, la reproducción automática de la voz
+depende de las políticas del navegador (iOS es el más estricto).

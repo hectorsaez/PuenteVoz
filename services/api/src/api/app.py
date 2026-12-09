@@ -1,0 +1,138 @@
+"""API HTTP: audio WAV del móvil → STT → orquestador → respuesta.
+
+El audio y las transcripciones solo se procesan en memoria: no se guardan en
+disco ni se escriben en los logs. Si se configura un token, todas las rutas
+`/api/*` (salvo `/api/salud`) lo exigen como `Authorization: Bearer <token>`.
+"""
+
+from __future__ import annotations
+
+import hmac
+import threading
+import time
+from pathlib import Path
+from typing import Callable
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.staticfiles import StaticFiles
+
+WEB = Path(__file__).parent / "web"
+PREGUNTA_INICIAL = "¿En qué puedo ayudarte?"
+
+
+class _Almacen:
+    """Sesiones en memoria con caducidad y bloqueo por sesión."""
+
+    def __init__(self, gestor, ttl: float, maximo: int):
+        self.gestor, self.ttl, self.maximo = gestor, ttl, maximo
+        self._datos: dict[str, tuple[object, threading.Lock, list[float]]] = {}
+        self._cerrojo = threading.Lock()
+
+    def _purgar(self):
+        limite = time.monotonic() - self.ttl
+        for k in [k for k, (_, _, t) in self._datos.items() if t[0] < limite]:
+            del self._datos[k]
+
+    def crear(self):
+        with self._cerrojo:
+            self._purgar()
+            if len(self._datos) >= self.maximo:
+                raise HTTPException(503, "Demasiadas sesiones activas. Inténtalo más tarde.")
+            s = self.gestor.crear_sesion()
+            s.pregunta = PREGUNTA_INICIAL
+            self._datos[s.id] = (s, threading.Lock(), [time.monotonic()])
+            return s
+
+    def obtener(self, sesion_id: str):
+        with self._cerrojo:
+            self._purgar()
+            try:
+                s, cerrojo, t = self._datos[sesion_id]
+            except KeyError:
+                raise HTTPException(404, "Sesión desconocida o caducada.") from None
+            t[0] = time.monotonic()
+            return s, cerrojo
+
+    def borrar(self, sesion_id: str):
+        with self._cerrojo:
+            self._datos.pop(sesion_id, None)
+
+
+def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None = None,
+              sintetizador: Callable[[str], bytes] | None = None,
+              max_bytes: int = 5 * 2**20, ttl: float = 1800, max_sesiones: int = 100,
+              servir_web: bool = True) -> FastAPI:
+    """`transcriptor` recibe los bytes de un WAV y devuelve el texto; `gestor` es un Orquestador.
+
+    `sintetizador` (opcional) recibe un texto y devuelve los bytes de un WAV; sin él no hay voz.
+    """
+    cerrojo_voz = threading.Lock()  # los motores TTS no son reentrantes
+    almacen = _Almacen(gestor, ttl, max_sesiones)
+    app = FastAPI(title="PuenteVoz", docs_url=None, redoc_url=None, openapi_url=None)
+
+    def autorizar(request: Request):
+        if token is None:
+            return
+        cabecera = request.headers.get("authorization", "")
+        esquema, _, valor = cabecera.partition(" ")
+        if esquema.lower() != "bearer" or not hmac.compare_digest(valor.encode(), token.encode()):
+            raise HTTPException(401, "Token ausente o incorrecto.")
+
+    @app.get("/api/salud")
+    def salud():
+        return {"ok": True, "autenticacion": token is not None, "voz": sintetizador is not None}
+
+    @app.post("/api/sesiones", dependencies=[Depends(autorizar)])
+    def crear_sesion():
+        s = almacen.crear()
+        return {"sesion_id": s.id, "pregunta": s.pregunta}
+
+    @app.delete("/api/sesiones/{sesion_id}", dependencies=[Depends(autorizar)], status_code=204)
+    def borrar_sesion(sesion_id: str):
+        almacen.borrar(sesion_id)
+
+    # Solo se sintetiza la última respuesta de la sesión: el cliente no puede pedir texto arbitrario.
+    @app.get("/api/sesiones/{sesion_id}/voz", dependencies=[Depends(autorizar)])
+    def voz(sesion_id: str):
+        if sintetizador is None:
+            raise HTTPException(501, "Este servidor no tiene voz activada.")
+        s, cerrojo = almacen.obtener(sesion_id)
+        with cerrojo:
+            texto = s.pregunta
+        with cerrojo_voz:
+            try:
+                wav = sintetizador(texto)
+            except ValueError as e:
+                raise HTTPException(422, f"No he podido sintetizar la respuesta: {e}") from None
+        return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+    # Función síncrona: FastAPI la ejecuta en un hilo, así la inferencia no bloquea el servidor.
+    @app.post("/api/sesiones/{sesion_id}/audio", dependencies=[Depends(autorizar)])
+    async def enviar_audio(sesion_id: str, request: Request):
+        s, cerrojo = almacen.obtener(sesion_id)
+        declarado = request.headers.get("content-length")
+        if declarado and declarado.isdigit() and int(declarado) > max_bytes:
+            raise HTTPException(413, "El audio es demasiado largo.")
+        cuerpo = bytearray()
+        async for trozo in request.stream():
+            cuerpo += trozo
+            if len(cuerpo) > max_bytes:
+                raise HTTPException(413, "El audio es demasiado largo.")
+        if not cuerpo:
+            raise HTTPException(400, "No se ha recibido audio.")
+        from starlette.concurrency import run_in_threadpool
+
+        def procesar():
+            with cerrojo:
+                try:
+                    texto = transcriptor(bytes(cuerpo))
+                except ValueError as e:  # audio vacío, silencioso, ilegible o demasiado largo
+                    raise HTTPException(422, f"No he podido usar ese audio: {e}") from None
+                return texto, gestor.procesar(s, texto)
+
+        texto, respuesta = await run_in_threadpool(procesar)
+        return {"transcripcion": texto, "respuesta": respuesta.como_dict()}
+
+    if servir_web:
+        app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
+    return app
