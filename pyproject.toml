@@ -11,6 +11,7 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "scikit-learn>=1.9.1",
     "tavily-python>=0.8.5",
+    "uvicorn>=0.56.0",
 ]
 
 [dependency-groups]
@@ -20,5 +21,5 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["services/intent/src", "services/orchestrator/src", "services/asr/src", "services/tts/src", "shared", "datasets/voz"]
-testpaths = ["services/intent/tests", "services/orchestrator/tests", "datasets/voz/test_voz.py"]
+pythonpath = ["services/api/src", "services/intent/src", "services/orchestrator/src", "services/asr/src", "services/tts/src", "shared", "datasets/voz"]
+testpaths = ["services/api/tests", "services/intent/tests", "services/orchestrator/tests", "datasets/voz/test_voz.py"]
