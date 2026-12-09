@@ -66,6 +66,15 @@ class PruebasGestor(unittest.TestCase):
         self.assertEqual(final.como_dict()["propuesta"]["id"], "a")
         self.assertIsNone(self.turno("Sí", "aceptar_actividad").siguiente_modulo)
 
+    def test_tramite_usa_frases_de_pagina_oficial(self):
+        self.recomendador.propuestas = [Propuesta("u", "u", "Pasaporte", None, None, "https://sede.policia.gob.es/p",
+                                                   None, .9, True)]
+        r = self.proponer()
+        self.assertEqual(r.texto, "He encontrado la página oficial de Pasaporte. ¿Quieres que te la muestre?")
+        self.assertNotIn("apuntarte", r.texto)
+        self.assertIn("página de Pasaporte", self.turno("mmm", "intencion_desconocida", .99).texto)
+        self.assertTrue(self.turno("Sí", "aceptar_actividad").propuesta.tramite)
+
     def test_no_aunque_modelo_prediga_si(self):
         self.proponer()
         respuesta = self.turno("No, gracias", "aceptar_actividad")

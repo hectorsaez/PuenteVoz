@@ -15,11 +15,29 @@ EXCLUIR = ["facebook.com", "instagram.com", "twitter.com", "x.com", "tiktok.com"
            "reddit.com", "youtube.com", "wikipedia.org", "viagogo.com", "stubhub.com"]  # redes y reventa
 
 PALABRAS_BUSQUEDA = {"con_entradas": "inscripción entradas registro",
-                     "actividad_municipal": "inscripción Ayuntamiento plazo"}
+                     "actividad_municipal": "inscripción Ayuntamiento plazo",
+                     "tramite_administrativo": "cita previa sede electrónica trámite oficial"}
 
 
 def buscar(ent: Entidad, max_resultados: int = 8) -> list[dict]:
-    q = " ".join(filter(None, [ent.evento, PALABRAS_BUSQUEDA[ent.tipo], ent.ciudad, ent.fecha]))
+    q = " ".join(filter(None, [ent.evento, ent.organismo if ent.tipo == "tramite_administrativo" else None,
+                               PALABRAS_BUSQUEDA[ent.tipo], ent.ciudad, ent.fecha]))
+    if ent.tipo == "tramite_administrativo":
+        # Los trámites se hacen en la sede oficial, pero las gestorías y guías de terceros dominan
+        # una búsqueda abierta. Se juntan dos búsquedas con la misma consulta y cada una con sus
+        # dominios: los de administración (estatal: DNI, pasaporte…) y los del ayuntamiento
+        # (padrón…). Si se mezclaran en una sola, lo municipal desplazaría a lo estatal.
+        # La estatal va sin ciudad: con ella solo salen resultados autonómicos y municipales.
+        base = " ".join(filter(None, [ent.evento, ent.organismo, "cita previa"]))
+        busquedas = [(base, list(SUFIJOS_ADMIN))]
+        if ent.ciudad and _slug(ent.ciudad):  # valencia.es, madrid.es…
+            busquedas.append((q, [f"{_slug(ent.ciudad)}.es", f"{_slug(ent.ciudad)}.cat"]))
+        out = []
+        for consulta, d in busquedas:
+            out += tavily().search(query=consulta, max_results=max_resultados, search_depth="basic",
+                                   include_domains=d)["results"]
+        if out:
+            return out
     r = tavily().search(query=q, max_results=max_resultados, search_depth="basic", exclude_domains=EXCLUIR)
     return r["results"]  # cada uno: title, url, content, score
 
@@ -56,7 +74,7 @@ def es_oficial(url: str, ciudad: str | None = None) -> bool:
 
 # --- contenido de páginas y verificación --------------------------------------------------------
 
-PISTAS = re.compile(r"inscri|registr|reserv|entradas?|tickets?|register|sign.?up|book", re.I)
+PISTAS = re.compile(r"inscri|registr|reserv|cita previa|tr[aá]mite|solicit|entradas?|tickets?|register|sign.?up|book", re.I)
 
 _CACHE: dict[str, str] = {}  # url -> contenido; solo se guardan los éxitos
 
@@ -133,7 +151,7 @@ def verificar(url: str, ent: Entidad) -> bool:
 # --- enlace al formulario -----------------------------------------------------------------------
 
 ENLACE_MD = re.compile(r"(?<!!)\[([^\]]{0,120})\]\((https?://[^)\s]+)")
-PISTAS_ENLACE = re.compile(r"apunt|inscri|solicit|formulario|tr[aá]mite|reserv|registr|entradas?|tickets?|sign.?up|register", re.I)
+PISTAS_ENLACE = re.compile(r"apunt|inscri|cita|solicit|formulario|tr[aá]mite|reserv|registr|entradas?|tickets?|sign.?up|register", re.I)
 NO_ENLACE = re.compile(r"\.(?:jpe?g|png|gif|svg|webp|pdf|docx?|xlsx?|zip)(?:[?#]|$)|/documents/|^(?:mailto|tel):", re.I)
 PLATAFORMAS = ("pretix.eu", "eventbrite.es", "eventbrite.com", "ticketmaster.es", "entradas.com", "tickets.com", "sport-ticket.com")
 

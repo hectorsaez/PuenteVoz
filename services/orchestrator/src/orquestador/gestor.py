@@ -41,6 +41,7 @@ class Propuesta:
     url_fuente: str
     url_tramite: str | None
     similitud: float
+    tramite: bool = False  # gestión administrativa (DNI, cita previa…), no una inscripción
 
 
 @dataclass(frozen=True)
@@ -167,7 +168,9 @@ class Orquestador:
         return self._responder(s, "De acuerdo, he cancelado la búsqueda. No se realizará ninguna inscripción.")
 
     def _aclarar(self, s: Sesion, motivo: str) -> Respuesta:
-        if s.estado == Estado.ESPERA_ACEPTACION and s.propuesta:
+        if s.estado == Estado.ESPERA_ACEPTACION and s.propuesta and s.propuesta.tramite:
+            texto = f"¿Quieres que te muestre la página de {s.propuesta.nombre}? Puedes decir sí, no, o pedir otra cosa."
+        elif s.estado == Estado.ESPERA_ACEPTACION and s.propuesta:
             texto = f"¿Te interesa {s.propuesta.nombre}? Puedes decir sí, no, o pedir otra actividad."
         elif s.estado == Estado.ESPERA_PREFERENCIA:
             texto = "¿Qué actividad, centro u horario te interesaría? Puedes cambiar la búsqueda."
@@ -205,6 +208,8 @@ class Orquestador:
         s.estado = Estado.ESPERA_ACEPTACION
         p = s.propuesta
         lugar = f" en {p.centro}" if p.centro else ""
+        if p.tramite:
+            return self._responder(s, f"He encontrado la página oficial de {p.nombre}. ¿Quieres que te la muestre?")
         return self._responder(s, f"Te propongo {p.nombre}{lugar}. ¿Te gustaría apuntarte?")
 
     def _rechazar(self, s: Sesion) -> Respuesta:
@@ -234,6 +239,9 @@ class Orquestador:
                                        localizacion.motivo)
             s.url_portal = localizacion.url
             s.estado = Estado.PORTAL_LOCALIZADO
+            if p.tramite:
+                return self._responder(s, f"Aquí tienes la página oficial de {p.nombre}. Puedes abrirla para hacer el trámite o pedir cita. No se ha enviado ninguna solicitud.",
+                                       siguiente="mostrar_portal")
             return self._responder(s, f"He localizado {p.nombre} en su portal de inscripción. Puedes consultar su inscripción. No se ha enviado ninguna solicitud ni se han confirmado plazas.",
                                    siguiente="mostrar_portal")
         return self._responder(s, f"De acuerdo. Has elegido {p.nombre}. El siguiente paso será localizar su formulario.",

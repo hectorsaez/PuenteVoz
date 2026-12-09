@@ -48,14 +48,14 @@ fetch("/api/salud").then(r => r.json()).then(d => {
   vozDisponible = !!d.voz; botonVoz.hidden = botonRepetir.hidden = !vozDisponible; pintarVoz();
 }).catch(() => {});
 
-function burbuja(texto, clase, enlace) {
+function burbuja(texto, clase, enlace, etiqueta = "Abrir portal de inscripción") {
   const d = document.createElement("div");
   d.className = "burbuja " + clase;
   d.textContent = texto;
   if (enlace && /^https?:\/\//i.test(enlace)) {
     d.appendChild(document.createElement("br"));
     const a = document.createElement("a");
-    a.href = enlace; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = "Abrir portal de inscripción";
+    a.href = enlace; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = etiqueta;
     d.appendChild(a);
   }
   chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
@@ -136,7 +136,8 @@ async function enviar() {
     const wav = await aWav(new Blob(trozos, { type: grabador.mimeType }));
     const d = await api("/api/sesiones/" + sesion + "/audio", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav });
     burbuja(d.transcripcion || "(no se ha entendido nada)", "usuario");
-    burbuja(d.respuesta.texto, "sistema", d.respuesta.url_portal);
+    burbuja(d.respuesta.texto, "sistema", d.respuesta.url_portal,
+            d.respuesta.propuesta && d.respuesta.propuesta.tramite ? "Abrir página oficial" : undefined);
     ponerEstado("");
     if (vozActiva) hablar();
   } catch (e) { burbuja(e.message, "error"); ponerEstado(""); }

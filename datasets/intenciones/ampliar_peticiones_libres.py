@@ -17,6 +17,17 @@ de X", "inscríbeme en la carrera de Y") se clasificaban mal. Se añaden:
     se entrenan esas frases exactas con los nombres de actividad del catálogo y
     títulos de eventos tipo web.
 
+  - peticiones, preferencias y negativos tras CADA respuesta del asistente que deja la
+    conversación esperando una petición ("No puedo recomendarte…", "El plazo… ya ha
+    terminado", "¿Qué actividad, centro u horario te interesaría?"…). Sin ellos, una
+    petición dicha tras una respuesta sin propuesta se clasificaba con poca confianza,
+    el orquestador repetía la pregunta y la conversación quedaba atascada.
+
+  - trámites administrativos (renovar el DNI, pedir cita para el pasaporte, empadronarse…)
+    como `solicitar_actividad`, y las frases con que el orquestador presenta una página
+    oficial de trámite ("He encontrado la página oficial de X. ¿Quieres que te la muestre?")
+    como contexto de aceptar/rechazar/preferencia. Deben coincidir con gestor.py.
+
 Los ejemplos de evaluación manual (circo Wonderland, celebración intergeneracional
 de Navidad) NO se incluyen a propósito: sirven de prueba fuera de entrenamiento.
 
@@ -228,6 +239,77 @@ Campeonato de ajedrez para mayores de Gandia
 Visita guiada al Museo de Bellas Artes
 """.strip().splitlines()
 
+SOLICITAR_TRAMITE = """
+Quiero renovar el DNI
+necesito renovar el dni
+quiero pedir cita para renovar el DNI
+Cita previa para el pasaporte en Valencia
+necesito sacarme el pasaporte
+quiero renovar el pasaporte
+hay que renovar mi carnet de identidad
+quiero pedir cita para el DNI electrónico
+necesito empadronarme en Valencia
+quiero hacer el empadronamiento
+Quiero pedir un certificado de empadronamiento
+necesito el certificado de antecedentes penales
+quiero sacar el certificado digital
+quiero pedir cita en la Seguridad Social
+necesito pedir cita en el SEPE para el paro
+Quiero solicitar la tarjeta sanitaria
+necesito renovar el carnet de conducir
+quiero pedir cita para la ITV
+necesito el NIE
+quiero pedir cita para extranjería
+quiero solicitar el certificado de nacimiento
+necesito pagar una tasa en el Ayuntamiento
+quiero pedir la tarjeta de aparcamiento para personas con discapacidad
+quiero solicitar una ayuda al alquiler
+Quiero pedir cita en el registro civil
+quiero hacer la declaración de la renta
+necesito cita previa en la Agencia Tributaria
+quiero solicitar el título de familia numerosa
+quiero tramitar la tarjeta de transporte para mayores
+Quiero empadronar a mi madre
+renovar el dni caducado
+cita para el pasaporte
+""".strip().splitlines()
+
+TITULOS_TRAMITE = """
+Pasaporte - Sede electrónica de la Policía Nacional
+DNI electrónico - Sede electrónica de la Policía Nacional
+Cita previa para el DNI y el pasaporte
+Certificado de empadronamiento - Ayuntamiento de València
+Certificado de antecedentes penales - Ministerio de Justicia
+Cita previa en la Seguridad Social
+Cita previa en la Agencia Tributaria
+Solicitud de la tarjeta sanitaria - Generalitat Valenciana
+Renovación del permiso de conducir - Dirección General de Tráfico
+Solicitud del NIE - Sede electrónica de la Policía Nacional
+Certificado digital de persona física - FNMT
+Registro Civil - Cita previa
+""".strip().splitlines()
+PROPUESTAS_TRAMITE = ("He encontrado la página oficial de {n}. ¿Quieres que te la muestre?",
+                      "¿Quieres que te muestre la página de {n}? Puedes decir sí, no, o pedir otra cosa.")
+
+# Respuestas del orquestador tras las que el usuario puede hacer una petición nueva.
+CONTEXTOS_SISTEMA = [
+    "¿Qué actividad te gustaría realizar?",
+    "¿Qué actividad, centro u horario te interesaría? Puedes cambiar la búsqueda.",
+    "No puedo recomendarte una actividad compatible y con inscripción abierta verificada. ¿Quieres contarme alguna otra preferencia?",
+    "El plazo de inscripción de la actividad que buscas aún no ha comenzado. ¿Quieres buscar otra actividad?",
+    "El plazo de inscripción de la actividad que buscas ya ha terminado. ¿Quieres buscar otra actividad?",
+    "No puedo verificar uno de los requisitos que has indicado. ¿Quieres buscar con otras preferencias?",
+    "No he podido consultar las actividades. Puedes repetir o cancelar.",
+    "No he podido interpretar esa preferencia con seguridad. ¿Puedes decirme de nuevo qué actividad o requisito te interesa?",
+    "No he podido confirmar que la inscripción siga abierta. ¿Buscamos otra actividad?",
+]
+# Contextos donde tiene sentido dar una preferencia (la respuesta la pide o admite).
+CONTEXTOS_PREFERENCIA = CONTEXTOS_SISTEMA[2:3] + CONTEXTOS_SISTEMA[5:6] + CONTEXTOS_SISTEMA[7:8] + CONTEXTOS_SISTEMA[1:2]
+
+def contextos_de_tramite():
+    return [p.format(n=n) for n in TITULOS_TRAMITE for p in PROPUESTAS_TRAMITE]
+
+
 PROPUESTAS = ("Te propongo {n}{c}. ¿Te gustaría apuntarte?",
               "¿Te interesa {n}? Puedes decir sí, no, o pedir otra actividad.")
 
@@ -253,12 +335,23 @@ def main():
     rng = random.Random(42)
     nuevos = []
     propuestas = contextos_de_propuesta()
+    tramites = contextos_de_tramite()
     # (intención, label, frases, contextos posibles, ejemplos por frase)
     bloques = (("solicitar_actividad", "1", SOLICITAR, INICIO, 1),
                ("intencion_desconocida", "13", DESCONOCIDA, INICIO, 1),
                ("aceptar_actividad", "3", ACEPTAR, propuestas, 4),
                ("rechazar_actividad", "4", RECHAZAR, propuestas, 4),
-               ("proporcionar_preferencia", "2", PREFERENCIA, propuestas, 2))
+               ("proporcionar_preferencia", "2", PREFERENCIA, propuestas, 2),
+               # Al final para no alterar los sorteos de los bloques anteriores.
+               ("solicitar_actividad", "1", SOLICITAR, CONTEXTOS_SISTEMA, 1),
+               ("intencion_desconocida", "13", DESCONOCIDA, CONTEXTOS_SISTEMA, 1),
+               ("proporcionar_preferencia", "2", PREFERENCIA, CONTEXTOS_PREFERENCIA, 3),
+               # Trámites administrativos (también al final, por el mismo motivo).
+               ("solicitar_actividad", "1", SOLICITAR_TRAMITE, INICIO, 1),
+               ("solicitar_actividad", "1", SOLICITAR_TRAMITE, CONTEXTOS_SISTEMA, 1),
+               ("aceptar_actividad", "3", ACEPTAR, tramites, 2),
+               ("rechazar_actividad", "4", RECHAZAR, tramites, 2),
+               ("proporcionar_preferencia", "2", PREFERENCIA, tramites, 1))
     for intencion, label, textos, contextos, por_frase in bloques:
         for texto in textos:
             texto = texto.strip()
