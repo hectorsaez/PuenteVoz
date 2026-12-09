@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 from pathlib import Path
 
 from .adaptadores import Calibracion, comprobar_checkpoint_beto
@@ -10,6 +11,7 @@ from .prototipo import crear_orquestador_prototipo
 
 
 def main():
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint-beto", required=True, type=Path)
     calibracion_args = parser.add_mutually_exclusive_group(required=True)
@@ -21,6 +23,8 @@ def main():
     parser.add_argument("--dispositivo-beto", choices=["cpu", "cuda", "mps"], default="cpu")
     parser.add_argument("--modelo-e5-local", type=Path,
                         help="Directorio de E5 exportado; por defecto se usa models/E5-small si existe.")
+    parser.add_argument("--sin-web", action="store_true",
+                        help="Usa solo el catálogo municipal, sin búsqueda en internet (no necesita claves).")
     parser.add_argument("--comprobar-artefactos", action="store_true",
                         help="Comprueba archivos y etiquetas, sin cargar modelos ni consultar la web.")
     args = parser.parse_args()
@@ -46,7 +50,8 @@ def main():
         print(f"Artefactos presentes: BETO (13 etiquetas), E5 umbral={calibracion.umbral} margen={calibracion.margen}, catálogo {len(catalogo)} registros. E5: {ruta_e5 or 'repositorio público'}.")
         return
     gestor = crear_orquestador_prototipo(args.checkpoint_beto, args.catalogo, calibracion,
-                                        args.dispositivo_beto, modelo_e5_local=ruta_e5)
+                                        args.dispositivo_beto, modelo_e5_local=ruta_e5,
+                                        web=not args.sin_web)
     sesion = gestor.crear_sesion()
     sesion.pregunta = "¿En qué puedo ayudarte?"
     print(sesion.pregunta)

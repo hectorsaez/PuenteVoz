@@ -222,3 +222,82 @@ class LocalizadorCatalogo:
         if resultado.get("accion") != "mostrar_portal" or not url or not url_autorizada(url, DOMINIOS):
             return ResultadoLocalizacion(None, resultado.get("motivo", "portal_no_verificado"))
         return ResultadoLocalizacion(url, "portal_localizado")
+
+
+PREFIJO_WEB = "web:"
+
+
+class RecomendadorWeb:
+    """Vía principal: busca en internet con `resolver_pagina` la página del evento pedido.
+
+    La propuesta lleva como `tipo` e `id` la URL, de modo que rechazarla excluye
+    solo esa página. Como el buscador devuelve un único resultado, tras un rechazo
+    la misma URL no se vuelve a ofrecer. Los errores (claves, red, API) se propagan.
+    """
+
+    def __init__(self, resolver=None):
+        if resolver is None:
+            from resolver_pagina import resolver_pagina
+            resolver = resolver_pagina
+        self.resolver = resolver
+
+    def buscar(self, peticion: str, filtros: dict[str, Any],
+               tipos_rechazados: set[str]) -> ResultadoBusqueda:
+        if not peticion.strip():
+            return ResultadoBusqueda(None, "peticion_vacia")
+        r = self.resolver(peticion, ciudad_por_defecto=filtros.get("municipio"))
+        accion, url = r.get("accion"), r.get("url")
+        if accion == "plazo_cerrado":
+            return ResultadoBusqueda(None, "plazo_cerrado")
+        if accion not in ("enviar", "confirmar") or urlparse(url or "").scheme not in ("http", "https"):
+            return ResultadoBusqueda(None, "no_encontrado")
+        tipo = PREFIJO_WEB + url
+        if tipo in tipos_rechazados:
+            return ResultadoBusqueda(None, "no_encontrado")
+        ent = r.get("entidad") or {}
+        return ResultadoBusqueda(
+            Propuesta(tipo, tipo, r.get("titulo") or ent.get("evento") or url, None,
+                      ent.get("fecha"), url, r.get("url_inscripcion") or url,
+                      float(r.get("confianza", 0.0))),
+            "propuesta",
+        )
+
+    def vigente(self, propuesta: Propuesta, filtros: dict[str, Any]) -> bool:
+        # El plazo ya se comprobó al buscar; no se repite la búsqueda en la aceptación.
+        return propuesta.tipo.startswith(PREFIJO_WEB)
+
+
+class LocalizadorWeb:
+    """El portal de una propuesta web ya es el encontrado por la búsqueda."""
+
+    def localizar(self, propuesta: Propuesta) -> ResultadoLocalizacion:
+        url = propuesta.url_tramite or propuesta.url_fuente
+        if urlparse(url or "").scheme not in ("http", "https"):
+            return ResultadoLocalizacion(None, "portal_no_verificado")
+        return ResultadoLocalizacion(url, "portal_localizado")
+
+
+class RecomendadorCompuesto:
+    """Prueba primero la web y, solo si no encuentra nada, el catálogo de respaldo."""
+
+    def __init__(self, principal, respaldo):
+        self.principal, self.respaldo = principal, respaldo
+
+    def buscar(self, peticion, filtros, tipos_rechazados):
+        r = self.principal.buscar(peticion, filtros, tipos_rechazados)
+        if r.propuesta is not None or r.motivo == "plazo_cerrado":
+            return r
+        return self.respaldo.buscar(peticion, filtros, tipos_rechazados)
+
+    def vigente(self, propuesta, filtros):
+        origen = self.principal if propuesta.tipo.startswith(PREFIJO_WEB) else self.respaldo
+        return origen.vigente(propuesta, filtros)
+
+
+class LocalizadorCompuesto:
+    def __init__(self, web, catalogo):
+        self.web, self.catalogo = web, catalogo
+
+    def localizar(self, propuesta: Propuesta) -> ResultadoLocalizacion:
+        origen = self.web if propuesta.tipo.startswith(PREFIJO_WEB) else self.catalogo
+        return origen.localizar(propuesta)
