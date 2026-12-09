@@ -1,11 +1,12 @@
-# Orquestador de PuenteVoz — fase 1
+# Orquestador de PuenteVoz — prototipo por texto
 
 ## Objetivo
 
 Conectar el clasificador BETO y el recomendador E5-small mediante un gestor
 conversacional determinista. Recibe texto ya transcrito, conserva el contexto
-por sesión y se detiene al aceptar una actividad. El localizador de formularios
-y NuExtract3 se conectarán en la fase siguiente.
+por sesión, extrae preferencias mediante reglas y, tras una aceptación
+explícita, conecta con `resolver_pagina.resolver_actividad_catalogo` para
+localizar el portal municipal. NuExtract3 se conectará en la fase siguiente.
 
 No es un nuevo modelo de IA: la elección de qué módulo invocar depende de
 la intención, de las transiciones permitidas y de los controles de aplicación.
@@ -15,7 +16,7 @@ Los modelos se cargan una vez y se reutilizan entre intervenciones.
 
 ```mermaid
 flowchart TD
-    A["Inicio"] -->|"Solicitar actividad"| B["BETO + E5-small"]
+    A["Inicio"] -->|"Solicitar actividad"| B["BETO + extractor + E5-small"]
     B -->|"Propuesta válida"| C["Esperar aceptación"]
     B -->|"Abstención"| D["Esperar preferencia"]
     D -->|"Nueva petición/preferencia"| B
@@ -23,7 +24,9 @@ flowchart TD
     C -->|"Aceptar explícitamente"| E["Revalidar disponibilidad"]
     E -->|"No disponible"| D
     E -->|"Disponible"| F["Actividad aceptada"]
-    F --> G["Traspaso al localizador pendiente"]
+    F --> G["Localizador municipal"]
+    G -->|"Portal verificado"| H["Portal localizado"]
+    G -->|"Sin verificar"| F
 ```
 
 La cancelación termina la búsqueda y limpia sus datos temporales. Las
@@ -38,6 +41,7 @@ a autorizar el almacenamiento o uso de datos ni a completar una inscripción**.
 |---|---|
 | `gestor.py` | Estados, sesión, transiciones, respuestas y autorización de la elección de actividad. |
 | `adaptadores.py` | Inferencia del checkpoint BETO y puente de E5 con el catálogo, umbral, margen y filtros de disponibilidad. |
+| `prototipo.py` | Composición real de BETO, extractor, E5 y localizador; reloj de València. |
 | `demo.py` | Demostración por texto con los modelos reales cuando estén disponibles. |
 | `test_orquestador.py` | Pruebas deterministas con dobles de los modelos; no requiere pesos ni acceso web. |
 
@@ -74,17 +78,26 @@ respuesta = resultado.como_dict()
 
 La respuesta contiene identificador de sesión, estado, pregunta/respuesta de
 voz, propuesta pública (o `null`), motivo de abstención/error y
-`siguiente_modulo`. Este último solo toma el valor
-`localizador_formulario` tras una aceptación explícita y revalidación; el
-traspaso contiene los datos públicos de la actividad. No se envían nombres
+`siguiente_modulo` y `url_portal`. El valor `mostrar_portal` solo se entrega
+tras la aceptación explícita, revalidación del catálogo y lectura del portal
+municipal. El modo antiguo sin localizador conserva el traspaso
+`localizador_formulario`. El traspaso contiene exclusivamente los datos públicos de la actividad. No se envían nombres
 personales, DNI, dirección particular, contraseñas ni datos bancarios.
 
-El extractor de requisitos está disponible en `services/intent/src/extractor.py`,
-pero todavía no está conectado al gestor. Los filtros estructurados
+El extractor de requisitos está conectado al gestor en la composición
+`crear_orquestador_prototipo`. Los filtros estructurados
 implementados son municipio, centro, ID de centro, fecha, edad, precio máximo,
 modalidad, horario y accesibilidad. Un filtro desconocido (por ejemplo
-`idioma`) produce abstención en vez de omitirse. Esto no resuelve todavía
-la extracción de requisitos explícitos desde texto libre.
+`idioma`) produce abstención en vez de omitirse. Una extracción ambigua
+invalida la propuesta anterior y pide aclaración: no se busca ignorando
+la preferencia. La extracción personal sigue fuera de este prototipo.
+
+El localizador utiliza la ficha y URL de trámite del catálogo, comparte
+las reglas del localizador existente y comprueba la presencia de la actividad
+en la página pública. Solo admite el host HTTPS `www.valencia.es`, no sigue
+redirecciones externas ni usa APIs de búsqueda en este flujo. El destino es
+un portal de inscripción, no se afirma que exista un formulario específico
+rellenable, plazas disponibles o una solicitud completada.
 
 ## Pruebas
 
@@ -98,6 +111,9 @@ Se comprueban aceptación contextual, rechazo, alternativas, ausencia de
 ofertas, preferencias, ambigüedad, cancelación, sesiones independientes,
 errores de modelos y cierre posterior de una convocatoria. Se prueban
 también el margen entre tipos, fuente, vigencia y filtros del adaptador.
+Las pruebas integradas simulan el 6, 10 y 18 de diciembre, la extracción
+de preferencias, la aceptación explícita y el resultado del localizador
+con HTTP e inferencia sustituidos por dobles.
 Las pruebas son funcionales de control y no miden nuevamente la calidad
 de los modelos reales.
 
@@ -121,22 +137,24 @@ en el runtime original. Se pueden introducir los dos valores recuperados
 mediante `--umbral-e5` y `--margen-e5` en lugar de `--resumen-benchmark`.
 Las cifras del README están redondeadas.
 
-En la instantánea del 4/12/2026 deben rechazarse todas las actividades
-porque no existen inscripciones abiertas verificadas. Comprobar la
-convocatoria del circo durante su plazo anunciado antes de la demo.
+La instantánea revisada el 7/12/2026 incluye la convocatoria del circo
+con plazo publicado del 7 al 17 de diciembre y el portal del programa 4.
+El recomendador bloquea esa oferta fuera de las fechas. El lector directo
+debe poder acceder a ambos documentos desde el servidor de la demo; si no,
+el sistema no entrega un portal como verificado. Consultar la [guía de
+recuperación de artefactos](../../docs/artefactos_colab.md).
 
 ## Próximas fases
 
 1. Validar BETO + E5 en el servidor con sus pesos completos, nuevas
    conversaciones y la configuración exacta de calibración.
-2. Conectar y validar el extractor de preferencias y requisitos.
-3. Implementar localización y validación del formulario real de la
-   actividad aceptada, y conectar NuExtract3.
+2. Evaluar el extractor conectado con predicciones reales de BETO y STT.
+3. Identificar el formulario específico dentro del portal y conectar NuExtract3.
 4. Gestionar los campos faltantes, confirmaciones, autorización de uso y
    almacenamiento por separado y formulario preparado sin envío definitivo.
 5. Publicar una interfaz de servidor con sesiones autenticadas y conectar
    Android, STT y TTS. Evaluar el consumo y la latencia de extremo a extremo.
 
-La fase 1 no implementa persistencia de datos personales, envío de formularios,
-consentimiento, navegación web, autenticación ni concurrencia. No debe
+La fase actual no implementa persistencia de datos personales, envío de formularios,
+consentimiento, autenticación ni concurrencia. No debe
 presentarse como una inscripción real completa.

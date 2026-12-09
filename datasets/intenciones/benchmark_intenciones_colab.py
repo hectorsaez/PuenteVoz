@@ -223,7 +223,7 @@ MODELOS = {
     "DistilBERT": "distilbert/distilbert-base-multilingual-cased",
     "BETO": "dccuchile/bert-base-spanish-wwm-cased",
 }
-EPOCHS, BATCH, LR, MAX_LEN, PATIENCE = 8, 16, 2e-5, 128, 3
+EPOCHS, BATCH, LR, MAX_LEN, PATIENCE = 15, 16, 2e-5, 128, 3
 
 def loader(tokenizer, frame, shuffle=False):
     rows = frame[["contexto", "texto", "y"]].to_dict("records")
@@ -529,3 +529,12 @@ with zipfile.ZipFile("resultados_intenciones.zip", "w", zipfile.ZIP_DEFLATED) as
         z.write(p, p.name)
 from google.colab import files
 files.download("resultados_intenciones.zip")
+
+# %%
+# Exportación de los pesos ajustados, por separado del ZIP de métricas.
+import shutil
+checkpoint_beto = OUT / "BETO"
+assert (checkpoint_beto / "config.json").is_file(), "Entrena BETO antes de exportar."
+assert (checkpoint_beto / "model.safetensors").is_file(), "Faltan los pesos ajustados."
+archivo_beto = shutil.make_archive("BETO_puentevoz", "zip", root_dir=OUT, base_dir="BETO")
+files.download(archivo_beto)

@@ -12,12 +12,15 @@
     "fecha_apertura_inscripcion": "2026-12-07",
     "fecha_limite_inscripcion": "2026-12-17",
     "precio_euros": null,
+    "edad_minima": 61,
     "requisitos": ["Mayor de 60 años según la convocatoria", "Empadronamiento en València", "Ser jubilado/a o pensionista"],
-    "url_fuente": "https://www.valencia.es/cas/campa%C3%B1as-municipales/-/content/circo-actividades-personas-mayores",
-    "url_tramite": "https://www.valencia.es/apuntate-online/",
-    "estado_inscripcion": "proxima",
-    "fecha_verificacion": "2026-12-04",
-    "observaciones": "Plazo futuro publicado. Se requiere comprobación de la apertura y del formulario una vez iniciado el plazo. No se presume disponibilidad de invitaciones ni se realizará una inscripción."
+    "url_fuente": "https://www.valencia.es/cas/mayores/inicio/-/content/circo-actividades-personas-mayores",
+    "url_tramite": "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4",
+    "estado_inscripcion": "abierta",
+    "fecha_verificacion": "2026-12-07",
+    "apertura_confirmada": true,
+    "evidencia_apertura": "El 7/12/2026 se verificaron el periodo publicado (7–17 de diciembre, ambos incluidos) en la ficha oficial y la presencia de la celebración de Navidad–Circo en el portal municipal del programa 4. No se comprobaron plazas, acceso individual ni envío de solicitudes.",
+    "observaciones": "Plazo anunciado abierto y actividad localizada en el portal municipal. No se presume disponibilidad de invitaciones, elegibilidad del usuario ni inscripción completada."
   },
   {
     "id": "cmapm_semana_mayores_2026",

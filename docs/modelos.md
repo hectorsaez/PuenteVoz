@@ -6,13 +6,13 @@ clasificador inicial de tres clases y el localizador de páginas existentes.
 
 | Componente | Implementación | Notebook | Estado |
 |---|---|---|---|
-| Intenciones contextuales | `services/orchestrator/src/orquestador/adaptadores.py` (`ClasificadorBETO`) | [Intenciones](../notebooks/PuenteVoz_benchmark_intenciones.ipynb) | BETO seleccionado; falta el checkpoint ajustado |
-| Recomendación | `services/intent/src/recomendar.py` y `RecomendadorE5` | [Recomendador](../notebooks/PuenteVoz_benchmark_recomendador.ipynb) | E5-small seleccionado; calibración exacta pendiente |
-| Extracción contextual | `services/intent/src/extractor.py` | [Extractor](../notebooks/PuenteVoz_benchmark_extractor.ipynb) | Reglas disponibles; NuExtract3 evaluado como candidato |
+| Intenciones contextuales | `services/orchestrator/src/orquestador/adaptadores.py` (`ClasificadorBETO`) | [Intenciones](../notebooks/PuenteVoz_benchmark_intenciones.ipynb) | BETO ajustado recuperado en `models/BETO/` |
+| Recomendación | `services/intent/src/recomendar.py` y `RecomendadorE5` | [Recomendador](../notebooks/PuenteVoz_benchmark_recomendador.ipynb) | Pesos en `models/E5-small/` y calibración en `data/resumen_benchmark.json` |
+| Extracción contextual | `services/intent/src/extractor.py` | [Extractor](../notebooks/PuenteVoz_benchmark_extractor.ipynb) | Reglas conectadas al orquestador; NuExtract3 evaluado como candidato |
 | Formularios | `datasets/formularios/evaluar_modelos.py` | [Formularios](../notebooks/PuenteVoz_benchmark_formularios.ipynb) | NuExtract3 seleccionado; benchmark, no aún servicio de producción |
 | STT | `services/asr/src/asr/`, `shared/modelos_voz.py` | [STT](../notebooks/PuenteVoz_benchmark_STT.ipynb) | Whisper y Wav2Vec2; selección pendiente |
 | TTS | `services/tts/src/tts/`, `shared/modelos_voz.py` | [TTS](../notebooks/PuenteVoz_benchmark_TTS.ipynb) | Piper, Kokoro, MMS; selección pendiente |
-| Orquestación | `services/orchestrator/src/orquestador/` | — | Sesiones y fases de recomendación; traspaso al localizador pendiente |
+| Orquestación | `services/orchestrator/src/orquestador/` | — | Sesiones, recomendación y localización de portal municipal tras aceptación |
 
 Los benchmarks y el catálogo municipal están en `datasets/`. Los datos
 reales de usuarios, audio privado, credenciales y pesos deben permanecer
@@ -51,11 +51,73 @@ from orquestador.gestor import Orquestador
 ```
 
 La instancia de un modelo neuronal requiere sus dependencias y pesos.
-Para ejecutar el diálogo con modelos reales, recuperar el directorio
-`resultados_intenciones/BETO/` de Colab e instalarlo en `models/BETO/`;
-guardar el JSON de calibración completo del recomendador en `data/`.
+Los artefactos se han recuperado en la instalación local del 7/12/2026.
+En otras máquinas, instalar el directorio `BETO/` ajustado en `models/BETO/`,
+E5 en `models/E5-small/` y el JSON de calibración en `data/`.
 No sustituir ese BETO por el modelo base sin ajuste fino. Véase la
 [guía del orquestador](../services/orchestrator/README.md).
+Consultar también [cómo recuperar los dos artefactos de Colab](artefactos_colab.md).
+
+## Integración del prototipo por texto (7/12/2026)
+
+La composición `crear_orquestador_prototipo` conecta BETO, el extractor de
+reglas, E5-small y el modo municipal de `resolver_pagina`. Tras la aceptación
+explícita y la revalidación de fechas, solo localiza un portal público de
+inscripción. No rellena ni envía formularios. El catálogo incluye el circo de
+Navidad con plazo del 7 al 17 de diciembre y enlace al portal municipal.
+Los pesos BETO y los umbrales exactos de E5 se recuperaron mediante nuevas
+ejecuciones de Colab el 7/12/2026. La comprobación de artefactos del
+orquestador reconoce ambos modelos, las 13 etiquetas y el catálogo.
+El 9/12/2026 se ejecutó el flujo conjunto en CPU con ambos checkpoints
+recuperados y la calibración exacta. La prueba verificó las huellas de BETO
+y de los tensores de E5 antes de cargar los modelos.
+
+| Lectura municipal | Casos superados | Caso del circo tras aceptar |
+|---|---:|---|
+| HTTP desde el proceso local | 11/12 | `actividad_aceptada` · `fuente_no_verificada`. El proceso recibió un error de resolución DNS. |
+| HTML oficial capturado el mismo día en Safari | 12/12 | `portal_localizado` · portal municipal del programa 4. |
+
+Las dos ejecuciones usaron `scripts/validar_flujo_real.py`. Quedaron registradas
+en `data/integracion_real_2026-12-09.json` y
+`data/integracion_html_municipal_2026-12-09.json`. Con la misma petición y
+fechas simuladas, el día 6 devolvió `plazo_no_abierto`, el día 10 propuso el
+circo y el día 18 devolvió `plazo_cerrado`. La respuesta «Sí, gracias» inició
+la verificación del portal. BETO asignó 97,29 % a la intención inicial y
+94,44 % a la aceptación. E5 dio una similitud de 0,86779 al circo.
+La prueba con HTML oficial cubre el análisis del portal. La conexión HTTP
+automatizada queda por comprobar desde el entorno de despliegue.
+
+BETO se reentrenó desde el dataset versionado (650 ejemplos, SHA-256
+`9d9858babd440afd9616db80d0e3bb26c4ac2f76014250943e5690e560a89b12`). El nuevo
+benchmark reproduce exactamente las particiones, la historia de entrenamiento
+de BETO y las métricas de test del 3/12/2026: 87/89 aciertos (97,75 %), F1
+macro 97,71 %, un error de autorización y 14/14 casos de estrés correctos.
+El ZIP íntegro de métricas se conserva en `data/resultados_intenciones_2026-12-07.zip`.
+El checkpoint descargado usa Transformers 4.57.6 y `model.safetensors` con
+SHA-256 `8c3e539c0b99985b10f0a99d10ccb5da30b49dea6bd140b1a1180eb887359fe4`.
+Se validó la integridad del ZIP y el mapa de 13 etiquetas. No se afirma
+identidad binaria con los pesos originales, que no se conservaron.
+
+La recalibración de E5 reproduce el catálogo original del 4/12 (SHA-256
+`f9327271ee86e733c6639387a012001d875d205b73e7a48e680cf9a7d22779b1`)
+y el benchmark independiente. El umbral es `0.8376950621604919` y el margen
+`0.014513015747070312`. Precisión de propuestas aceptadas en prueba:
+42/43 (97,67 %); cobertura positiva: 42/56 (75 %); rechazo de negativas:
+24/25 (96 %). El JSON completo y el ZIP se conservan localmente en `data/`.
+También se ha exportado el modelo E5-small completo (`model.safetensors`,
+tokenizador, pooling y normalización), verificado el ZIP y extraído en
+`models/E5-small/`. Su SHA-256 de pesos es
+`7a77d5da5ee721c7c740e4082447d3026b6521d3eac5edb93edb6aa88f03b7d7`.
+La demo prioriza este directorio local, sin descargar el modelo. Colab usó
+SentenceTransformers 5.7.0, Transformers 5.24.0 y PyTorch 2.14.1+cu130.
+
+Verificación de esta integración: 105 tests del repositorio aprobados,
+incluyendo fechas 6, 10 y 18 de diciembre, bloqueos de navegación externa,
+rechazos, preferencias ambiguas y errores de localización. El extractor
+mantiene 62/62 casos de desarrollo exactos. La comprobación de la fuente y
+el portal oficiales se hizo documentalmente el 7/12; el intento de lectura
+HTTP directa desde el entorno de desarrollo falló por `ConnectError`, por
+lo que la lectura en el servidor continúa pendiente de validación real.
 
 ## Resultados históricos (antes de la migración)
 
