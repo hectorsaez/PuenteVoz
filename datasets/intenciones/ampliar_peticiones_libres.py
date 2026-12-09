@@ -11,6 +11,12 @@ de X", "inscríbeme en la carrera de Y") se clasificaban mal. Se añaden:
   - intencion_desconocida: negativos duros con las mismas construcciones
     ("quiero ir a...", "apúntame...") pero sin ser eventos.
 
+  - aceptar/rechazar/preferencia en el contexto REAL del orquestador: la propuesta
+    ("Te propongo X en Y. ¿Te gustaría apuntarte?"). El gestor solo acepta si BETO
+    predice `aceptar_actividad` y el texto es una de sus frases literales, así que
+    se entrenan esas frases exactas con los nombres de actividad del catálogo y
+    títulos de eventos tipo web.
+
 Los ejemplos de evaluación manual (circo Wonderland, celebración intergeneracional
 de Navidad) NO se incluyen a propósito: sirven de prueba fuera de entrenamiento.
 
@@ -19,6 +25,7 @@ Uso, desde la raíz:
 """
 
 import csv
+import json
 import random
 from collections import Counter
 from pathlib import Path
@@ -151,6 +158,93 @@ dónde está la comisaría más cercana
 quiero ir a ver a mi nieto jugar en el patio
 """.strip().splitlines()
 
+ACEPTAR = """
+Sí.
+Sí, gracias.
+Sí, por favor.
+Sí, me interesa.
+Sí, quiero.
+Acepto.
+Acepto la actividad.
+Quiero apuntarme.
+Me interesa.
+De acuerdo.
+Sí, quiero apuntarme.
+Sí, me gustaría.
+Sí, adelante.
+si
+si por favor
+vale, de acuerdo
+Sí, esa me parece bien.
+""".strip().splitlines()
+
+RECHAZAR = """
+No.
+No, gracias.
+No me interesa.
+No quiero.
+Otra.
+Otra actividad.
+Otra opción.
+Prefiero otra.
+Quiero otra actividad.
+No, esa no me gusta.
+Esa no, otra distinta.
+No me apetece esa.
+Mejor otra cosa.
+no gracias
+no
+No, busca otra, por favor.
+""".strip().splitlines()
+
+PREFERENCIA = """
+Prefiero por las tardes.
+Mejor que sea por la mañana.
+Que sea los martes, si puede ser.
+Me viene mejor cerca de casa.
+Que no sea de pago.
+Prefiero algo en València.
+Mejor los fines de semana.
+Que sea al aire libre.
+Que no sea muy temprano.
+Prefiero un grupo pequeño.
+""".strip().splitlines()
+
+TITULOS_WEB = """
+Maratón Valencia Trinidad Alfonso 2026 | Inscripciones
+Concierto de Año Nuevo de la Orquesta de València
+Media Maratón Ciudad de Alicante
+Festival Internacional de Jazz de Vitoria-Gasteiz
+Carrera Popular 10K Ciudad de Madrid
+Feria del Libro de Madrid 2027
+Torneo de petanca del barrio de Benimaclet
+Exposición Sorolla y la moda
+Marcha cicloturista por la Albufera
+Taller de cocina saludable del centro de mayores
+Obra de teatro La Celestina en el Teatro Principal
+Fiesta de la vendimia de Requena
+Cabalgata de Reyes Magos de Torrent
+Campeonato de ajedrez para mayores de Gandia
+Visita guiada al Museo de Bellas Artes
+""".strip().splitlines()
+
+PROPUESTAS = ("Te propongo {n}{c}. ¿Te gustaría apuntarte?",
+              "¿Te interesa {n}? Puedes decir sí, no, o pedir otra actividad.")
+
+
+def contextos_de_propuesta():
+    """Frases con las que el orquestador presenta una propuesta (sin la prueba del circo)."""
+    cat = json.loads((AQUI.parent / "actividades" / "catalogo_cmapm.json").read_text(encoding="utf-8"))
+    vistos, items = set(), []
+    for a in cat:
+        n = a.get("nombre") or ""
+        if not n or "circo" in n.casefold() or "wonderland" in n.casefold() or n in vistos:
+            continue
+        vistos.add(n)
+        items.append((n, a.get("centro_nombre")))
+    items += [(t, None) for t in TITULOS_WEB]
+    return [plantilla.format(n=n, c=f" en {c}" if c else "") for n, c in items for plantilla in PROPUESTAS]
+
 
 def main():
     filas = list(csv.DictReader(ORIGEN.open(encoding="utf-8")))
@@ -158,19 +252,29 @@ def main():
     vistos = {(f["texto"].casefold().strip(), f["contexto"].casefold().strip()) for f in filas}
     rng = random.Random(42)
     nuevos = []
-    for intencion, label, textos in (("solicitar_actividad", "1", SOLICITAR),
-                                     ("intencion_desconocida", "13", DESCONOCIDA)):
+    propuestas = contextos_de_propuesta()
+    # (intención, label, frases, contextos posibles, ejemplos por frase)
+    bloques = (("solicitar_actividad", "1", SOLICITAR, INICIO, 1),
+               ("intencion_desconocida", "13", DESCONOCIDA, INICIO, 1),
+               ("aceptar_actividad", "3", ACEPTAR, propuestas, 4),
+               ("rechazar_actividad", "4", RECHAZAR, propuestas, 4),
+               ("proporcionar_preferencia", "2", PREFERENCIA, propuestas, 2))
+    for intencion, label, textos, contextos, por_frase in bloques:
         for texto in textos:
             texto = texto.strip()
-            for _ in range(3):
-                ctx = rng.choice(INICIO)
-                if (texto.casefold(), ctx.casefold()) not in vistos:
-                    break
-            else:
-                raise ValueError(f"Duplicado: {texto}")
-            vistos.add((texto.casefold(), ctx.casefold()))
-            nuevos.append(dict(texto=texto, contexto=ctx, intencion=intencion, label=label,
-                               fuente=FUENTE, id_fuente="", tipo_fuente="sintetico", texto_original=""))
+            elegidos = []
+            for _ in range(por_frase):
+                for _ in range(50):
+                    ctx = rng.choice(contextos)
+                    if (texto.casefold(), ctx.casefold()) not in vistos:
+                        break
+                else:
+                    raise ValueError(f"Duplicado: {texto}")
+                vistos.add((texto.casefold(), ctx.casefold()))
+                elegidos.append(ctx)
+            for ctx in elegidos:
+                nuevos.append(dict(texto=texto, contexto=ctx, intencion=intencion, label=label,
+                                   fuente=FUENTE, id_fuente="", tipo_fuente="sintetico", texto_original=""))
     for i, f in enumerate(nuevos, len(filas) + 1):
         f["id"] = f"PV{i:04d}"
     with DESTINO.open("w", encoding="utf-8", newline="") as fh:
