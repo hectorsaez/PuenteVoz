@@ -120,7 +120,7 @@ def test_portal_no_verificado_no_entrega_url():
     gestor.procesar(s, "Quiero ir al circo")
     beto.intencion = "aceptar_actividad"
     r = gestor.procesar(s, "Sí, gracias")
-    assert r.estado == Estado.ACTIVIDAD_ACEPTADA and r.url_portal is None
+    assert r.estado == Estado.ESPERA_PREFERENCIA and r.url_portal is None  # sin portal no se atasca
     assert r.motivo == "portal_no_verificado"
 
 
