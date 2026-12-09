@@ -29,5 +29,5 @@ def crear_orquestador_prototipo(checkpoint: Path, catalogo: Path, calibracion: C
         localizador = LocalizadorCompuesto(LocalizadorWeb(), localizador)
     return Orquestador(
         ClasificadorBETO(checkpoint, dispositivo_beto), recomendador,
-        extractor=Extractor(), localizador=localizador, reloj=fecha_valencia,
+        extractor=Extractor(), localizador=localizador, reloj=fecha_valencia, recoger_datos=True,
     )

@@ -104,27 +104,85 @@ def _digitos(texto: str) -> str | None:
     return "".join(salida)
 
 
+# Letras dictadas por su nombre («zeta», «erre»…), tal como las escribe Whisper.
+NOMBRES_LETRA = {
+    "a": "a", "be": "b", "ce": "c", "de": "d", "e": "e", "efe": "f", "ge": "g", "hache": "h", "i": "i",
+    "jota": "j", "ka": "k", "ele": "l", "eme": "m", "ene": "n", "o": "o", "pe": "p", "cu": "q", "erre": "r",
+    "ese": "s", "te": "t", "u": "u", "uve": "v", "ve": "v", "equis": "x", "ye": "y", "zeta": "z", "zeda": "z",
+}
+RELLENO_DOCUMENTO = {"letra", "con", "y", "numero"}
+
+
+def _letra_dni(numero: str) -> str:
+    return LETRAS_DNI[int(numero) % 23]
+
+
 def _documento(texto: str) -> str | None:
-    valor = re.sub(r"[\s.-]", "", texto).upper()
-    if not re.fullmatch(r"(?:[0-9]{8}|[XYZ][0-9]{7})[A-Z]", valor):
+    """DNI/NIE dictado: acepta cifras con espacios, comas o puntos, cifras y letra dichas con palabras
+    («uno dos… zeta»), y un documento sin letra (se calcula; el usuario lo confirma al oírlo).
+    Una letra presente que no cuadra con las cifras se rechaza: es la comprobación contra errores de oído."""
+    fichas = []
+    palabras = re.findall(r"[a-z0-9]+", normalizar(texto))
+    i = 0
+    while i < len(palabras):
+        p = palabras[i]
+        if p in RELLENO_DOCUMENTO:
+            i += 1
+        elif p in NUMEROS:
+            fichas.append(NUMEROS[p])
+            i += 1
+        elif p == "doble" and palabras[i + 1:i + 2] in (["ve"], ["uve"]):
+            fichas.append("w")
+            i += 2
+        elif p == "i" and palabras[i + 1:i + 2] == ["griega"]:
+            fichas.append("y")
+            i += 2
+        elif p in NOMBRES_LETRA:
+            fichas.append(NOMBRES_LETRA[p])
+            i += 1
+        elif re.fullmatch(r"[0-9]+[a-z]?|[xyz][0-9]+[a-z]?|[a-z]", p):
+            fichas.append(p)
+            i += 1
+        else:
+            return None
+    valor = "".join(fichas).upper()
+    m = re.fullmatch(r"([0-9]{8}|[XYZ][0-9]{7})([A-Z]?)", valor)
+    if not m:
         return None
-    numero = valor[:-1]
-    if numero[0] in "XYZ":
-        numero = str("XYZ".index(numero[0])) + numero[1:]
-    return valor if LETRAS_DNI[int(numero) % 23] == valor[-1] else None
+    numero, letra = m.groups()
+    cifras = str("XYZ".index(numero[0])) + numero[1:] if numero[0] in "XYZ" else numero
+    esperada = _letra_dni(cifras)
+    return numero + esperada if letra in ("", esperada) else None
+
+
+DOMINIOS_DICTADOS = (  # cómo suele escribir Whisper estos nombres al oírlos
+    (r"\b(?:g\s?mail|gemail|g\s?meil|gimeil|gmeil|yimeil|jimeil|gmal)\b", "gmail"),
+    (r"\b(?:jot\s?meil|hot\s?mail|jotmail|hotmeil)\b", "hotmail"),
+    (r"\b(?:aut\s?luk|out\s?look|outluk)\b", "outlook"),
+    (r"\b(?:yahoo|yajú|yaju)\b", "yahoo"),
+    (r"\b(?:i\s?cloud|aicloud)\b", "icloud"),
+)
 
 
 def _email(texto: str) -> str | None:
-    valor = texto.strip()
-    if "@" not in valor:
-        # Solo convertir una dictación de componentes inequívoca.
-        if len(re.findall(r"\barroba\b", valor, re.IGNORECASE)) != 1:
+    """Correo dictado: «hector arroba gmail punto com», letras sueltas, cifras con palabras y errores
+    habituales de Whisper («g mail», «a roba»). Las palabras de símbolo solo se convierten si aparece «arroba»."""
+    if "@" in texto:  # ya viene escrito: se respeta tal cual (mayúsculas incluidas), sin espacios
+        valor = re.sub(r"\s+", "", texto.strip(" .,;"))
+    else:
+        valor = normalizar(texto).strip(" .,;")
+        valor, n = re.subn(r"\ba\s?r+o[bv]a\b", "@", valor)
+        if n != 1:
             return None
-        valor = re.sub(r"\bguion bajo\b", "_", valor, flags=re.IGNORECASE)
-        valor = re.sub(r"\bguion\b", "-", valor, flags=re.IGNORECASE)
-        valor = re.sub(r"\barroba\b", "@", valor, flags=re.IGNORECASE)
-        valor = re.sub(r"\bpunto\b", ".", valor, flags=re.IGNORECASE)
-        valor = re.sub(r"\s*([@._-])\s*", r"\1", valor)
+        valor = re.sub(r"\bguion bajo\b|\bbarra baja\b", "_", valor)
+        valor = re.sub(r"\bguion\b|\bmenos\b", "-", valor)
+        valor = re.sub(r"\bpunto\b", ".", valor)
+        for patron, dominio in DOMINIOS_DICTADOS:
+            valor = re.sub(patron, dominio, valor)
+        valor = re.sub(r"\b(" + "|".join(NUMEROS) + r")\b", lambda m: NUMEROS[m[1]], valor)
+        valor = re.sub(r"\s+", "", valor)  # las letras dictadas llegan separadas: h e c t o r
+    if valor.lower().endswith("@gmail"):
+        valor += ".com"  # gmail solo existe como .com
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+\-]*@[A-Za-z0-9][A-Za-z0-9.\-]*\.[A-Za-z]{2,}", valor):
         return None
     if ".." in valor or valor.split("@")[0].endswith("."):
@@ -181,8 +239,11 @@ class Extractor:
             salto = len(patron) - len(limpio_norm)
             original = original[salto:]
         rubro = clave(original)
-        if (not rubro or re.search(r"\b(?:no|o|antes|anterior|otro|otra|"
-                                   r"prefiero no|no quiero)\b", rubro)
+        # «o», «no»… delatan una respuesta ambigua en texto libre; en un documento o un correo
+        # deletreado son letras sueltas («m o n i c a»), así que ahí no se aplica.
+        deletreable = campo in {"dni", "email"}
+        if (not rubro or (not deletreable and re.search(r"\b(?:no|o|antes|anterior|otro|otra|"
+                                                         r"prefiero no|no quiero)\b", rubro))
                 or rubro in {"si", "vale", "de acuerdo", "gracias", "correcto"}):
             return aclaracion("valor_ambiguo")
         valor: Any = None

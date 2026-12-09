@@ -99,6 +99,40 @@ redirecciones externas ni usa APIs de búsqueda en este flujo. El destino es
 un portal de inscripción, no se afirma que exista un formulario específico
 rellenable, plazas disponibles o una solicitud completada.
 
+## Recogida de datos personales (solo en memoria)
+
+Tras localizar el portal, el sistema ofrece preparar los datos de la solicitud
+(`recoger_datos=True`, activo en `crear_orquestador_prototipo`). No rellena ni envía
+ningún formulario: solo los recoge y los confirma.
+
+```mermaid
+flowchart TD
+    P["Portal localizado"] -->|"¿Quieres que te ayude? Sí"| A["Espera autorización"]
+    A -->|"Sí claro"| D["Espera dato"]
+    A -->|"Cualquier «no»"| P
+    D -->|"Valor válido"| C["Espera confirmación"]
+    D -->|"Saltar"| D
+    C -->|"Sí"| D
+    C -->|"No / otro valor"| D
+    D -->|"Sin campos"| L["Datos listos"]
+    L -->|"Borra mis datos"| P
+```
+
+Campos (en `datos.py`): nombre completo, DNI, teléfono y correo. Cada valor se valida con el
+extractor (letra del DNI, formato de teléfono y correo) y se confirma por voz antes de aceptarlo.
+
+Garantías:
+
+- **Memoria solamente.** Los datos viven en la `Sesion` (fuera de su `repr`) y nunca se escriben
+  en disco. Se borran al cancelar, al decir «borra mis datos», al empezar otra petición, al
+  cerrar la sesión (`DELETE`) y al caducar por inactividad.
+- **La autorización es literal.** Solo un sí inequívoco la concede; cualquier «no» en la frase
+  la rechaza. BETO no interviene (una predicción `autorizar_*` no basta) y en los estados de
+  dictado solo vigila la cancelación: el valor lo decide el campo esperado y su formato.
+- **Registro.** Con `--depurar`, en los turnos de dictado el log no escribe ni la transcripción
+  ni el texto, solo intención y confianza (`api.depuracion.sensible`).
+- Los resúmenes finales no repiten los datos; solo la confirmación de cada valor los lee en voz alta.
+
 ## Pruebas
 
 Desde la raíz del proyecto:
