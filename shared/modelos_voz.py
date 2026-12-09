@@ -89,19 +89,39 @@ def dispositivo_solicitado(modo="auto"):
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
+def es_eco_del_prompt(texto,prompt):
+    """Whisper, con prompt inicial, a veces «transcribe» el propio prompt ante silencio o ruido."""
+    t=re.sub(r"[\s.,;:¡!¿?]+"," ",texto.casefold()).strip()
+    p=re.sub(r"[\s.,;:¡!¿?]+"," ",(prompt or "").casefold()).strip()
+    return bool(prompt) and len(t)>=20 and p.startswith(t)
+
+
 class Whisper:
+    prompt=None      # vocabulario esperado; sesga la transcripción hacia esos términos
+    beam_size=1      # 1 = voraz (el de los benchmarks); mayor = más preciso y algo más lento
+
     def __init__(self,nombre,dispositivo):
         if nombre not in MODELOS_STT[:-1]:
             raise ValueError("Variante Whisper no admitida.")
         import whisper
-        self.modelo=whisper.load_model(nombre,device=dispositivo)
+        cuda=dispositivo=="cuda"
+        # En GPU se carga en CPU y se pasa a fp16 antes de subirlo: whisper lo sube en fp32
+        # (turbo ocuparía ~3,2 GB y no cabe en una GPU de 4 GB). Las LayerNorm deben seguir en fp32.
+        self.modelo=whisper.load_model(nombre,device="cpu" if cuda else dispositivo)
         self.dispositivo=dispositivo
         self.parametros_mib=sum(p.numel()*p.element_size() for p in self.modelo.parameters())/2**20
+        if cuda:
+            self.modelo.half()
+            for m in self.modelo.modules():
+                if isinstance(m,whisper.model.LayerNorm): m.float()
+            self.modelo.to(dispositivo)
 
     def transcribir(self,x):
         r=self.modelo.transcribe(x,language="es",task="transcribe",fp16=self.dispositivo=="cuda",
-                                 temperature=0,beam_size=1,condition_on_previous_text=False,verbose=None)
-        return r["text"].strip()
+                                 temperature=0,beam_size=self.beam_size,condition_on_previous_text=False,
+                                 initial_prompt=self.prompt,verbose=None)
+        texto=r["text"].strip()
+        return "" if es_eco_del_prompt(texto,self.prompt) else texto
 
 
 class Wav2Vec2:
@@ -124,13 +144,17 @@ class Wav2Vec2:
 
 class STT:
     """Interfaz para el servidor: audio → transcripción, sin acciones implícitas."""
-    def __init__(self,nombre="small",dispositivo="auto",max_segundos=60):
+    def __init__(self,nombre="small",dispositivo="auto",max_segundos=60,*,prompt=None,beam_size=1):
         if nombre not in MODELOS_STT: raise ValueError("Modelo STT no admitido.")
+        if not isinstance(beam_size,int) or beam_size<1: raise ValueError("beam_size debe ser un entero positivo.")
         if max_segundos<=0: raise ValueError("Duración máxima inválida.")
         self.nombre=nombre
         self.dispositivo=dispositivo_solicitado(dispositivo)
         self.max_segundos=max_segundos
         self.modelo=Wav2Vec2(self.dispositivo) if nombre=="wav2vec2" else Whisper(nombre,self.dispositivo)
+        if nombre!="wav2vec2":  # solo Whisper admite prompt y búsqueda por haces
+            self.modelo.prompt=prompt
+            self.modelo.beam_size=beam_size
         self.parametros_mib=self.modelo.parametros_mib
 
     def transcribir(self,audio,frecuencia=SR):

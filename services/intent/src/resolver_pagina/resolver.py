@@ -7,7 +7,7 @@ from .web import (buscar, buscar_formulario, contenido_pagina, es_oficial, filtr
                   fragmentos_plazo, verificar)
 
 UMBRAL_ENVIAR, UMBRAL_CONFIRMAR = 0.8, 0.5
-CIUDAD_TRAMITES = "Valencia"  # ciudad de los trámites cuando el usuario no dice ninguna
+CIUDAD_POR_DEFECTO = "Valencia"  # si el usuario no dice ciudad (el piloto es de Valencia)
 
 
 def extraer_entidad(texto: str, hoy: date | None = None) -> Entidad:
@@ -71,9 +71,7 @@ def resolver_pagina(texto: str, ciudad_por_defecto: str | None = None, verificar
                     seguir_enlaces: bool = True, comprobar_plazos: bool = True) -> dict:
     """Devuelve siempre un dict con `accion`: enviar | confirmar | plazo_cerrado | no_encontrado."""
     ent = extraer_entidad(texto)
-    ent.ciudad = ent.ciudad or ciudad_por_defecto
-    if ent.tipo == "tramite_administrativo":
-        ent.ciudad = ent.ciudad or CIUDAD_TRAMITES
+    ent.ciudad = ent.ciudad or ciudad_por_defecto or CIUDAD_POR_DEFECTO
     resultados = filtrar(buscar(ent))
     if not resultados:
         return {"accion": "no_encontrado", "entidad": ent.model_dump()}

@@ -4,7 +4,7 @@ from datetime import date
 import unittest
 
 from orquestador.adaptadores import Calibracion, RecomendadorE5
-from orquestador.gestor import Estado, Orquestador, Prediccion, Propuesta, ResultadoBusqueda
+from orquestador.gestor import Estado, Orquestador, Prediccion, Propuesta, ResultadoBusqueda, ResultadoLocalizacion
 
 
 class ClasificadorDoble:
@@ -74,6 +74,36 @@ class PruebasGestor(unittest.TestCase):
         self.assertNotIn("apuntarte", r.texto)
         self.assertIn("página de Pasaporte", self.turno("mmm", "intencion_desconocida", .99).texto)
         self.assertTrue(self.turno("Sí", "aceptar_actividad").propuesta.tramite)
+
+    def test_portal_no_verificado_no_atasca_la_sesion(self):
+        class SinPortal:
+            def localizar(self, propuesta):
+                return ResultadoLocalizacion(None, "portal_no_verificado")
+        self.gestor.localizador = SinPortal()
+        self.proponer()
+        r = self.turno("Sí", "aceptar_actividad")
+        self.assertEqual(r.motivo, "portal_no_verificado")
+        self.assertEqual(r.estado, Estado.ESPERA_PREFERENCIA)
+        self.assertEqual(self.proponer().estado, Estado.ESPERA_ACEPTACION)
+
+    def test_tras_el_portal_una_peticion_nueva_empieza_otra_busqueda(self):
+        class ConPortal:
+            def localizar(self, propuesta):
+                return ResultadoLocalizacion("https://www.valencia.es/p", "portal_localizado")
+        self.gestor.localizador = ConPortal()
+        self.proponer()
+        self.assertEqual(self.turno("Sí", "aceptar_actividad").estado, Estado.PORTAL_LOCALIZADO)
+        # otra intención no reabre nada
+        r = self.turno("gracias", "intencion_desconocida")
+        self.assertEqual((r.estado, r.motivo), (Estado.PORTAL_LOCALIZADO, "portal_ya_localizado"))
+        # un "gracias" que BETO duda si es petición (0,85) no reabre nada
+        r = self.turno("gracias", "solicitar_actividad", .85)
+        self.assertEqual((r.estado, r.motivo), (Estado.PORTAL_LOCALIZADO, "portal_ya_localizado"))
+        # una petición nueva sí
+        r = self.turno("Quiero empadronarme", "solicitar_actividad")
+        self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
+        self.assertIsNone(r.url_portal)
+        self.assertEqual(self.recomendador.llamadas[-1][0], "Quiero empadronarme")
 
     def test_no_aunque_modelo_prediga_si(self):
         self.proponer()

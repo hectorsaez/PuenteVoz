@@ -14,6 +14,8 @@ from .esquemas import Entidad
 EXCLUIR = ["facebook.com", "instagram.com", "twitter.com", "x.com", "tiktok.com", "pinterest.com",
            "reddit.com", "youtube.com", "wikipedia.org", "viagogo.com", "stubhub.com"]  # redes y reventa
 
+EMBAJADA = re.compile(r"exteriores\.gob\.es/(?:Consulados|Embajadas|Representaciones)", re.I)
+
 PALABRAS_BUSQUEDA = {"con_entradas": "inscripción entradas registro",
                      "actividad_municipal": "inscripción Ayuntamiento plazo",
                      "tramite_administrativo": "cita previa sede electrónica trámite oficial"}
@@ -34,8 +36,11 @@ def buscar(ent: Entidad, max_resultados: int = 8) -> list[dict]:
             busquedas.append((q, [f"{_slug(ent.ciudad)}.es", f"{_slug(ent.ciudad)}.cat"]))
         out = []
         for consulta, d in busquedas:
-            out += tavily().search(query=consulta, max_results=max_resultados, search_depth="basic",
-                                   include_domains=d)["results"]
+            # Se piden más resultados que en un evento: embajadas y consulados (el usuario está en
+            # España) llenan los primeros puestos de trámites como el DNI y se descartan después.
+            res = tavily().search(query=consulta, max_results=15, search_depth="basic",
+                                  include_domains=d)["results"]
+            out += [x for x in res if not EMBAJADA.search(x["url"])][:max_resultados]
         if out:
             return out
     r = tavily().search(query=q, max_results=max_resultados, search_depth="basic", exclude_domains=EXCLUIR)

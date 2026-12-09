@@ -110,6 +110,9 @@ class Respuesta:
         return dato
 
 
+CONFIANZA_PETICION_NUEVA = 0.9  # para reabrir la conversación una vez localizado el portal
+
+
 def normalizar_respuesta(texto: str) -> str:
     texto = unicodedata.normalize("NFKD", texto.casefold())
     texto = "".join(c for c in texto if not unicodedata.combining(c))
@@ -235,6 +238,10 @@ class Orquestador:
             except Exception:
                 localizacion = ResultadoLocalizacion(None, "error_localizador")
             if not localizacion.url:
+                # Sin portal verificado no hay nada pendiente: se vuelve a admitir una búsqueda
+                # (si no, la sesión quedaría atascada en "actividad aceptada").
+                s.propuesta = None
+                s.estado = Estado.ESPERA_PREFERENCIA
                 return self._responder(s, "Has elegido la actividad, pero no he podido verificar su portal de inscripción. No se ha enviado ninguna solicitud.",
                                        localizacion.motivo)
             s.url_portal = localizacion.url
@@ -301,10 +308,15 @@ class Orquestador:
             return self._aclarar(s, "confianza_insuficiente")
         if pred.intencion == "cancelar_proceso":
             return self._cancelar(s)
-        if s.estado == Estado.PORTAL_LOCALIZADO:
+        # Una petición nueva cierra el asunto anterior y empieza otra búsqueda (la rama de
+        # solicitar_actividad reinicia propuesta y portal); sin esto la sesión quedaría atascada.
+        # Se exige confianza alta: tras el portal, un "gracias" suelto sale como petición con ~0,7.
+        nueva_peticion = (pred.intencion == "solicitar_actividad" and pred.confianza >= CONFIANZA_PETICION_NUEVA
+                          and literal not in AFIRMATIVAS and literal not in NEGATIVAS)
+        if s.estado == Estado.PORTAL_LOCALIZADO and not nueva_peticion:
             return self._responder(s, "Ya tienes el portal de inscripción. No se ha enviado ninguna solicitud.",
                                    "portal_ya_localizado")
-        if s.estado == Estado.ACTIVIDAD_ACEPTADA:
+        if s.estado == Estado.ACTIVIDAD_ACEPTADA and not nueva_peticion:
             # El traspaso se emite una sola vez; una nueva intervención no lo
             # repite ni autoriza acciones posteriores.
             return self._responder(s, "La actividad ya está elegida. Falta localizar y verificar el formulario.",

@@ -36,6 +36,23 @@ class WhisperDoble:
         return "hola" if np.any(x) else ""
 
 
+class PromptYHaces(unittest.TestCase):
+    def test_eco_del_prompt(self):
+        prompt="Conversación sobre inscripciones: maratón de Valencia, concierto, taller."
+        self.assertTrue(mv.es_eco_del_prompt("Conversación sobre inscripciones: maratón de Valencia.",prompt))
+        self.assertFalse(mv.es_eco_del_prompt("Quiero apuntarme al maratón de Valencia.",prompt))
+        self.assertFalse(mv.es_eco_del_prompt("Maratón.",prompt))   # corto: no se descarta
+        self.assertFalse(mv.es_eco_del_prompt("Conversación sobre inscripciones",None))
+
+    def test_stt_pasa_prompt_y_haces_a_whisper(self):
+        with patch.object(mv,"Whisper",WhisperDoble),patch.object(mv,"dispositivo_solicitado",return_value="cpu"):
+            m=mv.STT("small","cpu",prompt="vocabulario",beam_size=5)
+            self.assertEqual((m.modelo.prompt,m.modelo.beam_size),("vocabulario",5))
+            self.assertEqual(mv.STT("small","cpu").modelo.beam_size,1)
+            with self.assertRaises(ValueError):
+                mv.STT("small","cpu",beam_size=0)
+
+
 class Verificacion(unittest.TestCase):
     def test_audio_pcm_y_mono(self):
         x=np.column_stack([np.ones(8000,dtype=np.int16)*16384]*2)
