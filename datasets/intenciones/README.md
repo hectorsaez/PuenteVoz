@@ -25,7 +25,10 @@ la redistribución pública del banco completo.
 ## Entrenamiento
 
 Abrir [el notebook de intenciones](../../notebooks/PuenteVoz_benchmark_intenciones.ipynb)
-en Google Colab y subir `intenciones_puentevoz.csv`. El benchmark separa
+en Google Colab y subir `intenciones_puentevoz_v2.csv` (v1 más peticiones libres de
+eventos y trámites administrativos, y las frases reales del orquestador; se regenera con
+`ampliar_peticiones_libres.py`). El notebook se genera a partir de
+`benchmark_intenciones_colab.py`: edita el script y vuelve a convertirlo. El benchmark separa
 473 ejemplos de entrenamiento, 88 de validación y 89 de prueba por grupos
 de similitud textual. Compara BETO, DistilBERT, E5 y referencias TF-IDF.
 
