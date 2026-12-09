@@ -5,8 +5,13 @@ el usuario. Por eso está desactivado por defecto y no se debe usar con datos re
 """
 
 import logging
+from contextvars import ContextVar
 
 logger = logging.getLogger("api.depuracion")
+
+# La API lo activa en los turnos en que el usuario dicta datos personales (DNI, teléfono…):
+# entonces el registro no escribe ni la transcripción ni el texto, solo la intención y la confianza.
+sensible: ContextVar[bool] = ContextVar("sensible", default=False)
 
 
 class ClasificadorRegistrado:
@@ -17,14 +22,20 @@ class ClasificadorRegistrado:
 
     def clasificar(self, texto: str, contexto: str):
         p = self.clasificador.clasificar(texto, contexto)
-        logger.info("BETO %s %.2f | texto=%r | contexto=%r", p.intencion, p.confianza, texto, contexto[:70])
+        if sensible.get():
+            logger.info("BETO %s %.2f | (datos personales: texto oculto)", p.intencion, p.confianza)
+        else:
+            logger.info("BETO %s %.2f | texto=%r | contexto=%r", p.intencion, p.confianza, texto, contexto[:70])
         return p
 
 
 def transcriptor_registrado(transcriptor):
     def transcribir(audio: bytes) -> str:
         texto = transcriptor(audio)
-        logger.info("STT %r (%d bytes de audio)", texto, len(audio))
+        if sensible.get():
+            logger.info("STT (datos personales: texto oculto) (%d bytes de audio)", len(audio))
+        else:
+            logger.info("STT %r (%d bytes de audio)", texto, len(audio))
         return texto
 
     return transcribir

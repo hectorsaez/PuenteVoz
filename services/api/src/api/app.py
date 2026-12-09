@@ -16,6 +16,8 @@ from typing import Callable
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 
+from .depuracion import sensible
+
 WEB = Path(__file__).parent / "web"
 PREGUNTA_INICIAL = "¿En qué puedo ayudarte?"
 
@@ -31,7 +33,7 @@ class _Almacen:
     def _purgar(self):
         limite = time.monotonic() - self.ttl
         for k in [k for k, (_, _, t) in self._datos.items() if t[0] < limite]:
-            del self._datos[k]
+            self._olvidar(self._datos.pop(k)[0])
 
     def crear(self):
         with self._cerrojo:
@@ -53,9 +55,18 @@ class _Almacen:
             t[0] = time.monotonic()
             return s, cerrojo
 
+    @staticmethod
+    def _olvidar(s):
+        """Borra los datos personales de la sesión antes de soltarla (si el gestor los recoge)."""
+        olvidar = getattr(s, "olvidar_datos", None)
+        if olvidar:
+            olvidar()
+
     def borrar(self, sesion_id: str):
         with self._cerrojo:
-            self._datos.pop(sesion_id, None)
+            dato = self._datos.pop(sesion_id, None)
+            if dato:
+                self._olvidar(dato[0])
 
 
 def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None = None,
@@ -124,6 +135,7 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
 
         def procesar():
             with cerrojo:
+                sensible.set(bool(getattr(s, "recogiendo_datos", False)))  # el registro no debe ver datos personales
                 try:
                     texto = transcriptor(bytes(cuerpo))
                 except ValueError as e:  # audio vacío, silencioso, ilegible o demasiado largo
