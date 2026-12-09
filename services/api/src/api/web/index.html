@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
-  <header><h1>PuenteVoz</h1><button id="nueva" type="button">Nueva conversación</button></header>
+  <header><h1>PuenteVoz</h1><div><button id="voz" type="button" aria-label="Activar o silenciar la voz" hidden>🔊</button> <button id="repetir" type="button" aria-label="Repetir la última respuesta" hidden>🔁</button> <button id="nueva" type="button">Nueva conversación</button></div></header>
   <main id="chat" aria-live="polite"></main>
   <footer>
     <p id="estado" role="status"></p>

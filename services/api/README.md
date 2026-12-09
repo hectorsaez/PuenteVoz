@@ -12,8 +12,10 @@ móvil (PWA) ──WAV 16 kHz──▶ POST /api/sesiones/{id}/audio ──▶ S
 - El audio y las transcripciones solo viven en memoria: no se guardan en disco ni en logs.
 - Todas las rutas `/api/*` (salvo `/api/salud`) exigen un token `Authorization: Bearer`.
   Si no defines `PUENTEVOZ_TOKEN`, se genera uno aleatorio al arrancar.
-- Aún no hay voz de respuesta: el móvil muestra el texto. El TTS del servidor
-  (`shared/modelos_voz.py`) queda para una fase posterior.
+- Las respuestas se leen en voz alta con **Piper** (local, en CPU, sin enviar el texto a
+  servicios externos). `GET /api/sesiones/{id}/voz` devuelve el WAV de la última respuesta
+  de esa sesión; no acepta texto arbitrario. La app tiene botones para silenciar (🔊/🔇)
+  y repetir (🔁), y deja de hablar al empezar a grabar. `--sin-voz` la desactiva.
 
 ## Arrancar el servidor
 
@@ -24,11 +26,12 @@ Desde la raíz, con los pesos de BETO y E5 y la calibración instalados (ver
 PYTHONPATH=services/api/src:services/orchestrator/src:services/intent/src:shared \
 uv run --with-requirements datasets/voz/requirements_stt.txt \
        --with-requirements datasets/recomendacion/requirements.txt \
+       --with "piper-tts>=1.3" --with huggingface_hub \
 python -m api --checkpoint-beto models/BETO --resumen-benchmark data/resumen_benchmark.json
 ```
 
 Opciones útiles: `--stt tiny|base|small|turbo|wav2vec2` (por defecto `small`),
-`--sin-web` (solo catálogo municipal, sin claves), `--port`, `--dispositivo cuda|cpu`.
+`--sin-web` (solo catálogo municipal, sin claves), `--sin-voz`, `--port`, `--dispositivo cuda|cpu`.
 Para la búsqueda en internet hacen falta `ANTHROPIC_API_KEY` y `TAVILY_API_KEY` en `.env`.
 
 Al arrancar imprime una URL del tipo `http://localhost:8000/#t=<token>`. El token va
@@ -64,4 +67,5 @@ uv run pytest services/api
 
 Usan dobles de STT y orquestador: no requieren modelos, red ni micrófono. La interfaz
 del navegador (captura de micrófono, conversión a WAV) no tiene tests automáticos y
-conviene probarla en un móvil real.
+conviene probarla en un móvil real. En particular, la reproducción automática de la voz
+depende de las políticas del navegador (iOS es el más estricto).

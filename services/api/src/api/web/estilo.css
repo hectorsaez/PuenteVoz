@@ -4,6 +4,7 @@ html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; font: 20px/1.4 system-ui, sans-serif; background: var(--fondo); color: #1a1a1a; }
 header { display: flex; justify-content: space-between; align-items: center; padding: .6rem 1rem; background: var(--azul); color: #fff; padding-top: max(.6rem, env(safe-area-inset-top)); }
 h1 { font-size: 1.2rem; margin: 0; }
+header div { display: flex; gap: .4rem; }
 header button { font: inherit; font-size: .8rem; background: transparent; color: #fff; border: 1px solid #fff8; border-radius: 8px; padding: .3rem .6rem; }
 main { flex: 1; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: .7rem; }
 .burbuja { max-width: 88%; padding: .6rem .9rem; border-radius: 16px; white-space: pre-wrap; word-wrap: break-word; }
