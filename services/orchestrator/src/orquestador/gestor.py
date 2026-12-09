@@ -7,9 +7,13 @@ from datetime import date
 from enum import Enum
 from typing import Any, Callable, Protocol
 from uuid import uuid4
+import logging
 import math
 import re
 import unicodedata
+
+
+logger = logging.getLogger(__name__)
 
 
 class Estado(str, Enum):
@@ -184,6 +188,7 @@ class Orquestador:
                 s.peticion, dict(s.filtros), set(s.tipos_rechazados)
             )
         except Exception:
+            logger.exception("Error en el recomendador (sesión %s)", s.id)
             return self._responder(s, "No he podido consultar las actividades. Puedes repetir o cancelar.",
                                    "error_recomendador")
         if resultado.propuesta is None:
@@ -229,7 +234,7 @@ class Orquestador:
                                        localizacion.motivo)
             s.url_portal = localizacion.url
             s.estado = Estado.PORTAL_LOCALIZADO
-            return self._responder(s, f"He localizado {p.nombre} en el portal municipal. Puedes consultar su inscripción. No se ha enviado ninguna solicitud ni se han confirmado plazas.",
+            return self._responder(s, f"He localizado {p.nombre} en su portal de inscripción. Puedes consultar su inscripción. No se ha enviado ninguna solicitud ni se han confirmado plazas.",
                                    siguiente="mostrar_portal")
         return self._responder(s, f"De acuerdo. Has elegido {p.nombre}. El siguiente paso será localizar su formulario.",
                                siguiente="localizador_formulario")
@@ -289,7 +294,7 @@ class Orquestador:
         if pred.intencion == "cancelar_proceso":
             return self._cancelar(s)
         if s.estado == Estado.PORTAL_LOCALIZADO:
-            return self._responder(s, "Ya tienes el portal municipal. No se ha enviado ninguna solicitud.",
+            return self._responder(s, "Ya tienes el portal de inscripción. No se ha enviado ninguna solicitud.",
                                    "portal_ya_localizado")
         if s.estado == Estado.ACTIVIDAD_ACEPTADA:
             # El traspaso se emite una sola vez; una nueva intervención no lo

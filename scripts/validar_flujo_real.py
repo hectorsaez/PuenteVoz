@@ -106,7 +106,7 @@ def ejecutar(checkpoint: Path, modelo_e5: Path, calibracion: Path, salida: Path,
         raise ValueError(f"Los pesos no coinciden con los recuperados: {huellas}")
     cfg = Calibracion.desde_benchmark(calibracion)
     gestor = crear_orquestador_prototipo(checkpoint, Path("datasets/actividades/catalogo_cmapm.json"),
-                                         cfg, dispositivo, modelo_e5_local=modelo_e5)
+                                         cfg, dispositivo, modelo_e5_local=modelo_e5, web=False)
     lectura = {"modo": "http_directo"}
     caso_portal = "circo_web_real"
     if capturas is not None:

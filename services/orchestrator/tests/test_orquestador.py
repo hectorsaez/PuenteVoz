@@ -210,5 +210,27 @@ class PruebasAdaptador(unittest.TestCase):
         self.assertFalse(adaptador.vigente(p, {}))
 
 
+
+class PruebaLogErrorRecomendador(unittest.TestCase):
+    def test_registra_la_excepcion_del_recomendador(self):
+        class Roto:
+            def buscar(self, *a):
+                raise RuntimeError("sin red")
+
+            def vigente(self, *a):
+                return False
+
+        class Beto:
+            def clasificar(self, texto, contexto):
+                return Prediccion("solicitar_actividad", .99)
+
+        g = Orquestador(Beto(), Roto())
+        s = g.crear_sesion()
+        with self.assertLogs("orquestador.gestor", level="ERROR") as cap:
+            r = g.procesar(s, "quiero ir al circo")
+        self.assertEqual(r.motivo, "error_recomendador")
+        self.assertIn("sin red", "\n".join(cap.output))
+
+
 if __name__ == "__main__":
     unittest.main()

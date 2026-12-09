@@ -6,7 +6,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from .adaptadores import Calibracion, ClasificadorBETO, LocalizadorCatalogo, RecomendadorE5
+from .adaptadores import (Calibracion, ClasificadorBETO, LocalizadorCatalogo, LocalizadorCompuesto,
+                          LocalizadorWeb, RecomendadorCompuesto, RecomendadorE5, RecomendadorWeb)
 from .gestor import Orquestador
 
 
@@ -16,12 +17,17 @@ def fecha_valencia():
 
 def crear_orquestador_prototipo(checkpoint: Path, catalogo: Path, calibracion: Calibracion,
                                 dispositivo_beto: str = "cpu", *,
-                                modelo_e5_local: Path | None = None) -> Orquestador:
+                                modelo_e5_local: Path | None = None,
+                                web: bool = True) -> Orquestador:
     from extractor import Extractor
 
+    recomendador = RecomendadorE5.desde_catalogo(catalogo, calibracion, reloj=fecha_valencia,
+                                                 modelo_e5_local=modelo_e5_local)
+    localizador = LocalizadorCatalogo()
+    if web:  # vía principal: búsqueda en internet; el catálogo queda como respaldo
+        recomendador = RecomendadorCompuesto(RecomendadorWeb(), recomendador)
+        localizador = LocalizadorCompuesto(LocalizadorWeb(), localizador)
     return Orquestador(
-        ClasificadorBETO(checkpoint, dispositivo_beto),
-        RecomendadorE5.desde_catalogo(catalogo, calibracion, reloj=fecha_valencia,
-                                      modelo_e5_local=modelo_e5_local),
-        extractor=Extractor(), localizador=LocalizadorCatalogo(), reloj=fecha_valencia,
+        ClasificadorBETO(checkpoint, dispositivo_beto), recomendador,
+        extractor=Extractor(), localizador=localizador, reloj=fecha_valencia,
     )
