@@ -7416,7 +7416,7 @@
     "horarios": [
       "28 de diciembre a las 16:30 (tarde)"
     ],
-    "edad_minima": null,
+    "edad_minima": 61,
     "edad_maxima": null,
     "precio_euros": null,
     "accesibilidad": [],
@@ -7442,11 +7442,11 @@
       "Empadronamiento en València",
       "Ser jubilado/a o pensionista"
     ],
-    "url_fuente": "https://www.valencia.es/cas/campa%C3%B1as-municipales/-/content/circo-actividades-personas-mayores",
-    "url_tramite": "https://www.valencia.es/apuntate-online/",
-    "estado_inscripcion": "proxima",
-    "fecha_verificacion": "2026-12-04",
-    "observaciones": "Plazo futuro publicado. Se requiere comprobación de la apertura y del formulario una vez iniciado el plazo. No se presume disponibilidad de invitaciones ni se realizará una inscripción."
+    "url_fuente": "https://www.valencia.es/cas/mayores/inicio/-/content/circo-actividades-personas-mayores",
+    "url_tramite": "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4",
+    "estado_inscripcion": "abierta",
+    "fecha_verificacion": "2026-12-07",
+    "observaciones": "Plazo anunciado abierto y actividad localizada en el portal municipal. No se presume disponibilidad de invitaciones, elegibilidad del usuario ni inscripción completada."
   },
   {
     "origen": "web",

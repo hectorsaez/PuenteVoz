@@ -4,8 +4,9 @@ import argparse
 import json
 from pathlib import Path
 
-from .adaptadores import Calibracion, ClasificadorBETO, RecomendadorE5
-from .gestor import Estado, Orquestador
+from .adaptadores import Calibracion, comprobar_checkpoint_beto
+from .gestor import Estado
+from .prototipo import crear_orquestador_prototipo
 
 
 def main():
@@ -18,6 +19,10 @@ def main():
     parser.add_argument("--catalogo", type=Path,
                         default=Path("datasets/actividades/catalogo_cmapm.json"))
     parser.add_argument("--dispositivo-beto", choices=["cpu", "cuda", "mps"], default="cpu")
+    parser.add_argument("--modelo-e5-local", type=Path,
+                        help="Directorio de E5 exportado; por defecto se usa models/E5-small si existe.")
+    parser.add_argument("--comprobar-artefactos", action="store_true",
+                        help="Comprueba archivos y etiquetas, sin cargar modelos ni consultar la web.")
     args = parser.parse_args()
     if args.resumen_benchmark is not None:
         if args.margen_e5 is not None:
@@ -27,8 +32,21 @@ def main():
         if args.margen_e5 is None:
             parser.error("--umbral-e5 requiere también --margen-e5.")
         calibracion = Calibracion(args.umbral_e5, args.margen_e5)
-    gestor = Orquestador(ClasificadorBETO(args.checkpoint_beto, args.dispositivo_beto),
-                         RecomendadorE5.desde_catalogo(args.catalogo, calibracion))
+    ruta_e5 = args.modelo_e5_local
+    if ruta_e5 is None and Path("models/E5-small").is_dir():
+        ruta_e5 = Path("models/E5-small")
+    if ruta_e5 is not None:
+        for fichero in ("modules.json", "config.json", "model.safetensors"):
+            if not (ruta_e5 / fichero).is_file():
+                parser.error(f"Falta un artefacto de E5: {ruta_e5 / fichero}")
+    if args.comprobar_artefactos:
+        comprobar_checkpoint_beto(args.checkpoint_beto)
+        from recomendar import cargar_catalogo
+        catalogo = cargar_catalogo(args.catalogo)
+        print(f"Artefactos presentes: BETO (13 etiquetas), E5 umbral={calibracion.umbral} margen={calibracion.margen}, catálogo {len(catalogo)} registros. E5: {ruta_e5 or 'repositorio público'}.")
+        return
+    gestor = crear_orquestador_prototipo(args.checkpoint_beto, args.catalogo, calibracion,
+                                        args.dispositivo_beto, modelo_e5_local=ruta_e5)
     sesion = gestor.crear_sesion()
     sesion.pregunta = "¿En qué puedo ayudarte?"
     print(sesion.pregunta)
@@ -40,10 +58,8 @@ def main():
             break
         respuesta = gestor.procesar(sesion, texto)
         print("PuenteVoz:", respuesta.texto)
-        if respuesta.estado in (Estado.CANCELADO, Estado.ACTIVIDAD_ACEPTADA):
-            if respuesta.siguiente_modulo:
-                # Solo el contrato de traspaso; no navega ni rellena.
-                print(json.dumps(respuesta.como_dict(), ensure_ascii=False, indent=2))
+        if respuesta.estado in (Estado.CANCELADO, Estado.ACTIVIDAD_ACEPTADA, Estado.PORTAL_LOCALIZADO):
+            print(json.dumps(respuesta.como_dict(), ensure_ascii=False, indent=2))
             break
 
 

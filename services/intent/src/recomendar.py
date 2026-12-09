@@ -71,6 +71,7 @@ def compatible(
     actividad: dict[str, Any],
     filtros: dict[str, Any],
     permitir_pruebas: bool = False,
+    *, fecha_referencia: date | None = None,
 ) -> bool:
     """Excluye actividades no verificadas y restricciones explícitas."""
     origen = actividad.get("origen")
@@ -86,7 +87,7 @@ def compatible(
         return False
     # Una convocatoria futura nunca pasa a abierta solo por el calendario.
     # Una que estaba abierta tampoco puede sobrevivir a su fecha de cierre.
-    hoy = date.today()
+    hoy = fecha_referencia or date.today()
     for campo, condicion in (
         ("fecha_apertura_inscripcion", lambda d: hoy < d),
         ("fecha_limite_inscripcion", lambda d: hoy > d),
@@ -123,7 +124,8 @@ def compatible(
 class Recomendador:
     """Precalcula las representaciones del catálogo y ordena por similitud."""
 
-    def __init__(self, actividades: list[dict[str, Any]], backend: str = "e5"):
+    def __init__(self, actividades: list[dict[str, Any]], backend: str = "e5", *,
+                 modelo_e5_local: str | Path | None = None):
         if not actividades:
             raise ValueError("El catálogo está vacío.")
         if len({a['id'] for a in actividades}) != len(actividades):
@@ -134,7 +136,14 @@ class Recomendador:
         if backend == "e5":
             from sentence_transformers import SentenceTransformer
 
-            self.modelo = SentenceTransformer(MODELO_E5, trust_remote_code=False)
+            if modelo_e5_local is not None:
+                ruta = Path(modelo_e5_local)
+                if not ruta.is_dir():
+                    raise FileNotFoundError(f"No se encuentra E5-small local: {ruta}")
+                self.modelo = SentenceTransformer(str(ruta), local_files_only=True,
+                                                  trust_remote_code=False)
+            else:
+                self.modelo = SentenceTransformer(MODELO_E5, trust_remote_code=False)
             self.embeddings = self.modelo.encode(
                 [f"passage: {t}" for t in textos], normalize_embeddings=True
             )

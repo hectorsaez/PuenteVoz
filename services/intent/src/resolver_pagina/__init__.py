@@ -2,5 +2,6 @@
 from .clientes import FaltaClave
 from .esquemas import Eleccion, Entidad, Plazo
 from .resolver import decidir, resolver_pagina
+from .catalogo import resolver_actividad_catalogo
 
-__all__ = ["resolver_pagina", "decidir", "Entidad", "Eleccion", "Plazo", "FaltaClave"]
+__all__ = ["resolver_pagina", "resolver_actividad_catalogo", "decidir", "Entidad", "Eleccion", "Plazo", "FaltaClave"]

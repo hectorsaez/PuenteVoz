@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
-from .gestor import Prediccion, Propuesta, ResultadoBusqueda
+from .gestor import Prediccion, Propuesta, ResultadoBusqueda, ResultadoLocalizacion
 
 
 INTENCIONES = {
@@ -20,13 +21,28 @@ INTENCIONES = {
 }
 
 
+def comprobar_checkpoint_beto(checkpoint: str | Path) -> Path:
+    """Comprueba los artefactos exportados, sin importar PyTorch ni descargar nada."""
+    ruta = Path(checkpoint)
+    if not ruta.is_dir():
+        raise FileNotFoundError(f"Falta el checkpoint ajustado: {ruta}")
+    for fichero in ("config.json", "model.safetensors", "tokenizer_config.json"):
+        if not (ruta / fichero).is_file() or (ruta / fichero).stat().st_size == 0:
+            raise FileNotFoundError(f"Falta un artefacto de BETO: {ruta / fichero}")
+    if not any((ruta / fichero).is_file() for fichero in ("tokenizer.json", "vocab.txt")):
+        raise FileNotFoundError(f"Falta el vocabulario/tokenizador de BETO: {ruta}")
+    config = json.loads((ruta / "config.json").read_text(encoding="utf-8"))
+    etiquetas = config.get("id2label", {})
+    if set(etiquetas) != {str(i) for i in range(13)} or set(etiquetas.values()) != INTENCIONES:
+        raise ValueError("El checkpoint de BETO no tiene el mapa de 13 etiquetas de PuenteVoz.")
+    return ruta
+
+
 class ClasificadorBETO:
     """Requiere el checkpoint ajustado y su tokenizador, no el BETO base."""
 
     def __init__(self, checkpoint: str | Path, dispositivo: str = "cpu"):
-        ruta = Path(checkpoint)
-        if not ruta.is_dir():
-            raise FileNotFoundError(f"Falta el checkpoint ajustado: {ruta}")
+        ruta = comprobar_checkpoint_beto(checkpoint)
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
         import torch
 
@@ -35,7 +51,7 @@ class ClasificadorBETO:
         self.tokenizador = AutoTokenizer.from_pretrained(
             ruta, local_files_only=True, trust_remote_code=False)
         self.modelo = AutoModelForSequenceClassification.from_pretrained(
-            ruta, local_files_only=True, trust_remote_code=False).to(dispositivo)
+            ruta, local_files_only=True, trust_remote_code=False, use_safetensors=True).to(dispositivo)
         self.modelo.eval()
         if set(self.modelo.config.id2label.values()) != INTENCIONES:
             raise ValueError("El checkpoint de BETO no tiene las 13 etiquetas de PuenteVoz.")
@@ -89,18 +105,22 @@ class RecomendadorE5:
     disponible. Esta política integrada requiere una evaluación independiente.
     """
 
-    def __init__(self, motor: Any, calibracion: Calibracion):
+    def __init__(self, motor: Any, calibracion: Calibracion, *, reloj: Callable[[], date] = date.today):
         if motor.backend != "e5":
             raise ValueError("El orquestador espera el modelo seleccionado E5-small.")
         self.motor = motor
         self.calibracion = calibracion
+        self.reloj = reloj
         self.reglas = _cargar_motor_local()
 
     @classmethod
-    def desde_catalogo(cls, ruta: str | Path, calibracion: Calibracion) -> RecomendadorE5:
+    def desde_catalogo(cls, ruta: str | Path, calibracion: Calibracion, *,
+                       reloj: Callable[[], date] = date.today,
+                       modelo_e5_local: str | Path | None = None) -> RecomendadorE5:
         reglas = _cargar_motor_local()
-        motor = reglas.Recomendador(reglas.cargar_catalogo(ruta), backend="e5")
-        return cls(motor, calibracion)
+        motor = reglas.Recomendador(reglas.cargar_catalogo(ruta), backend="e5",
+                                     modelo_e5_local=modelo_e5_local)
+        return cls(motor, calibracion, reloj=reloj)
 
     def _fuente_permitida(self, a: dict[str, Any]) -> bool:
         url = urlparse(a.get("url_fuente") or "")
@@ -114,13 +134,12 @@ class RecomendadorE5:
             return ResultadoBusqueda(None, "restriccion_no_soportada")
         if not peticion.strip():
             return ResultadoBusqueda(None, "peticion_vacia")
+        hoy = self.reloj()
         disponibles = [
             a for a in self.motor.actividades
             if a.get("actividad_tipo_id") not in tipos_rechazados
-            and self.reglas.compatible(a, filtros, permitir_pruebas=False)
+            and self.reglas.compatible(a, filtros, permitir_pruebas=False, fecha_referencia=hoy)
         ]
-        if not disponibles:
-            return ResultadoBusqueda(None, "sin_oferta_disponible")
         ids_disponibles = {a["id"] for a in disponibles}
         puntuaciones = self.motor.puntuar(peticion)
         if len(puntuaciones) != len(self.motor.actividades):
@@ -138,14 +157,27 @@ class RecomendadorE5:
             referencia.append((score, a))
         referencia.sort(key=lambda t: -t[0])
         if not referencia:
-            return ResultadoBusqueda(None, "sin_referencia")
+            return ResultadoBusqueda(None, "sin_referencia" if disponibles else "sin_oferta_disponible")
         tipo_top = referencia[0][1]["actividad_tipo_id"]
         # No se ofrece una actividad alternativa simplemente porque la
         # actividad solicitada esté cerrada. Se respeta el tipo mejor puntuado.
         opciones = [(score, a) for score, a in referencia
                     if a["actividad_tipo_id"] == tipo_top and a["id"] in ids_disponibles]
         if not opciones:
-            return ResultadoBusqueda(None, "mejor_tipo_no_disponible")
+            mejor_score, mejor = referencia[0]
+            siguiente = next((v for v, a in referencia if a["actividad_tipo_id"] != tipo_top), None)
+            # Solo informar de un plazo concreto cuando la identificación semántica
+            # del tipo de actividad supera los controles de confianza.
+            if siguiente is not None and mejor_score >= self.calibracion.umbral and mejor_score - siguiente >= self.calibracion.margen:
+                ofertas_tipo = [a for _, a in referencia if a["actividad_tipo_id"] == tipo_top]
+                try:
+                    if all(a.get("fecha_apertura_inscripcion") and hoy < date.fromisoformat(a["fecha_apertura_inscripcion"]) for a in ofertas_tipo):
+                        return ResultadoBusqueda(None, "plazo_no_abierto")
+                    if all(a.get("fecha_limite_inscripcion") and hoy > date.fromisoformat(a["fecha_limite_inscripcion"]) for a in ofertas_tipo):
+                        return ResultadoBusqueda(None, "plazo_cerrado")
+                except ValueError:
+                    pass
+            return ResultadoBusqueda(None, "mejor_tipo_no_disponible" if disponibles else "sin_oferta_disponible")
         score, a = opciones[0]
         siguiente = next((v for v, otro in referencia
                           if otro["actividad_tipo_id"] != tipo_top), None)
@@ -166,6 +198,27 @@ class RecomendadorE5:
             and a.get("actividad_tipo_id") == propuesta.tipo
             and a.get("url_fuente") == propuesta.url_fuente
             and a.get("nombre") == propuesta.nombre
-            and self.reglas.compatible(a, filtros, permitir_pruebas=False)
+            and a.get("url_tramite") == propuesta.url_tramite
+            and self.reglas.compatible(a, filtros, permitir_pruebas=False, fecha_referencia=self.reloj())
             for a in self.motor.actividades
         )
+
+
+class LocalizadorCatalogo:
+    """Puente con resolver_pagina: transmite únicamente la ficha pública aceptada."""
+
+    def __init__(self, resolver=None):
+        if resolver is None:
+            from resolver_pagina import resolver_actividad_catalogo
+            resolver = resolver_actividad_catalogo
+        self.resolver = resolver
+
+    def localizar(self, propuesta: Propuesta) -> ResultadoLocalizacion:
+        from resolver_pagina.catalogo import DOMINIOS
+        from resolver_pagina.web import url_autorizada
+
+        resultado = self.resolver(propuesta.nombre, propuesta.url_fuente, propuesta.url_tramite)
+        url = resultado.get("url")
+        if resultado.get("accion") != "mostrar_portal" or not url or not url_autorizada(url, DOMINIOS):
+            return ResultadoLocalizacion(None, resultado.get("motivo", "portal_no_verificado"))
+        return ResultadoLocalizacion(url, "portal_localizado")

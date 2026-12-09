@@ -89,24 +89,26 @@ manualmente. No se inventan los datos ausentes.
 
 ### Estado de la disponibilidad
 
-| Estado de inscripción | Registros al 4/12/2026 |
-|---|---:|
-| Cerrada | 181 |
-| Próxima | 1 |
-| Abierta y verificada | 0 |
+| Estado de inscripción | Registros al 4/12/2026 | Registros al 7/12/2026 |
+|---|---:|---:|
+| Cerrada | 181 | 181 |
+| Próxima | 1 | 0 |
+| Plazo abierto anunciado, actividad localizada en el portal | 0 | 1 |
 
 El plazo general de inscripción del programa anual terminó el 25 de mayo de
 2026. No importa que una actividad o visita se celebre en el futuro: la fecha
 de la actividad no determina si se puede solicitar plaza actualmente. La
 convocatoria de la Semana de las Personas Mayores también está cerrada.
 
-La convocatoria del [circo de Navidad](https://www.valencia.es/cas/campa%C3%B1as-municipales/-/content/circo-actividades-personas-mayores)
+La convocatoria del [circo de Navidad](https://www.valencia.es/cas/mayores/inicio/-/content/circo-actividades-personas-mayores)
 anuncia inscripción online del **7 al 17 de diciembre de 2026** y celebración
-el 28 de diciembre a las 16:30. Es la candidata para demostrar el flujo el 10
-de diciembre, pero no se ha verificado todavía que el formulario acepte
-solicitudes. Su estado es `proxima`, no `abierta`. La prueba de apertura se hará
-durante el periodo publicado, sin iniciar sesión, enviar formularios ni
-transmitir datos personales.
+el 28 de diciembre a las 16:30. El 7/12 se ha comprobado el periodo anunciado
+y la presencia de la actividad en el [portal del programa 4](https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4).
+El catálogo pasa a `abierta` con evidencia documental registrada, sin acreditar
+plazas, acceso individual ni envío de solicitudes. La condición de mayor de
+60 años se representa conservadoramente como 61 en edad entera, junto a los
+requisitos publicados. La demo exige revalidación del plazo y lectura del
+portal, sin iniciar sesión ni transmitir datos personales.
 
 ### Auditoría crítica de la fuente
 
@@ -133,7 +135,7 @@ no autoriza la presentación de ninguna solicitud.
 
 ```bash
 python3 datasets/actividades/construir_catalogo_cmapm.py
-python3 datasets/recomendacion/evaluar_cmapm.py --backend tfidf
+PYTHONPATH=services/intent/src python3 datasets/recomendacion/evaluar_cmapm.py --backend tfidf
 ```
 
 La primera extracción es documental y asistida: se ha consultado el contenido
@@ -155,9 +157,10 @@ o no disponible. El recomendador volverá a bloquearla una vez superado el plazo
 ## Siguiente fase
 
 1. Integrar E5-small, seleccionado en el benchmark ampliado de recomendación.
-2. Verificar la apertura del formulario del circo entre el 7 y el 17 de diciembre.
-3. Integrar la selección de una actividad vigente con el detector de formularios
-   y el gestor conversacional, sin enviar la inscripción.
+2. Revalidar la convocatoria del circo durante la demo, distinguiendo su plazo
+   abierto de la disponibilidad efectiva de plazas.
+3. Pasar del portal localizado al detector de formularios específico, sin enviar
+   la inscripción.
 
 No se necesitan datos personales para construir este catálogo. El extractor
 solo procesa información pública de actividades y no envía formularios.

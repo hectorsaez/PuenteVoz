@@ -2,7 +2,7 @@
 import re
 import unicodedata
 from html import unescape
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -84,6 +84,44 @@ def contenido_pagina(url: str) -> str:
     except httpx.HTTPError:
         pass
     return _extraer(url)
+
+
+def url_autorizada(url: str, dominios: frozenset[str]) -> bool:
+    """Política más estricta para el prototipo: HTTPS y host exacto."""
+    try:
+        u = urlparse(url)
+        return (u.scheme == "https" and u.hostname in dominios
+                and u.username is None and u.password is None
+                and u.port in (None, 443))
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def leer_pagina_autorizada(url: str, dominios: frozenset[str]) -> tuple[str, str] | None:
+    """Lectura pública acotada; nunca sigue una redirección fuera de los dominios."""
+    try:
+        with httpx.Client(timeout=5, follow_redirects=False) as cliente:
+            for _ in range(4):
+                if not url_autorizada(url, dominios):
+                    return None
+                with cliente.stream("GET", url, headers={"Accept": "text/html"}) as r:
+                    if r.status_code in (301, 302, 303, 307, 308):
+                        destino = r.headers.get("location")
+                        if not destino:
+                            return None
+                        url = urljoin(url, destino)
+                        continue
+                    if r.status_code != 200 or "html" not in r.headers.get("content-type", "").lower():
+                        return None
+                    contenido = bytearray()
+                    for bloque in r.iter_bytes():
+                        contenido.extend(bloque)
+                        if len(contenido) > 2_000_000:
+                            return None
+                    return url, contenido.decode(r.encoding or "utf-8", errors="replace")
+    except (httpx.HTTPError, ValueError, LookupError):
+        return None
+    return None
 
 
 def verificar(url: str, ent: Entidad) -> bool:
