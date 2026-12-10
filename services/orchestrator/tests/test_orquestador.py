@@ -62,7 +62,7 @@ class PruebasGestor(unittest.TestCase):
         final = self.turno("Sí, gracias", "aceptar_actividad")
         self.assertEqual(final.estado, Estado.ACTIVIDAD_ACEPTADA)
         self.assertEqual(final.siguiente_modulo, "localizador_formulario")
-        self.assertEqual(self.clasificador.llamadas[-1][1], inicial.texto)
+        self.assertEqual(len(self.clasificador.llamadas), 1)
         self.assertEqual(final.como_dict()["propuesta"]["id"], "a")
         self.assertIsNone(self.turno("Sí", "aceptar_actividad").siguiente_modulo)
 
@@ -137,14 +137,42 @@ class PruebasGestor(unittest.TestCase):
         self.proponer()
         for texto, intencion, confianza in [
             ("Sí, aunque no sé", "aceptar_actividad", .99),
-            ("Sí", "aceptar_actividad", .25),
-            ("Sí", "autorizar_uso_datos", .99),
-            ("Sí", "autorizar_almacenamiento", .99),
+            ("Gracias", "aceptar_actividad", .99),
+            ("Sí, guarda mis datos", "autorizar_uso_datos", .99),
+            ("Sí, abre el formulario", "autorizar_almacenamiento", .99),
             ("No sé si quiero", "aceptar_actividad", .99),
         ]:
             r = self.turno(texto, intencion, confianza)
             self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
             self.assertIsNone(r.siguiente_modulo)
+
+    def test_si_inequivoco_tras_gracias_resuelve_la_oferta_sin_conceder_permisos(self):
+        class Portal:
+            llamadas = 0
+
+            def localizar(self, propuesta):
+                self.llamadas += 1
+                return ResultadoLocalizacion("https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4",
+                                             "listado_municipal")
+        portal = self.gestor.localizador = Portal()
+        inicial = self.proponer()
+        duda = self.turno("Gracias.", "solicitar_actividad", .15)
+        self.assertEqual(duda.propuesta, inicial.propuesta)
+        self.assertEqual(duda.estado, Estado.ESPERA_ACEPTACION)
+        self.assertIn("Puedes decir sí, no", duda.texto)
+        sugiere_si = self.turno("¡Sí!", "autorizar_almacenamiento", .25)
+        self.assertEqual(sugiere_si.estado, Estado.PORTAL_LOCALIZADO)
+        self.assertEqual(sugiere_si.motivo, "listado_municipal")
+        self.assertFalse(sugiere_si.apertura_municipal)
+        self.assertFalse(self.s.confirmacion_apertura)
+        self.assertFalse(self.s.datos)
+        for frase, confianza in (("Quiero hacer ejersisio", .4), ("Quiero hacer ejercicio.", .99), ("Sí", .2)):
+            r = self.turno(frase, "solicitar_actividad", confianza)
+            self.assertIn("formulario", r.texto)
+            self.assertEqual(r.estado, Estado.PORTAL_LOCALIZADO)
+            self.assertFalse(r.apertura_municipal)
+        self.assertEqual(len(self.recomendador.llamadas), 1)
+        self.assertEqual(portal.llamadas, 1)
 
     def test_aceptacion_sin_propuesta(self):
         r = self.turno("Sí", "aceptar_actividad")

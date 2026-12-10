@@ -108,3 +108,31 @@ Para comprobar otros formularios públicos en los dominios admitidos, añade `--
 `uv run` en el arranque e instala Chromium con `uv run --with playwright playwright install chromium`.
 PuenteVoz muestra los campos que ha logrado identificar. Cuando solo ha localizado una página,
 la identifica como tal.
+
+
+### Prueba local del diagnóstico de peticiones
+
+Usa un puerto TCP local con BETO y E5 reales, catálogo local y un formulario simulado.
+Las frases se envían a la misma API de la app. Para añadir Whisper con audio sintético
+de macOS, usa la opción --audio (requiere la voz Mónica y el modelo base ya descargado).
+
+    PYTHONPATH=services/api/src:services/orchestrator/src:services/intent/src:shared uv run --offline --no-sync --with-requirements datasets/voz/requirements_stt.txt --with-requirements datasets/recomendacion/requirements.txt python scripts/validar_diagnostico_por_puerto.py --port 8765 --audio
+
+No realiza pagos, inscripciones ni solicitudes al Ayuntamiento. El servidor de prueba
+solo escucha en 127.0.0.1 y se cierra al terminar.
+
+La regresión del circo comprueba en una misma sesión que «Gracias» deja la oferta
+pendiente, «¡Sí!» elige la actividad sin abrir ni enviar el formulario, y repetir
+la petición, incluso con «silco», indica el siguiente paso sin repetir la búsqueda.
+Para reproducir el diálogo completo también con audio sintético, añade `--voz-neutra`
+a `--audio`. Es el ajuste de la demo para este caso corto: Whisper Base con
+`--stt-prompt "" --haces 5`, sin cambiar los valores por defecto del servidor.
+
+La prueba también verifica «Muestra el formulario» a la primera, después de
+elegir una actividad, y con una respuesta intermedia. BETO recibe el mismo contexto
+de formulario pendiente aunque cambie la última respuesta visible. La petición no
+abre el portal: solo un sí en el turno siguiente envía la orden a la extensión.
+
+Las conversaciones de recuperación comprueban que un resultado no verificable,
+una negativa, el silencio o una frase dudosa no condicionan una petición nueva.
+El catálogo local no sustituye al buscador de trámites y no permite tramitar el DNI.

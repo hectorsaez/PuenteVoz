@@ -115,7 +115,7 @@ document.addEventListener("puentevoz-formulario", event => {
 });
 
 function mostrarRespuesta(r) {
-  const municipal = r.motivo === "listado_municipal" || r.apertura_municipal;
+  const municipal = ["listado_municipal", "confirmar_apertura"].includes(r.motivo) || r.apertura_municipal;
   burbuja(r.texto, "sistema", municipal || r.motivo === "formulario_no_verificado" ? null : r.url_portal,
           r.motivo === "formulario_verificado" ? "Consultar la fuente" : undefined);
   if (aperturaMunicipal && !r.apertura_municipal) cerrarApertura();
