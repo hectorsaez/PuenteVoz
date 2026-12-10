@@ -13,7 +13,7 @@ function boton(indice, texto) {
     closest: () => null, getClientRects: () => [1], click() { this.pulsaciones++; }
   };
 }
-async function abrir(botones, {enviada = false, titulo = "", campos = [], actividad = "", enlace = "", contextoFormulario = "", contextoPanel = ""} = {}) {
+async function abrir(botones, {enviada = false, titulo = "", campos = [], actividad = "", enlace = "", contextoFormulario = "", contextoPanel = "", modales = []} = {}) {
   const nombre = "Celebración intergeneracional de Navidad: circo Wonderland";
   const mensajes = [];
   const visible = {getClientRects: () => [1]};
@@ -30,6 +30,7 @@ async function abrir(botones, {enviada = false, titulo = "", campos = [], activi
       body: {},
       querySelectorAll: selector => {
         if (selector.includes("#carruseles")) return botones;
+        if (selector.startsWith("[role=dialog]")) return modales;
         if (selector.startsWith("h1")) return titulo ? [{...visible, innerText: titulo, closest: selector => selector === "form" ? null : panel}] : [];
         if (selector === "tr") return actividad ? [{...visible, innerText: actividad}] : [];
         if (selector === "a[href]") return enlace ? [{...visible, innerText: "Formulario de inscripción", href: enlace,
@@ -89,6 +90,7 @@ test("devuelve la solicitud a la pestaña de PuenteVoz sin activar el portal", a
     tabs: {
       create: async datos => { pestañas.push(datos); return {id: 20}; }, update: async () => {},
       remove: async id => pestañas.push(id), sendMessage: async (id, msg) => resultados.push([id, msg]),
+      get: async () => ({url: "https://www.valencia.es/apuntate-online/solicitud.xhtml"}),
       onRemoved: {addListener() {}}
     }
   };
@@ -117,8 +119,16 @@ test("devuelve la solicitud a la pestaña de PuenteVoz sin activar el portal", a
   assert.equal(await llamada({tipo: "actividad"}, 31, destino, 20), null); // segunda pestaña no adoptada
   await llamada({tipo: "resultado", campos: []}, 20, portal); // el listado agota su espera
   assert.equal(resultados.length, 1);
+  await llamada({tipo: "bloqueo", bloqueo: "condicion"}, 20, portal);
+  assert.equal(resultados.length, 1); // el listado padre no presenta avisos de la hija
+  await llamada({tipo: "bloqueo", bloqueo: "condicion"}, 30, destino, 20);
+  assert.equal(resultados[1][1].tipo, "bloqueo");
+  assert.equal(almacen[20].bloqueo, "condicion");
+  assert.equal(await llamada({tipo: "enfocar", apertura}, 11, app), null);
+  assert.equal(await llamada({tipo: "enfocar", apertura}, 10, "https://otro.example/"), null);
+  assert.equal(await llamada({tipo: "enfocar", apertura}, 10, app), true);
   await llamada({tipo: "resultado", campos: ["Nombre", "Correo electrónico"]}, 30, destino, 20);
-  assert.deepEqual(Array.from(resultados[1][1].campos), ["Nombre", "Correo electrónico"]);
+  assert.deepEqual(Array.from(resultados[2][1].campos), ["Nombre", "Correo electrónico"]);
   assert.deepEqual(pestañas.slice(-2), [20, 30]);
 });
 
@@ -136,4 +146,24 @@ test("lee la solicitud cuando la actividad está en el panel pero fuera del form
   assert.deepEqual(Array.from(resultado.campos), ["Nombre*", "Teléfono*"]);
   const ajeno = await abrir([], {...configuracion, contextoPanel:"Celebración de San Donís"});
   assert.equal(ajeno.some(m => m.tipo === "resultado"), false);
+});
+
+test("un modal de condiciones se informa sin pulsar Aceptar ni leer detrás del aviso", async () => {
+  const boton = {innerText: "Aceptar", getClientRects: () => [1], click() { throw Error("No pulsar"); }};
+  const modal = {innerText: "Condiciones de uso y política de privacidad", getClientRects: () => [1],
+    getAttribute: () => null, querySelectorAll: selector => selector === "input[type=password]" ? [] : [boton]};
+  const resultado = await abrir([], {enviada: true, actividad: "Navidad - Circo",
+    titulo: "Solicitud avanzada de inscripción", campos: [["Nombre", "text"], ["Correo", "text"]],
+    modales: [modal]});
+  assert.equal(resultado.find(x => x.tipo === "bloqueo")?.bloqueo, "condicion");
+  assert.equal(resultado.some(x => x.tipo === "resultado" || x.tipo === "continuar"), false);
+});
+
+test("distingue inicio de sesión y no confunde un diálogo oculto con una condición", async () => {
+  const oculto = {innerText: "Acepto la política de privacidad", getClientRects: () => [1],
+    getAttribute: k => k === "aria-hidden" ? "true" : null};
+  const login = {innerText: "Acceso usuarios", getClientRects: () => [1], getAttribute: () => null,
+    querySelectorAll: selector => selector === "input[type=password]" ? [{getClientRects: () => [1]}] : []};
+  const mensajes = await abrir([], {enviada: true, modales: [oculto, login]});
+  assert.equal(mensajes.find(m => m.tipo === "bloqueo")?.bloqueo, "identificacion");
 });

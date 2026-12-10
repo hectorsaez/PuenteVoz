@@ -48,10 +48,37 @@ async function mensaje(msg, emisor) {
     }
     return true;
   }
-  if (msg.tipo === "cerrar") {
+  if (["enfocar", "cerrar", "autorizar-aviso"].includes(msg.tipo) && origen.protocol === "http:" && origen.pathname === "/" &&
+      ["localhost", "127.0.0.1"].includes(origen.hostname)) {
     const entradas = Object.entries(await trabajos.get(null));
     const propia = entradas.find(([, t]) => t.origen === emisor.tab.id && t.apertura === msg.apertura);
-    if (propia) await retirar(Number(propia[0]));
+    if (propia && msg.tipo === "enfocar" && propia[1].bloqueo) {
+      const destino = propia[1].hija ?? Number(propia[0]);
+      const pestaña = await extensionMunicipal.tabs.get(destino);
+      const url = new URL(pestaña.url);
+      if (url.origin !== listado.origin || !url.pathname.startsWith("/apuntate-online/")) return null;
+      await extensionMunicipal.tabs.update(destino, {active: true});
+      return true;
+    }
+    if (propia && msg.tipo === "autorizar-aviso") {
+      const [id, trabajo] = propia;
+      if (!trabajo.aviso || trabajo.aviso.id !== msg.avisoId || trabajo.avisoAplicado) return null;
+      const destino = trabajo.hija ?? Number(id);
+      const pestaña = await extensionMunicipal.tabs.get(destino);
+      const url = new URL(pestaña.url);
+      if (url.origin !== listado.origin || !url.pathname.startsWith("/apuntate-online/")) return null;
+      trabajo.avisoAplicado = true; // consumir antes de enviar el clic
+      trabajo.aviso = null;
+      await trabajos.set({[id]: trabajo});
+      try {
+        if (await extensionMunicipal.tabs.sendMessage(destino, {tipo: "aplicar-aviso", avisoId: msg.avisoId})) return true;
+      } catch (_) { /* la página puede haber cambiado después del permiso */ }
+      await extensionMunicipal.tabs.sendMessage(trabajo.origen, {
+        tipo: "bloqueo", apertura: trabajo.apertura, bloqueo: trabajo.bloqueo, aviso: null
+      }).catch(() => {});
+      return null;
+    }
+    if (propia && msg.tipo === "cerrar") await retirar(Number(propia[0]));
     return null;
   }
   if (origen.origin !== listado.origin || !origen.pathname.startsWith("/apuntate-online/")) return null;
@@ -67,6 +94,24 @@ async function mensaje(msg, emisor) {
   if (msg.tipo === "continuar" && trabajo.enviada && !trabajo.continuada) {
     trabajo.continuada = true;
     await trabajos.set({[id]: trabajo});
+    return true;
+  }
+  if (msg.tipo === "bloqueo" && trabajo.enviada &&
+      (trabajo.hija == null || trabajo.hija === emisor.tab.id) &&
+      ["identificacion", "verificacion", "condicion", "aviso"].includes(msg.bloqueo)) {
+    const v = msg.aviso;
+    const aviso = !trabajo.avisoAplicado && ["aviso", "condicion"].includes(msg.bloqueo) && v &&
+      typeof v.id === "string" && /^[a-f0-9-]{36}$/.test(v.id) &&
+      typeof v.texto === "string" && v.texto.length > 0 && v.texto.length <= 420 &&
+      typeof v.boton === "string" && /^(?:aceptar|acceptar|continuar|confirmar|cerrar aviso)$/i.test(v.boton)
+      ? {id: v.id, texto: v.texto, boton: v.boton} : null;
+    if (trabajo.bloqueo === msg.bloqueo && trabajo.aviso?.id === aviso?.id) return true;
+    trabajo.bloqueo = msg.bloqueo;
+    trabajo.aviso = aviso;
+    await trabajos.set({[id]: trabajo});
+    await extensionMunicipal.tabs.sendMessage(trabajo.origen, {
+      tipo: "bloqueo", apertura: trabajo.apertura, bloqueo: msg.bloqueo, aviso
+    }).catch(() => {});
     return true;
   }
   if (msg.tipo === "resultado" && Array.isArray(msg.campos)) {

@@ -246,3 +246,89 @@ def test_sin_depuracion_no_se_registra_lo_que_dice_el_usuario(caplog):
     with caplog.at_level(logging.DEBUG):
         c.post(f"/api/sesiones/{sid}/audio", content=WAV, headers=auth())
     assert "quiero pintar" not in "\n".join(caplog.messages)
+
+
+def test_condicion_municipal_usa_misma_apertura_y_no_transforma_un_si_en_aceptacion():
+    from uuid import uuid4
+
+    class PortalMunicipal:
+        def localizar(self, _):
+            return ResultadoLocalizacion("https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4",
+                                         "listado_municipal")
+
+    gestor = Orquestador(Beto(), Recomendador(), localizador=PortalMunicipal())
+    cli = TestClient(crear_app(lambda b: b.decode(), gestor, token=TOKEN))
+    sid = sesion(cli)
+    ruta = f"/api/sesiones/{sid}"
+
+    def turno(texto):
+        return cli.post(ruta + "/audio", content=texto.encode(), headers=auth()).json()["respuesta"]
+
+    turno("Quiero pintar")
+    turno("Sí")
+    gestor.clasificador.intencion = "abrir_formulario"
+    turno("Muéstrame el formulario")
+    apertura = turno("Sí")["apertura_municipal"]
+    assert cli.post(ruta + "/bloqueo-municipal", json={
+        "apertura": str(uuid4()), "bloqueo": "condicion"}, headers=auth()).status_code == 409
+    r = cli.post(ruta + "/bloqueo-municipal",
+                 json={"apertura": apertura, "bloqueo": "condicion"}, headers=auth()).json()
+    assert r["motivo"] == "bloqueo_municipal" and r["apertura_municipal"] == apertura
+    assert "No he aceptado" in r["texto"] and r["siguiente_modulo"] is None
+    r = turno("Sí")
+    assert r["motivo"] == "bloqueo_municipal" and r["siguiente_modulo"] is None
+    gestor.clasificador.intencion = "accion_no_disponible"
+    r = turno("acepta el aviso")
+    assert r["siguiente_modulo"] == "enfocar_portal_municipal" and r["bloqueo_municipal"] == "condicion"
+    assert "pagos" not in r["texto"] and r["aviso_autorizado"] is None
+    r = turno("acepta el aviso y paga")
+    assert r["motivo"] == "accion_no_disponible" and not r["aviso_autorizado"]
+    r = cli.post(ruta + "/formulario-municipal",
+                 json={"apertura": apertura, "campos": ["Nombre"]}, headers=auth()).json()
+    assert r["motivo"] == "formulario_verificado" and r["bloqueo_municipal"] is None
+    assert cli.post(ruta + "/bloqueo-municipal", json={
+        "apertura": apertura, "bloqueo": "condicion"}, headers=auth()).status_code == 409
+
+
+def test_aviso_municipal_aprobado_solo_despues_de_mostrarlo_y_una_vez():
+    from uuid import uuid4
+
+    class PortalMunicipal:
+        def localizar(self, _):
+            return ResultadoLocalizacion("https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4",
+                                         "listado_municipal")
+
+    gestor = Orquestador(Beto(), Recomendador(), localizador=PortalMunicipal())
+    cli = TestClient(crear_app(lambda b: b.decode(), gestor, token=TOKEN))
+    sid = sesion(cli)
+    ruta = f"/api/sesiones/{sid}"
+
+    def turno(texto):
+        return cli.post(ruta + "/audio", content=texto.encode(), headers=auth()).json()["respuesta"]
+
+    turno("Quiero pintar")
+    turno("Sí")
+    gestor.clasificador.intencion = "abrir_formulario"
+    turno("Muestra el formulario")
+    apertura = turno("Sí")["apertura_municipal"]
+    assert apertura and turno("Sí")["aviso_autorizado"] is None
+    aviso = {"id": str(uuid4()), "texto": "Condiciones de acceso: continúa para ver el formulario.",
+             "boton": "Aceptar"}
+    mensaje = cli.post(ruta + "/bloqueo-municipal", json={
+        "apertura": apertura, "bloqueo": "condicion", "aviso": aviso}, headers=auth()).json()
+    assert mensaje["motivo"] == "confirmar_aviso_municipal"
+    assert aviso["texto"] in mensaje["texto"] and "¿Me autorizas" in mensaje["texto"]
+    assert mensaje["aviso_autorizado"] is None
+    # El silencio consume el turno de permiso y un sí tardío no se reutiliza.
+    turno(" ")
+    assert turno("Sí")["aviso_autorizado"] is None
+    gestor.clasificador.intencion = "accion_no_disponible"
+    d = turno("¿Puedes cerrar el aviso?")
+    assert d["motivo"] == "confirmar_aviso_municipal" and d["aviso_autorizado"] is None
+    accion = turno("Sí")
+    assert accion["siguiente_modulo"] == "aceptar_aviso_municipal"
+    assert accion["aviso_autorizado"] == aviso["id"] and accion["apertura_municipal"] == apertura
+    assert turno("Sí")["aviso_autorizado"] is None
+    r = cli.post(ruta + "/formulario-municipal", json={
+        "apertura": apertura, "campos": ["Nombre"]}, headers=auth()).json()
+    assert r["campos_formulario"] == ["Nombre"] and r["bloqueo_municipal"] is None

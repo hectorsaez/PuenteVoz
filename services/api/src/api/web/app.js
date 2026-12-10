@@ -110,6 +110,7 @@ function cerrarApertura() {
   if (!aperturaMunicipal) return;
   const {apertura, limite} = aperturaMunicipal;
   aperturaMunicipal = null;
+  $("revisar-portal").hidden = true;
   clearTimeout(limite);
   document.dispatchEvent(new CustomEvent("puentevoz-cerrar", {detail: {apertura}}));
 }
@@ -140,6 +141,32 @@ function mostrarVigente(r) {
   return true;
 }
 
+document.addEventListener("puentevoz-bloqueo", async event => {
+  const {apertura, bloqueo, aviso} = event.detail || {};
+  if (aperturaMunicipal?.apertura !== apertura ||
+      !["identificacion", "verificacion", "condicion", "aviso"].includes(bloqueo)) return;
+  const sesionOrigen = sesion;
+  clearTimeout(aperturaMunicipal.limite);
+  aperturaMunicipal.limite = setTimeout(() => recibirFormulario(apertura, []), 125000);
+  try {
+    const r = await api("/api/sesiones/" + sesionOrigen + "/bloqueo-municipal", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({apertura, bloqueo, aviso})
+    });
+    if (sesion === sesionOrigen) {
+      if (turnoPendiente) formularioDiferido = r;
+      else if (mostrarVigente(r) && vozActiva) hablar();
+    }
+  } catch (e) {
+    if (sesion === sesionOrigen && e.estadoHttp !== 409) burbuja(e.message, "error");
+  }
+});
+
+function enfocarPortal(apertura) {
+  if (aperturaMunicipal?.apertura === apertura) {
+    document.dispatchEvent(new CustomEvent("puentevoz-enfocar", {detail: {apertura}}));
+  }
+}
+
 document.addEventListener("puentevoz-formulario", event => {
   const {apertura, campos} = event.detail || {};
   if (Array.isArray(campos)) recibirFormulario(apertura, campos);
@@ -150,6 +177,14 @@ function mostrarRespuesta(r) {
   burbuja(r.texto, "sistema", municipal || r.motivo === "formulario_no_verificado" ? null : r.url_portal,
           r.motivo === "formulario_verificado" ? "Consultar la fuente" : undefined);
   if (aperturaMunicipal && !r.apertura_municipal) cerrarApertura();
+  const bloqueado = Boolean(r.bloqueo_municipal && aperturaMunicipal?.apertura === r.apertura_municipal);
+  $("revisar-portal").hidden = !bloqueado;
+  if (bloqueado && r.siguiente_modulo === "enfocar_portal_municipal") enfocarPortal(r.apertura_municipal);
+  if (bloqueado && r.siguiente_modulo === "aceptar_aviso_municipal" && r.aviso_autorizado) {
+    document.dispatchEvent(new CustomEvent("puentevoz-autorizar-aviso", {
+      detail: {apertura: r.apertura_municipal, avisoId: r.aviso_autorizado}
+    }));
+  }
   const campos = r.campos_formulario || [];
   const confirmados = new Set(r.campos_confirmados);
   $("borrador").hidden = !campos.length;
@@ -166,7 +201,7 @@ function mostrarRespuesta(r) {
   if (!apertura || aperturaMunicipal?.apertura === apertura) return;
   cerrarApertura();
   aperturaMunicipal = {apertura, limite: setTimeout(() => recibirFormulario(apertura, []), 22000)};
-  if (document.documentElement.dataset.puentevozMunicipal !== "3") {
+  if (document.documentElement.dataset.puentevozMunicipal !== "7") {
     burbuja("Para ver el formulario aquí, activa o actualiza la extensión municipal de PuenteVoz.", "sistema");
     recibirFormulario(apertura, []);
     return;
@@ -260,5 +295,6 @@ async function enviar(sesionOrigen, audio) {
 
 boton.addEventListener("click", () => (grabador && grabador.state === "recording") ? parar() : empezar());
 $("nueva").addEventListener("click", nuevaConversacion);
+$("revisar-portal").addEventListener("click", () => enfocarPortal(aperturaMunicipal?.apertura));
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
 nuevaConversacion();

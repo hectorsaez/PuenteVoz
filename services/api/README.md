@@ -78,8 +78,25 @@ En **Ajustes → Desarrollador → Añadir extensión temporal**, selecciona
 a la demo en localhost y al portal www.valencia.es cuando Safari te lo pida.
 Recarga la demo si estaba abierta. La instalación temporal caduca al salir de Safari o tras 24 horas.
 
+Si el portal muestra un aviso cuyo único efecto identificable es dejar ver el
+formulario, PuenteVoz te muestra el texto y pregunta si puede pulsar ese botón.
+Un sí en el turno siguiente autoriza solo ese aviso, en esa página, una vez.
+Tras pulsarlo, la extensión intenta leer los campos de la misma solicitud.
+Si cambia el aviso, el sitio pide iniciar sesión o verificar la identidad, o menciona
+privacidad, pagos, firma o envío, el agente no pulsa nada y ofrece «Revisar en el portal».
+El acceso es de lectura; no se rellenan datos ni se envía la inscripción.
+
+El aviso informativo municipal sobre correo, SMS y requisitos de edad, padrón y
+jubilación tiene un tratamiento específico. Si coincide con el diálogo
+informativo oficial y dispone de su cruz de cierre, PuenteVoz pregunta si
+puede cerrarlo. Si la ficha correcta ya está cargada, solo extrae las etiquetas y deja intacto el aviso.
+Cuando hace falta cerrar, el agente usa solo esa cruz: no afirma que la persona reúna
+los requisitos ni selecciona una casilla de condiciones.
+
+
+
 Si ya tenías una versión anterior, vuelve a cargar la carpeta de la extensión y recarga PuenteVoz.
-Comprueba que Safari muestra la versión **0.3.0**. El resultado correcto es que el borrador y sus
+Comprueba que Safari muestra la versión **0.7.0**. El resultado correcto es que el borrador y sus
 campos aparezcan en PuenteVoz, no que la app te deje en un enlace. Si el portal pide iniciar sesión,
 no se leen ni se copian esos campos de acceso.
 

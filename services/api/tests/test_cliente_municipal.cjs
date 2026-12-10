@@ -13,7 +13,7 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
   }
   const nodos = new Map(), escuchas = new Map(), eventos = [], posts = [];
   const doc = {
-    documentElement: {dataset: {puentevozMunicipal: "3"}},
+    documentElement: {dataset: {puentevozMunicipal: "7"}},
     createElement: nodo,
     getElementById(id) { if (!nodos.has(id)) nodos.set(id, nodo()); return nodos.get(id); },
     addEventListener(nombre, fn) { escuchas.set(nombre, fn); },
@@ -27,6 +27,11 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
     fetch: async (url, opts) => ({ok: true, json: async () => {
       if (url === "/api/salud") return {voz: false};
       if (url === "/api/sesiones") return {sesion_id: "sesion-test", pregunta: "¿En qué puedo ayudarte?"};
+      if (url === "/api/sesiones/sesion-test/bloqueo-municipal") {
+        const {apertura, bloqueo} = JSON.parse(opts.body);
+        return {revision: 2, motivo: "bloqueo_municipal", texto: "Revisa la condición.",
+          bloqueo_municipal: bloqueo, apertura_municipal: apertura};
+      }
       assert.equal(url, "/api/sesiones/sesion-test/formulario-municipal");
       posts.push(JSON.parse(opts.body));
       return {motivo: "formulario_verificado", texto: "Ya tienes el formulario del circo.",
@@ -47,7 +52,14 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
   // Un mensaje de una solicitud anterior nunca llega al servidor.
   doc.dispatchEvent({type:"puentevoz-formulario",detail:{apertura:"otra",campos:["Dato ajeno"]}});
   assert.equal(posts.length, 0);
+  doc.dispatchEvent({type:"puentevoz-bloqueo",detail:{apertura:"solicitud-uno",bloqueo:"condicion"}});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodos.get("revisar-portal").hidden, false);
+  assert.equal(eventos.filter(e => e.type === "puentevoz-enfocar").length, 0);
+  vm.runInContext('enfocarPortal("solicitud-uno")', ctx);
+  assert.equal(eventos.filter(e => e.type === "puentevoz-enfocar").length, 1);
   await vm.runInContext('recibirFormulario("solicitud-uno", ["Nombre*", "Correo electrónico"])', ctx);
+  assert.equal(nodos.get("revisar-portal").hidden, true);
   assert.deepEqual(posts, [{apertura: "solicitud-uno", campos: ["Nombre*", "Correo electrónico"]}]);
   assert.equal(nodos.get("borrador").hidden, false);
   assert.deepEqual(nodos.get("campos").children.map(f => f.children[0].textContent), ["Nombre*", "Correo electrónico"]);

@@ -65,3 +65,22 @@ uv run --offline --no-sync --with-requirements datasets/voz/requirements_stt.txt
 Usa un nombre de salida nuevo. El JSONL registra pasos y fallos de los casos sintéticos.
 `--particion desarrollo` o `--particion reserva` separa las tandas; `--familia` y `--limite`
 reducen el recorrido. `--audio` añade la voz sintética del Mac y Whisper Base local.
+
+## Prueba acústica adicional sobre el commit publicado
+
+En una prueba distinta se usaron cuatro conversaciones con formulaciones nuevas,
+cada una en texto y con las voces Mónica, Paulina y Eddy. Las voces se probaron en
+limpio y con ruido reproducible a 18 dB respecto a la voz activa: **24 conversaciones
+de audio**, más 4 controles escritos. No se usó el portal real.
+
+Ninguna de las 24 conversaciones de audio ni de los 4 controles escritos completó
+todos los pasos sin errores. Se registraron 144 locuciones y 92 cambiaron alguna
+palabra en la transcripción (recuenta frases repetidas entre conversaciones). El
+control escrito también falló: BETO confundió algunas maneras de pedir que se
+mostrara la ficha con acciones que no puede hacer, y no reconoció un cambio de
+actividad con una introducción indirecta. Con ruido, varias negativas y
+confirmaciones breves se transcribieron como silencio. No hubo aperturas fuera de
+la confirmación prevista. El 8/8 anterior y esta tanda cubren casos distintos.
+
+Para reproducirlo, usa el mismo entorno local de arriba con
+`python scripts/validar_acustica_dialogo.py --salida /tmp/puentevoz-acustica.jsonl`.

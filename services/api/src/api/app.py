@@ -11,7 +11,7 @@ import hmac
 import threading
 import time
 from pathlib import Path
-from typing import Annotated, Callable
+from typing import Annotated, Callable, Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -27,6 +27,18 @@ PREGUNTA_INICIAL = "¿En qué puedo ayudarte?"
 class FormularioMunicipal(BaseModel):
     apertura: UUID
     campos: list[Annotated[str, StringConstraints(max_length=100)]] = Field(max_length=40)
+
+
+class AvisoMunicipal(BaseModel):
+    id: UUID
+    texto: Annotated[str, StringConstraints(min_length=1, max_length=420)]
+    boton: Annotated[str, StringConstraints(min_length=1, max_length=16)]
+
+
+class BloqueoMunicipal(BaseModel):
+    apertura: UUID
+    bloqueo: Literal["identificacion", "verificacion", "condicion", "aviso"]
+    aviso: AvisoMunicipal | None = None
 
 
 class _Almacen:
@@ -115,6 +127,18 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
         s, cerrojo = almacen.obtener(sesion_id)
         with cerrojo:
             respuesta = gestor.recibir_formulario_municipal(s, str(formulario.apertura), tuple(formulario.campos))
+            if respuesta is None:
+                raise HTTPException(409, "La apertura del formulario ya no está activa.")
+            s.revision_dialogo += 1
+            return {**respuesta.como_dict(), "revision": s.revision_dialogo}
+
+    @app.post("/api/sesiones/{sesion_id}/bloqueo-municipal", dependencies=[Depends(autorizar)])
+    def bloqueo_municipal(sesion_id: str, aviso: BloqueoMunicipal):
+        s, cerrojo = almacen.obtener(sesion_id)
+        with cerrojo:
+            dato = aviso.aviso
+            copia = (str(dato.id), dato.texto, dato.boton) if dato else None
+            respuesta = gestor.informar_bloqueo_municipal(s, str(aviso.apertura), aviso.bloqueo, copia)
             if respuesta is None:
                 raise HTTPException(409, "La apertura del formulario ya no está activa.")
             s.revision_dialogo += 1
