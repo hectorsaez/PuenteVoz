@@ -1,5 +1,5 @@
 const extensionMunicipal = globalThis.browser ?? globalThis.chrome;
-document.documentElement.dataset.puentevozMunicipal = "3";
+document.documentElement.dataset.puentevozMunicipal = "7";
 
 document.addEventListener("puentevoz-abrir", async event => {
   const {apertura, nombre, url} = event.detail;
@@ -13,7 +13,19 @@ document.addEventListener("puentevoz-cerrar", event => {
   extensionMunicipal.runtime.sendMessage({tipo: "cerrar", apertura: event.detail.apertura}).catch(() => {});
 });
 
+document.addEventListener("puentevoz-enfocar", event => {
+  extensionMunicipal.runtime.sendMessage({tipo: "enfocar", apertura: event.detail.apertura}).catch(() => {});
+});
+
+document.addEventListener("puentevoz-autorizar-aviso", event => {
+  const {apertura, avisoId} = event.detail || {};
+  extensionMunicipal.runtime.sendMessage({tipo: "autorizar-aviso", apertura, avisoId}).catch(() => {});
+});
+
 extensionMunicipal.runtime.onMessage.addListener(msg => {
+  if (msg.tipo === "bloqueo") {
+    document.dispatchEvent(new CustomEvent("puentevoz-bloqueo", {detail: msg}));
+  }
   if (msg.tipo === "formulario") {
     document.dispatchEvent(new CustomEvent("puentevoz-formulario", {detail: msg}));
   }

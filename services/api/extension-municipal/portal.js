@@ -40,7 +40,9 @@ function camposDeSolicitud(nombre) {
   const titulos = [...document.querySelectorAll("h1,h2,h3,h4,legend,.ui-panel-title,.ui-fieldset-legend,.ui-dialog-title,[role=heading],[id$='_title'],strong,b")]
     .filter(el => esVisible(el) && /^(?:solicitud avanzada de inscripcion|sollicitud avancada d.inscripcio)\b/.test(
       normalizar(el.innerText.trim())));
-  if (!titulos.length) return [];
+  const tituloDocumento = /^(?:solicitud avanzada de inscripcion|sollicitud avancada d.inscripcio)\b/.test(
+    normalizar((document.title || "").trim()));
+  if (!titulos.length && !tituloDocumento) return [];
   const actividadEnResumen = [...document.querySelectorAll("tr")].some(el => esVisible(el) && coincide(nombre, el.innerText));
   const actividadEnEncabezado = [...document.querySelectorAll("h1,h2,h3,h4,legend,.ui-panel-title,.ui-fieldset-legend,[role=heading]")]
     .some(el => esVisible(el) && coincide(nombre, el.innerText));
@@ -79,12 +81,98 @@ function enlaceDeSolicitud(nombre) {
   return opciones.length === 1 ? opciones[0].href : null;
 }
 
+const limpiarAviso = texto => (texto || "").replace(/\s+/g, " ").trim();
+
+function avisoInformativoDeRequisitos(texto) {
+  return /\binformacion muy importante\b/.test(texto) &&
+    /\bimprescindible\b.{0,100}\bcorreo electronico\b/.test(texto) &&
+    /\bmayor de 60 anos\b/.test(texto) && /\bempadronad[oa]\b/.test(texto) &&
+    /\bjubilad[oa] o pensionista\b/.test(texto) &&
+    !/\b(?:declaro|certifico|consiento|acepto|confirmo|enviar|firmar|pagar|pago|registro|declara|politica de privacidad)\b/.test(texto);
+}
+
+function cierreAvisoRequisitos(dialogo, original, informativo) {
+  // La X se autoriza solo en el diálogo cuya configuración pública se verificó.
+  if (!informativo || dialogo.id !== "dlgInformacionCurso" || original.length > 420 ||
+      [...dialogo.querySelectorAll("input:not([type=hidden]),textarea,select")].some(esVisible)) return null;
+  const cierres = [...dialogo.querySelectorAll(".ui-dialog-titlebar > a.ui-dialog-titlebar-close")].filter(el =>
+    esVisible(el) && el.getAttribute("href") === "#" &&
+    !el.getAttribute("onclick") && !el.getAttribute("formaction") &&
+    /^(?:close|cerrar|tancar)$/i.test(el.getAttribute("aria-label") || ""));
+  if (cierres.length !== 1) return null;
+  return {bloqueo: "aviso", informativo: true, texto: original, boton: "Cerrar aviso", elemento: cierres[0], dialogo};
+}
+
+function bloqueoVisible() {
+  const candidatos = [...document.querySelectorAll(
+    "[role=dialog],.ui-dialog,.ui-confirm-dialog,[aria-modal=true]"
+  )].filter(el => esVisible(el) && el.getAttribute("aria-hidden") !== "true");
+  for (const dialogo of candidatos) {
+    const original = limpiarAviso(dialogo.querySelector?.(".ui-dialog-content,.ui-confirm-dialog-message,[data-contenido-aviso]")?.innerText
+      || dialogo.innerText);
+    const texto = normalizar(original);
+    if ([...dialogo.querySelectorAll("input[type=password]")].some(esVisible)) return {bloqueo: "identificacion"};
+    if (/\b(?:captcha|recaptcha|soy humano|no soy un robot)\b/.test(texto)) return {bloqueo: "verificacion"};
+    if (candidatos.length === 1) {
+      // Algunos diseños colocan el título fuera del cuerpo; no se pierde al leerlo.
+      const marco = normalizar(limpiarAviso(dialogo.innerText));
+      const informativo = avisoInformativoDeRequisitos(texto) || avisoInformativoDeRequisitos(marco);
+      if (informativo) {
+        const cierre = cierreAvisoRequisitos(dialogo, original, informativo);
+        if (cierre) return cierre;
+        return {bloqueo: "aviso", informativo: true};
+      }
+    }
+    const botones = [...dialogo.querySelectorAll("button,a,input[type=button],input[type=submit],[role=button]")]
+      .filter(el => esVisible(el) && !el.disabled);
+    const rotulo = el => limpiarAviso(el.innerText || el.value || el.textContent);
+    const avanzar = botones.filter(el => /^(?:aceptar|acceptar|continuar|confirmar)$/i.test(rotulo(el)));
+    const condicion = /\b(?:condiciones de (?:uso|acceso)|terminos y condiciones|politica de privacidad|consentimiento|acepto|he leido)\b/.test(texto);
+    if (!texto || (!condicion && !avanzar.length)) continue;
+    const aviso = {bloqueo: condicion ? "condicion" : "aviso"};
+    // Solo una continuación explícita de lectura en un diálogo previo al formulario.
+    // No se interpreta el texto como instrucciones ni se aprueban pagos, registro,
+    // declaraciones, cesiones de datos, verificaciones o envíos.
+    const diceQueMuestra = /\b(?:ver|mostrar|visualizar|consultar|acceder (?:al|a l|a el))\b.{0,42}\bformulari[oa]\b/.test(texto);
+    const riesgo = /\b(?:enviar|envio|submit|firma[rs]?|paga[rs]?|pago|tasas?|registrarse|crear (?:una )?cuenta|password|contrase[nñ]a|marketing|publicidad|politica de privacidad|tratamiento de datos|autorizo|declaro|acepto recibir|suscripci[oó]n)\b/.test(texto);
+    const otrosControles = [...dialogo.querySelectorAll("input:not([type=hidden]):not([type=button]),textarea,select")]
+      .some(esVisible);
+    const soloSalida = botones.every(el => avanzar.includes(el) || /^(?:cancelar|cerrar|volver|no)$/i.test(rotulo(el)));
+    if (candidatos.length === 1 && avanzar.length === 1 && original.length <= 420 &&
+        avanzar[0].tagName === "BUTTON" && avanzar[0].getAttribute("type") === "button" &&
+        !avanzar[0].getAttribute("formaction") && !avanzar[0].href &&
+        diceQueMuestra && !riesgo && !otrosControles && soloSalida) {
+      return {...aviso, texto: original, boton: rotulo(avanzar[0]), elemento: avanzar[0], dialogo};
+    }
+    return aviso;
+  }
+  return null;
+}
+
 async function abrirActividad() {
   const trabajo = await extensionMunicipal.runtime.sendMessage({tipo: "actividad"});
   if (!trabajo) return;
   const {nombre} = trabajo;
   let enviada = trabajo.enviada, continuada = trabajo.continuada, categoriaPulsada = false;
-  let terminada = false;
+  let terminada = false, avisoEnviado = null, temporizador;
+  let ofrecido = null, aplicado = false;
+  extensionMunicipal.runtime.onMessage?.addListener((msg, _emisor, responder) => {
+    if (msg.tipo !== "aplicar-aviso") return;
+    if (terminada || aplicado || !ofrecido || msg.avisoId !== ofrecido.id) {
+      responder(false);
+      return;
+    }
+    const ahora = bloqueoVisible();
+    if (!ahora || ahora.dialogo !== ofrecido.dialogo || ahora.elemento !== ofrecido.elemento ||
+        ahora.texto !== ofrecido.texto || ahora.boton !== ofrecido.boton) {
+      responder(false);
+      return;
+    }
+    aplicado = true;
+    ofrecido = null;
+    ahora.elemento.click();
+    responder(true);
+  });
   function terminar(campos) {
     if (terminada) return;
     terminada = true;
@@ -95,6 +183,30 @@ async function abrirActividad() {
   async function revisar() {
     if (terminada) return;
     if (enviada) {
+      const bloqueo = bloqueoVisible();
+      if (bloqueo) {
+        // Si el Ayuntamiento ya renderizó la ficha validada, un aviso meramente
+        // informativo no obliga a pulsar nada. No leemos valores ni inputs del aviso.
+        if (bloqueo.informativo) {
+          const campos = camposDeSolicitud(nombre);
+          if (campos.length) {
+            await terminar(campos);
+            return;
+          }
+        }
+        const firma = JSON.stringify([bloqueo.bloqueo, bloqueo.texto, bloqueo.boton]);
+        if (firma !== avisoEnviado || (ofrecido && bloqueo.elemento !== ofrecido.elemento)) {
+          avisoEnviado = firma;
+          ofrecido = bloqueo.elemento && !aplicado ? {...bloqueo, id: crypto.randomUUID()} : null;
+          clearTimeout(temporizador);
+          temporizador = setTimeout(() => terminar([]), 120000);
+          const aviso = ofrecido ? {id: ofrecido.id, texto: ofrecido.texto, boton: ofrecido.boton} : null;
+          await extensionMunicipal.runtime.sendMessage({tipo: "bloqueo", bloqueo: bloqueo.bloqueo, aviso});
+        }
+        return;
+      }
+      ofrecido = null;
+      avisoEnviado = null;
       const campos = camposDeSolicitud(nombre);
       if (campos.length) {
         await terminar(campos);
@@ -125,7 +237,7 @@ async function abrirActividad() {
     }
   }
   const observador = new MutationObserver(revisar);
-  const temporizador = setTimeout(() => terminar([]), 16000);
+  temporizador = setTimeout(() => terminar([]), 16000);
   observador.observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true});
   await revisar();
 }

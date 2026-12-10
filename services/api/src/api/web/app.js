@@ -13,8 +13,9 @@ const cabeceras = (extra = {}) => {
   return t ? { ...extra, Authorization: "Bearer " + t } : extra;
 };
 
-let sesion = null, grabador = null, flujo = null, trozos = [], temporizador = null;
+let sesion = null, grabador = null, flujo = null, temporizador = null;
 let aperturaMunicipal = null;
+let generacionSesion = 0, revisionMostrada = 0, turnoPendiente = false, formularioDiferido = null;
 
 // --- Voz de las respuestas (TTS del servidor) ---
 // Un único elemento <audio> reutilizado: se "desbloquea" con el primer toque del usuario
@@ -30,10 +31,13 @@ function callar() { reproductor.pause(); }
 
 async function hablar() {
   if (!vozDisponible || !sesion) return;
+  const sesionOrigen = sesion, revisionOrigen = revisionMostrada;
   try {
-    const r = await fetch("/api/sesiones/" + sesion + "/voz", { headers: cabeceras() });
+    const r = await fetch("/api/sesiones/" + sesionOrigen + "/voz", { headers: cabeceras() });
     if (!r.ok) return;
-    const url = URL.createObjectURL(await r.blob());
+    const audio = await r.blob();
+    if (sesion !== sesionOrigen || revisionMostrada !== revisionOrigen || grabador?.state === "recording") return;
+    const url = URL.createObjectURL(audio);
     if (urlAudio) URL.revokeObjectURL(urlAudio);
     urlAudio = url; reproductor.src = url;
     await reproductor.play();
@@ -69,12 +73,20 @@ async function api(ruta, opciones = {}) {
   if (!r.ok) {
     let msg = "Error " + r.status;
     try { msg = (await r.json()).detail || msg; } catch (_) {}
-    throw new Error(msg);
+    throw Object.assign(new Error(msg), {estadoHttp: r.status});
   }
   return r.status === 204 ? null : r.json();
 }
 
 async function nuevaConversacion() {
+  const generacion = ++generacionSesion;
+  revisionMostrada = 0;
+  turnoPendiente = false;
+  formularioDiferido = null;
+  if (grabador && grabador.state !== "inactive") {
+    grabador.onstop = null;
+    parar();
+  }
   cerrarApertura();
   $("borrador").hidden = true;
   $("campos").replaceChildren();
@@ -82,14 +94,23 @@ async function nuevaConversacion() {
   callar(); chat.textContent = ""; sesion = null;
   try {
     const d = await api("/api/sesiones", { method: "POST" });
+    if (generacion !== generacionSesion) {
+      api("/api/sesiones/" + d.sesion_id, { method: "DELETE" }).catch(() => {});
+      return;
+    }
     sesion = d.sesion_id; burbuja(d.pregunta, "sistema"); ponerEstado("");
-  } catch (e) { burbuja(e.message, "error"); ponerEstado("Sin conexión con el servidor", true); }
+  } catch (e) {
+    if (generacion === generacionSesion) {
+      burbuja(e.message, "error"); ponerEstado("Sin conexión con el servidor", true);
+    }
+  }
 }
 
 function cerrarApertura() {
   if (!aperturaMunicipal) return;
   const {apertura, limite} = aperturaMunicipal;
   aperturaMunicipal = null;
+  $("revisar-portal").hidden = true;
   clearTimeout(limite);
   document.dispatchEvent(new CustomEvent("puentevoz-cerrar", {detail: {apertura}}));
 }
@@ -102,11 +123,48 @@ async function recibirFormulario(apertura, campos) {
     const r = await api("/api/sesiones/" + sesionOrigen + "/formulario-municipal", {
       method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({apertura, campos})
     });
+    if (sesion !== sesionOrigen) return;
+    if (turnoPendiente) formularioDiferido = r;
+    else if (mostrarVigente(r) && vozActiva) hablar();
+  } catch (e) {
+    // Un cambio de tema pudo invalidar el formulario mientras llegaba la respuesta.
+    if (sesion === sesionOrigen && e.estadoHttp !== 409) burbuja(e.message, "error");
+  }
+}
+
+function mostrarVigente(r) {
+  if (Number.isInteger(r.revision)) {
+    if (r.revision <= revisionMostrada) return false;
+    revisionMostrada = r.revision;
+  }
+  mostrarRespuesta(r);
+  return true;
+}
+
+document.addEventListener("puentevoz-bloqueo", async event => {
+  const {apertura, bloqueo, aviso} = event.detail || {};
+  if (aperturaMunicipal?.apertura !== apertura ||
+      !["identificacion", "verificacion", "condicion", "aviso"].includes(bloqueo)) return;
+  const sesionOrigen = sesion;
+  clearTimeout(aperturaMunicipal.limite);
+  aperturaMunicipal.limite = setTimeout(() => recibirFormulario(apertura, []), 125000);
+  try {
+    const r = await api("/api/sesiones/" + sesionOrigen + "/bloqueo-municipal", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({apertura, bloqueo, aviso})
+    });
     if (sesion === sesionOrigen) {
-      mostrarRespuesta(r);
-      if (vozActiva) hablar();
+      if (turnoPendiente) formularioDiferido = r;
+      else if (mostrarVigente(r) && vozActiva) hablar();
     }
-  } catch (e) { if (sesion === sesionOrigen) burbuja(e.message, "error"); }
+  } catch (e) {
+    if (sesion === sesionOrigen && e.estadoHttp !== 409) burbuja(e.message, "error");
+  }
+});
+
+function enfocarPortal(apertura) {
+  if (aperturaMunicipal?.apertura === apertura) {
+    document.dispatchEvent(new CustomEvent("puentevoz-enfocar", {detail: {apertura}}));
+  }
 }
 
 document.addEventListener("puentevoz-formulario", event => {
@@ -119,6 +177,14 @@ function mostrarRespuesta(r) {
   burbuja(r.texto, "sistema", municipal || r.motivo === "formulario_no_verificado" ? null : r.url_portal,
           r.motivo === "formulario_verificado" ? "Consultar la fuente" : undefined);
   if (aperturaMunicipal && !r.apertura_municipal) cerrarApertura();
+  const bloqueado = Boolean(r.bloqueo_municipal && aperturaMunicipal?.apertura === r.apertura_municipal);
+  $("revisar-portal").hidden = !bloqueado;
+  if (bloqueado && r.siguiente_modulo === "enfocar_portal_municipal") enfocarPortal(r.apertura_municipal);
+  if (bloqueado && r.siguiente_modulo === "aceptar_aviso_municipal" && r.aviso_autorizado) {
+    document.dispatchEvent(new CustomEvent("puentevoz-autorizar-aviso", {
+      detail: {apertura: r.apertura_municipal, avisoId: r.aviso_autorizado}
+    }));
+  }
   const campos = r.campos_formulario || [];
   const confirmados = new Set(r.campos_confirmados);
   $("borrador").hidden = !campos.length;
@@ -135,7 +201,7 @@ function mostrarRespuesta(r) {
   if (!apertura || aperturaMunicipal?.apertura === apertura) return;
   cerrarApertura();
   aperturaMunicipal = {apertura, limite: setTimeout(() => recibirFormulario(apertura, []), 22000)};
-  if (document.documentElement.dataset.puentevozMunicipal !== "3") {
+  if (document.documentElement.dataset.puentevozMunicipal !== "7") {
     burbuja("Para ver el formulario aquí, activa o actualiza la extensión municipal de PuenteVoz.", "sistema");
     recibirFormulario(apertura, []);
     return;
@@ -166,19 +232,29 @@ async function empezar() {
   desbloquearAudio();  // gesto del usuario: permite reproducir la respuesta después
   callar();            // la voz del asistente no debe entrar en la grabación
   if (!sesion) return nuevaConversacion();
+  const sesionOrigen = sesion;
+  let flujoOrigen;
   try {
-    flujo = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    flujoOrigen = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
   } catch (e) {
-    const seguro = window.isSecureContext;
-    burbuja(seguro ? "No tengo permiso para usar el micrófono. Actívalo en los ajustes del navegador."
-                   : "El navegador solo permite el micrófono en páginas HTTPS. Abre la dirección https:// del servidor.", "error");
+    if (sesion === sesionOrigen) {
+      const seguro = window.isSecureContext;
+      burbuja(seguro ? "No tengo permiso para usar el micrófono. Actívalo en los ajustes del navegador."
+                     : "El navegador solo permite el micrófono en páginas HTTPS. Abre la dirección https:// del servidor.", "error");
+    }
     return;
   }
-  trozos = [];
-  grabador = new MediaRecorder(flujo);
-  grabador.ondataavailable = ev => ev.data.size && trozos.push(ev.data);
-  grabador.onstop = enviar;
-  grabador.start();
+  if (sesion !== sesionOrigen || turnoPendiente) {
+    flujoOrigen.getTracks().forEach(t => t.stop());
+    return;
+  }
+  flujo = flujoOrigen;
+  const trozos = [], grabacion = new MediaRecorder(flujo);
+  grabador = grabacion;
+  grabacion.ondataavailable = ev => ev.data.size && trozos.push(ev.data);
+  grabacion.onstop = () => enviar(sesionOrigen, new Blob(trozos, { type: grabacion.mimeType }));
+  grabacion.start();
+  turnoPendiente = true;
   boton.classList.add("grabando"); boton.textContent = "⏹ Pulsa para terminar";
   ponerEstado("Escuchando…");
   temporizador = setTimeout(parar, MAX_SEGUNDOS * 1000);
@@ -191,20 +267,34 @@ function parar() {
   boton.classList.remove("grabando"); boton.textContent = "🎤 Pulsa para hablar";
 }
 
-async function enviar() {
+async function enviar(sesionOrigen, audio) {
+  if (!sesionOrigen || sesion !== sesionOrigen) return;
+  turnoPendiente = true;
   ponerEstado("Enviando…", true);
+  let debeHablar = false;
   try {
-    const wav = await aWav(new Blob(trozos, { type: grabador.mimeType }));
-    const d = await api("/api/sesiones/" + sesion + "/audio", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav });
+    const wav = await aWav(audio);
+    if (sesion !== sesionOrigen) return;
+    const d = await api("/api/sesiones/" + sesionOrigen + "/audio", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav });
+    if (sesion !== sesionOrigen) return;
     burbuja(d.transcripcion || "(no se ha entendido nada)", "usuario");
-    mostrarRespuesta(d.respuesta);
-    ponerEstado("");
-    if (vozActiva) hablar();
-  } catch (e) { burbuja(e.message, "error"); ponerEstado(""); }
-  boton.disabled = false;
+    debeHablar = mostrarVigente(d.respuesta);
+  } catch (e) {
+    if (sesion === sesionOrigen) burbuja(e.message, "error");
+  } finally {
+    if (sesion === sesionOrigen) {
+      turnoPendiente = false;
+      const resultado = formularioDiferido;
+      formularioDiferido = null;
+      if (resultado) debeHablar = mostrarVigente(resultado) || debeHablar;
+      ponerEstado("");
+      if (vozActiva && debeHablar) hablar();
+    }
+  }
 }
 
 boton.addEventListener("click", () => (grabador && grabador.state === "recording") ? parar() : empezar());
 $("nueva").addEventListener("click", nuevaConversacion);
+$("revisar-portal").addEventListener("click", () => enfocarPortal(aperturaMunicipal?.apertura));
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
 nuevaConversacion();

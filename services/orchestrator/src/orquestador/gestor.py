@@ -10,6 +10,7 @@ from uuid import uuid4
 import logging
 import math
 import re
+import time
 import unicodedata
 
 from .datos import (AUTORIZO, BORRAR_DATOS, CAMPOS_SOLICITUD, ES_CORRECTO, NO_CORRECTO, OFERTA_NO, OMITIR,
@@ -100,6 +101,7 @@ class Sesion:
     id: str = field(default_factory=lambda: str(uuid4()))
     estado: Estado = Estado.INICIO
     pregunta: str = ""
+    revision_dialogo: int = 0  # orden de las respuestas HTTP de una sesión
     peticion: str = ""
     filtros: dict[str, Any] = field(default_factory=dict)
     propuesta: Propuesta | None = None
@@ -109,6 +111,9 @@ class Sesion:
     listado_municipal: bool = False
     confirmacion_apertura: bool = False
     apertura_municipal: str | None = None
+    bloqueo_municipal: str | None = None
+    aviso_municipal: tuple[str, str, str, float] | None = None
+    confirmacion_aviso: bool = False
     # Datos personales dictados: solo en memoria y fuera del repr para no filtrarlos a un log.
     datos: dict[str, Any] = field(default_factory=dict, repr=False)
     dato_pendiente: tuple[str, Any] | None = field(default=None, repr=False)
@@ -144,6 +149,8 @@ class Respuesta:
     campos_formulario: tuple[str, ...] = ()
     apertura_municipal: str | None = None
     campos_confirmados: tuple[str, ...] = ()
+    bloqueo_municipal: str | None = None
+    aviso_autorizado: str | None = None
 
     def como_dict(self) -> dict[str, Any]:
         dato = asdict(self)
@@ -155,6 +162,14 @@ class Respuesta:
 CONTEXTO_BUSQUEDA = "¿En qué puedo ayudarte?"
 CONTEXTO_PREFERENCIA = "¿Qué actividad, centro u horario te interesaría? Puedes cambiar la búsqueda."
 CONFIANZA_PREFERENCIA_ESTRUCTURADA = .70
+# Referencias deícticas a la entidad ya activa. Evita tratar una pregunta
+# sobre sus atributos como una orden para buscar y desecharla.
+REFERENCIA_ACTUAL = re.compile(
+    r"\b(?:est[ea]s?|es[ea]s?|aquel(?:la)?s?) (?:mism[oa]s? )?"
+    r"(?:actividad(?:es)?|evento(?:s)?|propuesta(?:s)?|tramite(?:s)?|formulario(?:s)?|"
+    r"solicitud(?:es)?|inscripcion(?:es)?|portal(?:es)?|borrador(?:es)?)\b"
+)
+
 
 CONFIANZA_PETICION_NUEVA = 0.9  # para reabrir la conversación una vez localizado el portal
 
@@ -185,6 +200,16 @@ PETICION_AMBIGUA = "peticion_ambigua"
 MIN_CONFIANZA_DIAGNOSTICO = 0.65
 # La clasificación nunca concede permiso para operar en el portal.
 CONFIRMACIONES_APERTURA = {"si", "si por favor", "si adelante", "confirmo", "si confirmo", "adelante"}
+CONFIRMACIONES_AVISO = CONFIRMACIONES_APERTURA | {"si acepto", "acepto"}
+CONTEXTO_BLOQUEO = "El formulario no está disponible todavía. Puedes pedirme que te lo muestre."
+# Comandos de control acotados al aviso actual, no sustituyen al clasificador
+# de intenciones. Nunca se usan para autorizar otras operaciones.
+PETICION_AVISO = re.compile(
+    r"(?:(?:me puedes|puedes|podrias) )?"
+    r"(?:acepta(?:r)?|cierra|cerrar|quita(?:r)?|continua(?:r)?(?: con)?)"
+    r" (?:el |ese |este )?(?:aviso|mensaje)(?: por favor)?"
+)
+
 
 
 class Orquestador:
@@ -215,25 +240,36 @@ class Orquestador:
 
     @staticmethod
     def _responder(s: Sesion, texto: str, motivo: str | None = None,
-                    siguiente: str | None = None) -> Respuesta:
+                    siguiente: str | None = None, aviso_autorizado: str | None = None) -> Respuesta:
         s.pregunta = texto
         confirmados = tuple(etiqueta for etiqueta in s.campos_formulario
                             if Orquestador._campo_por_etiqueta(etiqueta) in s.datos)
         return Respuesta(s.id, s.estado, texto, s.propuesta, siguiente, motivo, s.url_portal,
-                         s.campos_formulario, s.apertura_municipal, confirmados)
+                         s.campos_formulario, s.apertura_municipal, confirmados, s.bloqueo_municipal,
+                         aviso_autorizado)
 
-    def _cancelar(self, s: Sesion, *, nueva_busqueda: bool = False) -> Respuesta:
-        s.estado = Estado.INICIO if nueva_busqueda else Estado.CANCELADO
-        s.peticion = ""
-        s.filtros.clear()
+    @staticmethod
+    def _desvincular_propuesta(s: Sesion) -> None:
         s.propuesta = None
         s.url_portal = None
         s.campos_formulario = ()
         s.listado_municipal = False
         s.apertura_municipal = None
+        s.bloqueo_municipal = None
+        s.aviso_municipal = None
+        s.confirmacion_aviso = False
         s.confirmacion_apertura = False
+
+    def _reiniciar_busqueda(self, s: Sesion) -> bool:
+        self._desvincular_propuesta(s)
+        s.peticion = ""
+        s.filtros.clear()
         s.tipos_rechazados.clear()
-        borrados = s.olvidar_datos()
+        return s.olvidar_datos()
+
+    def _cancelar(self, s: Sesion, *, nueva_busqueda: bool = False) -> Respuesta:
+        s.estado = Estado.INICIO if nueva_busqueda else Estado.CANCELADO
+        borrados = self._reiniciar_busqueda(s)
         if nueva_busqueda:
             return self._responder(s, "De acuerdo. ¿En qué más puedo ayudarte?", "busqueda_descartada")
         return self._responder(s, "De acuerdo, he cancelado la búsqueda. No se realizará ninguna inscripción."
@@ -263,6 +299,8 @@ class Orquestador:
         return self._responder(s, texto, motivo)
 
     def _siguiente_paso_portal(self, s: Sesion) -> Respuesta:
+        if s.bloqueo_municipal:
+            return self._explicar_bloqueo(s)
         if s.campos_formulario:
             return self._responder(s, "El borrador está disponible para revisar." + self._oferta(s),
                                    "formulario_disponible")
@@ -273,12 +311,7 @@ class Orquestador:
                                "portal_ya_localizado")
 
     def _buscar(self, s: Sesion) -> Respuesta:
-        s.propuesta = None
-        s.url_portal = None
-        s.campos_formulario = ()
-        s.listado_municipal = False
-        s.apertura_municipal = None
-        s.confirmacion_apertura = False
+        self._desvincular_propuesta(s)
         s.estado = Estado.ESPERA_PREFERENCIA
         try:
             resultado = self.recomendador.buscar(
@@ -375,10 +408,62 @@ class Orquestador:
                  "Todavía no tengo un formulario verificado. Primero necesitamos localizarlo.")
         return self._responder(s, texto, CONSULTAR_CAMPOS)
 
+    def _explicar_bloqueo(self, s: Sesion, *, enfocar: bool = False) -> Respuesta:
+        if enfocar:
+            return self._responder(s, "Te llevo a la pestaña del Ayuntamiento para que revises el aviso. "
+                                   "No he aceptado nada.", "bloqueo_municipal", "enfocar_portal_municipal")
+        detalle = {
+            "identificacion": "El portal municipal pide iniciar sesión.",
+            "verificacion": "El portal municipal pide que completes una verificación.",
+            "condicion": "El portal municipal muestra una condición que debes revisar.",
+            "aviso": "El portal municipal muestra un aviso antes de continuar.",
+        }[s.bloqueo_municipal]
+        return self._responder(s, detalle + " No he aceptado nada ni enviado la solicitud. "
+                               "Di «muéstrame el formulario» o pulsa «Revisar en el portal» para ver esa pestaña.",
+                               "bloqueo_municipal")
+
+    @staticmethod
+    def _aviso_vigente(s: Sesion) -> bool:
+        return bool(s.aviso_municipal and s.apertura_municipal and time.monotonic() < s.aviso_municipal[3])
+
+    def _preguntar_aviso(self, s: Sesion) -> Respuesta:
+        if not self._aviso_vigente(s):
+            s.aviso_municipal = None
+            s.confirmacion_aviso = False
+            return self._explicar_bloqueo(s, enfocar=True)
+        _, texto, boton, _ = s.aviso_municipal
+        s.confirmacion_aviso = True
+        permiso = ("¿Me autorizas a cerrar el aviso e intentar mostrar el formulario? "
+                   "Cerrar el aviso no declara que cumplas los requisitos. "
+                   if normalizar_respuesta(boton) == "cerrar aviso" else
+                   f"¿Me autorizas a pulsar «{boton}» solo para ver el formulario? ")
+        return self._responder(s, f"El Ayuntamiento muestra este aviso: «{texto}». " + permiso +
+                               "No enviaré la solicitud. Responde sí o no.", "confirmar_aviso_municipal")
+
+    def informar_bloqueo_municipal(self, s: Sesion, apertura: str, bloqueo: str,
+                                  aviso: tuple[str, str, str] | None = None) -> Respuesta | None:
+        if (s.estado != Estado.PORTAL_LOCALIZADO or not s.listado_municipal
+                or s.apertura_municipal != apertura
+                or bloqueo not in {"identificacion", "verificacion", "condicion", "aviso"}):
+            return None
+        s.bloqueo_municipal = bloqueo
+        s.confirmacion_aviso = False
+        s.aviso_municipal = None
+        if aviso and bloqueo in {"condicion", "aviso"}:
+            aviso_id, texto, boton = aviso
+            if (texto.strip() and len(texto) <= 420 and
+                    normalizar_respuesta(boton) in {"aceptar", "acceptar", "continuar", "confirmar", "cerrar aviso"}):
+                s.aviso_municipal = (aviso_id, texto, boton, time.monotonic() + 115)
+                return self._preguntar_aviso(s)
+        return self._explicar_bloqueo(s)
+
     def recibir_formulario_municipal(self, s: Sesion, apertura: str, campos: tuple[str, ...]) -> Respuesta | None:
         if s.estado != Estado.PORTAL_LOCALIZADO or not s.listado_municipal or s.apertura_municipal != apertura:
             return None
         s.apertura_municipal = None
+        s.bloqueo_municipal = None
+        s.aviso_municipal = None
+        s.confirmacion_aviso = False
         s.campos_formulario = tuple(dict.fromkeys(" ".join(c.split()) for c in campos if c.strip()))
         if not s.campos_formulario:
             return self._responder(s, "No he podido verificar el formulario municipal de esta actividad. "
@@ -410,12 +495,11 @@ class Orquestador:
         return self._buscar(s)
 
     def _pedir_aclaracion_filtros(self, s: Sesion, nueva_peticion: bool, motivo: str) -> Respuesta:
-        # Una preferencia sin resolver invalida la propuesta anterior.
-        s.propuesta = None
+        # No dejar enlaces, campos ni permisos de la propuesta anterior.
         if nueva_peticion:
-            s.peticion = ""
-            s.filtros.clear()
-            s.tipos_rechazados.clear()
+            self._reiniciar_busqueda(s)
+        else:
+            self._desvincular_propuesta(s)
         s.estado = Estado.ESPERA_PREFERENCIA
         return self._responder(s, "No he podido interpretar esa preferencia con seguridad. ¿Puedes decirme de nuevo qué actividad o requisito te interesa?", motivo)
 
@@ -478,6 +562,47 @@ class Orquestador:
         s.estado = Estado.ESPERA_CONFIRMACION_DATO
         return self._responder(s, f"He entendido {leer_en_voz(campo, valor)}. ¿Es correcto?")
 
+    def _intencion_busqueda_neutra(self, texto: str, literal: str) -> Prediccion | None:
+        if not literal or literal in AFIRMATIVAS | NEGATIVAS | AGRADECIMIENTOS:
+            return None
+        # Solo el modelo puede reconocer una petición nueva; las respuestas
+        # breves se excluyen porque no llevan consigo el objeto de la búsqueda.
+        clasificar = getattr(self.clasificador, "clasificar_contextual", None)
+        if clasificar is None:
+            return None
+        try:
+            p = clasificar(texto, CONTEXTO_BUSQUEDA, revisar_ambiguedad=True)
+            # Whisper no siempre añade el signo final. Solo repetimos la
+            # lectura cuando el texto crudo no da una decisión fiable.
+            limpio = texto.rstrip()
+            if (p.confianza < self.confianza_minima and
+                    p.intencion not in (ACCION_NO_DISPONIBLE, PETICION_AMBIGUA, CONSULTAR_CAMPOS, "cancelar_proceso")
+                    and len(literal.split()) >= 3 and limpio[-1].isalnum()):
+                p = clasificar(limpio + ".", CONTEXTO_BUSQUEDA, revisar_ambiguedad=True)
+        except Exception:
+            return None
+        return p if p.intencion == "solicitar_actividad" and self.confianza_minima <= p.confianza <= 1 else None
+
+    def _iniciar_peticion(self, s: Sesion, texto: str, pred: Prediccion,
+                         filtros: dict[str, Any] | None) -> Respuesta:
+        extraidos, motivo = self._extraer_filtros(s, texto, pred, filtros)
+        if motivo:
+            return self._pedir_aclaracion_filtros(s, True, motivo)
+        self._reiniciar_busqueda(s)
+        s.peticion = texto
+        s.filtros = extraidos or {}
+        return self._buscar(s)
+
+    def _cambiar_desde_datos(self, s: Sesion, texto: str, literal: str) -> Respuesta | None:
+        if self._intencion_busqueda_neutra(texto, literal) is None:
+            return None
+        # No usar el turno capturado como dato para una búsqueda, ni siquiera si
+        # parece un cambio de intención: podría contener información personal.
+        self._reiniciar_busqueda(s)
+        s.estado = Estado.INICIO
+        return self._responder(s, "Dejo el borrador anterior y sus datos. Dime de nuevo qué quieres buscar, "
+                               "sin dictar datos personales.", "cambio_desde_datos")
+
     def _procesar_datos(self, s: Sesion, texto: str, literal: str) -> Respuesta:
         # La autorización se decide solo con frases literales; BETO no interviene.
         if s.estado == Estado.ESPERA_AUTORIZACION_DATOS:
@@ -489,7 +614,7 @@ class Orquestador:
                 s.estado = Estado.PORTAL_LOCALIZADO
                 return self._responder(s, "De acuerdo, no usaré tus datos. Tienes la página por si la necesitas.",
                                        "datos_rechazados")
-            return self._aclarar(s, "autorizacion_no_clara")
+            return self._cambiar_desde_datos(s, texto, literal) or self._aclarar(s, "autorizacion_no_clara")
         # Los datos siguen sujetos al campo esperado y a su formato.
         try:
             pred = self.clasificador.clasificar(texto, s.pregunta)
@@ -514,7 +639,7 @@ class Orquestador:
                 s.dato_pendiente = None
                 s.estado, s.intentos_dato = Estado.ESPERA_DATO, 0
                 return self._responder(s, "Vale, repítelo, por favor.")
-            return self._aclarar(s, "confirmacion_no_clara")
+            return self._cambiar_desde_datos(s, texto, literal) or self._aclarar(s, "confirmacion_no_clara")
         campo = s.campos_pendientes[0]  # ESPERA_DATO
         if literal in OMITIR:
             s.omitidos.append(campo)
@@ -523,6 +648,9 @@ class Orquestador:
         valor = self._extraer_dato(s, campo, texto)
         if valor is not None:
             return self._confirmar_dato(s, campo, valor)
+        cambio = self._cambiar_desde_datos(s, texto, literal)
+        if cambio is not None:
+            return cambio
         s.intentos_dato += 1
         return self._responder(s, f"No he podido entender {self._campo(campo)[1]}. Repítelo despacio o di «saltar» para omitirlo.",
                                "dato_no_valido")
@@ -534,9 +662,12 @@ class Orquestador:
         Los filtros son atributos estructurados por un componente de extracción,
         no intenciones ni valores dictados sin verificar. No se persiste la sesión.
         """
-        if s.estado == Estado.CANCELADO:
-            return self._responder(s, "La búsqueda está cancelada. Inicia otra cuando quieras.")
         literal = normalizar_respuesta(texto)
+        if s.estado == Estado.CANCELADO:
+            nueva = self._intencion_busqueda_neutra(texto, literal)
+            if nueva is not None:
+                return self._iniciar_peticion(s, texto, nueva, filtros)
+            return self._responder(s, "La búsqueda está cancelada. Dime qué quieres buscar cuando quieras.")
         if literal in CANCELACIONES:
             return self._cancelar(s)
         if literal in BORRAR_DATOS:
@@ -556,19 +687,54 @@ class Orquestador:
             if literal in AGRADECIMIENTOS or (s.peticion and literal == normalizar_respuesta(s.peticion)):
                 return self._aclarar(s, "respuesta_ambigua")
         municipal = s.estado == Estado.PORTAL_LOCALIZADO and s.listado_municipal
-        if s.confirmacion_apertura:
+        if s.confirmacion_aviso:
+            s.confirmacion_aviso = False
+            if municipal and self._aviso_vigente(s) and literal in CONFIRMACIONES_AVISO:
+                aviso_id = s.aviso_municipal[0]
+                s.aviso_municipal = None
+                return self._responder(s, "Voy a continuar para intentar leer el formulario. "
+                                       "No se enviará la solicitud.", "aviso_autorizado",
+                                       "aceptar_aviso_municipal", aviso_id)
+        referencia_actual = s.propuesta is not None and bool(REFERENCIA_ACTUAL.search(literal))
+        esperaba_apertura = s.confirmacion_apertura
+        if esperaba_apertura:
             # La confirmación solo vale en el turno inmediatamente posterior a la pregunta.
             s.confirmacion_apertura = False
             if municipal and not s.apertura_municipal and literal in CONFIRMACIONES_APERTURA:
                 s.apertura_municipal = str(uuid4())
                 return self._responder(s, "Estoy buscando el formulario para mostrarlo aquí.",
                                        "listado_municipal", "abrir_formulario_municipal")
-            if municipal and (literal in NEGATIVAS or empieza_por_no(literal)):
+            if municipal and (literal in NEGATIVAS or dice_no(literal)):
                 return self._responder(s, "De acuerdo. No he abierto el formulario.", "apertura_rechazada")
         if not literal:
             return self._responder(s, "No he oído bien lo que has dicho. ¿Puedes repetirlo?", "texto_vacio")
+        if esperaba_apertura and not referencia_actual:
+            # La pregunta de permiso ya caducó. Otra petición válida se lee como
+            # tal, no como una respuesta al permiso que acabamos de retirar.
+            nueva = self._intencion_busqueda_neutra(texto, literal)
+            if nueva is not None:
+                return self._iniciar_peticion(s, texto, nueva, filtros)
         if s.estado in ESTADOS_DATOS:
             return self._procesar_datos(s, texto, literal)
+        if s.estado == Estado.PORTAL_LOCALIZADO and PETICION_AVISO.fullmatch(literal):
+            if not s.bloqueo_municipal or not s.apertura_municipal:
+                return self._responder(s, "No hay un aviso municipal pendiente en esta solicitud.",
+                                       "aviso_no_pendiente")
+            if self._aviso_vigente(s):
+                return self._preguntar_aviso(s)
+            return self._responder(s, "Entiendo que quieres continuar tras el aviso. "
+                                   "No he podido verificar un control que pueda pulsar sin aceptar otros términos. "
+                                   "Te llevo a la pestaña para revisarlo.", "bloqueo_municipal", "enfocar_portal_municipal")
+        if municipal and s.bloqueo_municipal:
+            if literal in NEGATIVAS or dice_no(literal):
+                s.apertura_municipal = None
+                s.bloqueo_municipal = None
+                s.aviso_municipal = None
+                s.confirmacion_aviso = False
+                return self._responder(s, "De acuerdo. No he aceptado nada. He cerrado este intento.",
+                                       "apertura_rechazada")
+            if literal in AFIRMATIVAS:
+                return self._explicar_bloqueo(s)
         if municipal and (literal in NEGATIVAS or empieza_por_no(literal)):
             return self._responder(s, "De acuerdo. No iniciaré otra apertura.", "apertura_rechazada")
         oferta_datos = self.recoger_datos and s.estado == Estado.PORTAL_LOCALIZADO and bool(self._campos_compatibles(s))
@@ -585,7 +751,8 @@ class Orquestador:
             clasificar_contextual = getattr(self.clasificador, "clasificar_contextual", None)
             if clasificar_contextual:
                 busqueda_abierta = s.estado in (Estado.INICIO, Estado.ESPERA_PREFERENCIA)
-                contexto = CONTEXTO_BUSQUEDA if busqueda_abierta else s.pregunta
+                contexto = (CONTEXTO_BUSQUEDA if busqueda_abierta else
+                            CONTEXTO_BLOQUEO if s.bloqueo_municipal else s.pregunta)
                 pred = clasificar_contextual(texto, contexto, municipal=municipal,
                                               revisar_ambiguedad=busqueda_abierta)
                 # Una petición nueva fiable gana siempre. Cuando falta, prueba si una
@@ -602,12 +769,46 @@ class Orquestador:
                         if extraidos and motivo is None:
                             return self._aplicar_preferencia(s, texto, extraidos)
             else:
+                contexto = CONTEXTO_BLOQUEO if s.bloqueo_municipal else s.pregunta
                 apertura = getattr(self.clasificador, "clasificar_apertura", None) if municipal else None
-                pred = apertura(texto, s.pregunta) if apertura else None
+                pred = apertura(texto, contexto) if apertura else None
                 if pred is None:
-                    pred = self.clasificador.clasificar(texto, s.pregunta)
+                    pred = self.clasificador.clasificar(texto, contexto)
         except Exception:
             return self._responder(s, "Ahora mismo no he podido interpretar la petición. ¿Lo intentamos otra vez?", "error_clasificador")
+        # El contexto de una tarea en curso no puede bloquear indefinidamente
+        # las peticiones nuevas. La segunda lectura no autoriza ni abre nada;
+        # conserva las negativas, las consultas y las restricciones del primer pase.
+        fase_ocupada = s.estado in (Estado.ESPERA_ACEPTACION, Estado.ACTIVIDAD_ACEPTADA,
+                                    Estado.PORTAL_LOCALIZADO, Estado.DATOS_LISTOS)
+        hay_peticion = (pred.intencion == "solicitar_actividad" and
+                        CONFIANZA_PETICION_NUEVA <= pred.confianza <= 1)
+        if fase_ocupada and not referencia_actual and not hay_peticion and pred.intencion not in (
+            ACCION_NO_DISPONIBLE, ABRIR_FORMULARIO, CONSULTAR_CAMPOS, "cancelar_proceso"
+        ) and not (s.estado == Estado.ESPERA_ACEPTACION and pred.intencion == "proporcionar_preferencia"
+                   and self.confianza_minima <= pred.confianza <= 1):
+            nueva = self._intencion_busqueda_neutra(texto, literal)
+            if nueva is not None:
+                return self._iniciar_peticion(s, texto, nueva, filtros)
+        if (s.estado in (Estado.INICIO, Estado.ESPERA_PREFERENCIA) and pred.confianza < self.confianza_minima
+                and pred.intencion not in (ACCION_NO_DISPONIBLE, PETICION_AMBIGUA, CONSULTAR_CAMPOS, "cancelar_proceso")
+                and len(literal.split()) >= 3 and texto.rstrip()[-1].isalnum()):
+            nueva = self._intencion_busqueda_neutra(texto, literal)
+            if nueva is not None:
+                return self._iniciar_peticion(s, texto, nueva, filtros)
+        if s.campos_formulario and pred.intencion in (ACCION_NO_DISPONIBLE, "intencion_desconocida"):
+            leer = getattr(self.clasificador, "clasificar_lectura", None)
+            if leer:
+                lectura = leer(texto)
+                if lectura is not None:
+                    return self._consultar_campos(s)
+        if fase_ocupada and referencia_actual and pred.intencion in ("solicitar_actividad", "intencion_desconocida"):
+            if s.estado == Estado.PORTAL_LOCALIZADO and texto.lstrip().startswith("¿"):
+                return self._responder(s, "No tengo verificado ese detalle de la actividad. "
+                                       "Puedo indicarte el siguiente paso o buscar otra cosa.", "detalle_no_verificado")
+            if s.estado == Estado.PORTAL_LOCALIZADO:
+                return self._siguiente_paso_portal(s)
+            return self._aclarar(s, "referencia_a_propuesta")
         # La cabeza de diagnóstico se calibra por separado. Sus salidas nunca disparan una acción.
         umbral = (MIN_CONFIANZA_DIAGNOSTICO if pred.intencion in (ACCION_NO_DISPONIBLE, PETICION_AMBIGUA)
                   else self.confianza_minima)
@@ -627,6 +828,8 @@ class Orquestador:
         if pred.intencion == ABRIR_FORMULARIO:
             if not municipal:
                 return self._responder(s, "No hay un formulario municipal pendiente de abrir.", "sin_apertura_pendiente")
+            if s.bloqueo_municipal:
+                return self._preguntar_aviso(s) if self._aviso_vigente(s) else self._explicar_bloqueo(s, enfocar=True)
             if s.apertura_municipal:
                 return self._responder(s, "Sigo buscando el formulario municipal.", "formulario_en_curso")
             s.confirmacion_apertura = True
@@ -661,14 +864,7 @@ class Orquestador:
         if pred.intencion == "solicitar_actividad":
             if literal in AFIRMATIVAS or literal in NEGATIVAS:
                 return self._aclarar(s, "intencion_incoherente")
-            extraidos, motivo = self._extraer_filtros(s, texto, pred, filtros)
-            if motivo:
-                return self._pedir_aclaracion_filtros(s, True, motivo)
-            s.peticion = texto
-            s.filtros = extraidos or {}
-            s.tipos_rechazados.clear()
-            s.olvidar_datos()  # una petición nueva no hereda los datos de la anterior
-            return self._buscar(s)
+            return self._iniciar_peticion(s, texto, pred, filtros)
         if pred.intencion == "proporcionar_preferencia" and s.estado in (
             Estado.ESPERA_PREFERENCIA, Estado.ESPERA_ACEPTACION
         ):

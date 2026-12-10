@@ -11,7 +11,7 @@ import hmac
 import threading
 import time
 from pathlib import Path
-from typing import Annotated, Callable
+from typing import Annotated, Callable, Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -27,6 +27,18 @@ PREGUNTA_INICIAL = "¿En qué puedo ayudarte?"
 class FormularioMunicipal(BaseModel):
     apertura: UUID
     campos: list[Annotated[str, StringConstraints(max_length=100)]] = Field(max_length=40)
+
+
+class AvisoMunicipal(BaseModel):
+    id: UUID
+    texto: Annotated[str, StringConstraints(min_length=1, max_length=420)]
+    boton: Annotated[str, StringConstraints(min_length=1, max_length=16)]
+
+
+class BloqueoMunicipal(BaseModel):
+    apertura: UUID
+    bloqueo: Literal["identificacion", "verificacion", "condicion", "aviso"]
+    aviso: AvisoMunicipal | None = None
 
 
 class _Almacen:
@@ -49,6 +61,7 @@ class _Almacen:
                 raise HTTPException(503, "Demasiadas sesiones activas. Inténtalo más tarde.")
             s = self.gestor.crear_sesion()
             s.pregunta = PREGUNTA_INICIAL
+            s.revision_dialogo = 0
             self._datos[s.id] = (s, threading.Lock(), [time.monotonic()])
             return s
 
@@ -114,9 +127,22 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
         s, cerrojo = almacen.obtener(sesion_id)
         with cerrojo:
             respuesta = gestor.recibir_formulario_municipal(s, str(formulario.apertura), tuple(formulario.campos))
-        if respuesta is None:
-            raise HTTPException(409, "La apertura del formulario ya no está activa.")
-        return respuesta.como_dict()
+            if respuesta is None:
+                raise HTTPException(409, "La apertura del formulario ya no está activa.")
+            s.revision_dialogo += 1
+            return {**respuesta.como_dict(), "revision": s.revision_dialogo}
+
+    @app.post("/api/sesiones/{sesion_id}/bloqueo-municipal", dependencies=[Depends(autorizar)])
+    def bloqueo_municipal(sesion_id: str, aviso: BloqueoMunicipal):
+        s, cerrojo = almacen.obtener(sesion_id)
+        with cerrojo:
+            dato = aviso.aviso
+            copia = (str(dato.id), dato.texto, dato.boton) if dato else None
+            respuesta = gestor.informar_bloqueo_municipal(s, str(aviso.apertura), aviso.bloqueo, copia)
+            if respuesta is None:
+                raise HTTPException(409, "La apertura del formulario ya no está activa.")
+            s.revision_dialogo += 1
+            return {**respuesta.como_dict(), "revision": s.revision_dialogo}
 
     # Solo se sintetiza la última respuesta de la sesión: el cliente no puede pedir texto arbitrario.
     @app.get("/api/sesiones/{sesion_id}/voz", dependencies=[Depends(autorizar)])
@@ -156,11 +182,13 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
                     texto = transcriptor(bytes(cuerpo))
                 except ValueError as e:  # audio vacío, silencioso, ilegible o demasiado largo
                     raise HTTPException(422, f"No he podido usar ese audio: {e}") from None
-                return texto, gestor.procesar(s, texto)
+                respuesta = gestor.procesar(s, texto)
+                s.revision_dialogo += 1
+                return texto, {**respuesta.como_dict(), "revision": s.revision_dialogo}
 
         texto, respuesta = await run_in_threadpool(procesar)
         response.headers["Cache-Control"] = "no-store"
-        return {"transcripcion": texto, "respuesta": respuesta.como_dict()}
+        return {"transcripcion": texto, "respuesta": respuesta}
 
     if servir_web:
         app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

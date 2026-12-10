@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PuenteVoz · Formularios municipales",
-  "version": "0.3.0",
+  "version": "0.7.0",
   "description": "Identifica el formulario municipal y devuelve sus campos a PuenteVoz.",
   "permissions": ["storage"],
   "background": {"service_worker": "sesion.js"},

@@ -95,6 +95,17 @@ class ClasificadorBETO:
             prob = (rasgos @ self.pesos_apertura + self.sesgo_apertura).sigmoid().item()
         return Prediccion(ABRIR_FORMULARIO, prob) if prob >= self.umbral_apertura else None
 
+    def clasificar_lectura(self, texto: str) -> Prediccion | None:
+        contexto = ("Los campos que he identificado son nombre, primer apellido y nacionalidad. "
+                    "¿Quieres que te ayude a preparar tus datos?")
+        entrada = self.tokenizador(contexto, texto, truncation=True, max_length=128,
+                                   return_tensors="pt").to(self.dispositivo)
+        with self.torch.inference_mode():
+            salida = self.modelo.bert(**entrada, output_hidden_states=True)
+            rasgos = rasgos_consulta_formulario(salida, entrada)
+            consulta = (rasgos @ self.pesos_consulta + self.sesgo_consulta).sigmoid().item()
+        return Prediccion(CONSULTAR_CAMPOS, consulta) if consulta >= self.umbral_consulta else None
+
     def clasificar(self, texto: str, contexto: str) -> Prediccion:
         return self.clasificar_contextual(texto, contexto)
 
