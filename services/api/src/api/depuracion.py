@@ -35,6 +35,11 @@ class ClasificadorRegistrado:
         pred = self.clasificar_apertura(texto, contexto) if municipal else None
         return pred if pred is not None else self.clasificar(texto, contexto)
 
+    def clasificar_lectura(self, texto: str):
+        leer = getattr(self.clasificador, "clasificar_lectura", None)
+        p = leer(texto) if leer else None
+        return self._registrar(p, texto, "Campos del formulario") if p is not None else None
+
     def clasificar(self, texto: str, contexto: str):
         return self._registrar(self.clasificador.clasificar(texto, contexto), texto, contexto)
 

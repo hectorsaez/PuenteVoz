@@ -276,7 +276,7 @@ def probar(puerto: int, con_audio: bool, voz_neutra: bool = False) -> int:
             probar_caso("aclarar-tipo", "¿Me puedes buscar una excursión a pie o una ruta de senderismo?",
                          {"extraccion_ambigua", "mejor_tipo_no_disponible"})
             probar_caso("preguntar-precio", "¿Me puedes decir si se paga para ver esta actividad?",
-                         {None, "listado_municipal", "confianza_insuficiente", "respuesta_ambigua"}, contexto="portal")
+                         {None, "listado_municipal", "confianza_insuficiente", "respuesta_ambigua", "detalle_no_verificado"}, contexto="portal")
             probar_caso("pedir-lectura-indirecta", "Pide al asistente que me lea las casillas de la ficha.",
                          {"consultar_campos_formulario"}, contexto="formulario")
             probar_caso("abrir-sigue-pidiendo-consentimiento", "¿Me puedes enseñar la ficha que habría que completar para apuntarse?",

@@ -100,6 +100,7 @@ class Sesion:
     id: str = field(default_factory=lambda: str(uuid4()))
     estado: Estado = Estado.INICIO
     pregunta: str = ""
+    revision_dialogo: int = 0  # orden de las respuestas HTTP de una sesión
     peticion: str = ""
     filtros: dict[str, Any] = field(default_factory=dict)
     propuesta: Propuesta | None = None
@@ -155,6 +156,14 @@ class Respuesta:
 CONTEXTO_BUSQUEDA = "¿En qué puedo ayudarte?"
 CONTEXTO_PREFERENCIA = "¿Qué actividad, centro u horario te interesaría? Puedes cambiar la búsqueda."
 CONFIANZA_PREFERENCIA_ESTRUCTURADA = .70
+# Referencias deícticas a la entidad ya activa. Evita tratar una pregunta
+# sobre sus atributos como una orden para buscar y desecharla.
+REFERENCIA_ACTUAL = re.compile(
+    r"\b(?:est[ea]s?|es[ea]s?|aquel(?:la)?s?) (?:mism[oa]s? )?"
+    r"(?:actividad(?:es)?|evento(?:s)?|propuesta(?:s)?|tramite(?:s)?|formulario(?:s)?|"
+    r"solicitud(?:es)?|inscripcion(?:es)?|portal(?:es)?|borrador(?:es)?)\b"
+)
+
 
 CONFIANZA_PETICION_NUEVA = 0.9  # para reabrir la conversación una vez localizado el portal
 
@@ -222,18 +231,25 @@ class Orquestador:
         return Respuesta(s.id, s.estado, texto, s.propuesta, siguiente, motivo, s.url_portal,
                          s.campos_formulario, s.apertura_municipal, confirmados)
 
-    def _cancelar(self, s: Sesion, *, nueva_busqueda: bool = False) -> Respuesta:
-        s.estado = Estado.INICIO if nueva_busqueda else Estado.CANCELADO
-        s.peticion = ""
-        s.filtros.clear()
+    @staticmethod
+    def _desvincular_propuesta(s: Sesion) -> None:
         s.propuesta = None
         s.url_portal = None
         s.campos_formulario = ()
         s.listado_municipal = False
         s.apertura_municipal = None
         s.confirmacion_apertura = False
+
+    def _reiniciar_busqueda(self, s: Sesion) -> bool:
+        self._desvincular_propuesta(s)
+        s.peticion = ""
+        s.filtros.clear()
         s.tipos_rechazados.clear()
-        borrados = s.olvidar_datos()
+        return s.olvidar_datos()
+
+    def _cancelar(self, s: Sesion, *, nueva_busqueda: bool = False) -> Respuesta:
+        s.estado = Estado.INICIO if nueva_busqueda else Estado.CANCELADO
+        borrados = self._reiniciar_busqueda(s)
         if nueva_busqueda:
             return self._responder(s, "De acuerdo. ¿En qué más puedo ayudarte?", "busqueda_descartada")
         return self._responder(s, "De acuerdo, he cancelado la búsqueda. No se realizará ninguna inscripción."
@@ -273,12 +289,7 @@ class Orquestador:
                                "portal_ya_localizado")
 
     def _buscar(self, s: Sesion) -> Respuesta:
-        s.propuesta = None
-        s.url_portal = None
-        s.campos_formulario = ()
-        s.listado_municipal = False
-        s.apertura_municipal = None
-        s.confirmacion_apertura = False
+        self._desvincular_propuesta(s)
         s.estado = Estado.ESPERA_PREFERENCIA
         try:
             resultado = self.recomendador.buscar(
@@ -410,12 +421,11 @@ class Orquestador:
         return self._buscar(s)
 
     def _pedir_aclaracion_filtros(self, s: Sesion, nueva_peticion: bool, motivo: str) -> Respuesta:
-        # Una preferencia sin resolver invalida la propuesta anterior.
-        s.propuesta = None
+        # No dejar enlaces, campos ni permisos de la propuesta anterior.
         if nueva_peticion:
-            s.peticion = ""
-            s.filtros.clear()
-            s.tipos_rechazados.clear()
+            self._reiniciar_busqueda(s)
+        else:
+            self._desvincular_propuesta(s)
         s.estado = Estado.ESPERA_PREFERENCIA
         return self._responder(s, "No he podido interpretar esa preferencia con seguridad. ¿Puedes decirme de nuevo qué actividad o requisito te interesa?", motivo)
 
@@ -478,6 +488,47 @@ class Orquestador:
         s.estado = Estado.ESPERA_CONFIRMACION_DATO
         return self._responder(s, f"He entendido {leer_en_voz(campo, valor)}. ¿Es correcto?")
 
+    def _intencion_busqueda_neutra(self, texto: str, literal: str) -> Prediccion | None:
+        if not literal or literal in AFIRMATIVAS | NEGATIVAS | AGRADECIMIENTOS:
+            return None
+        # Solo el modelo puede reconocer una petición nueva; las respuestas
+        # breves se excluyen porque no llevan consigo el objeto de la búsqueda.
+        clasificar = getattr(self.clasificador, "clasificar_contextual", None)
+        if clasificar is None:
+            return None
+        try:
+            p = clasificar(texto, CONTEXTO_BUSQUEDA, revisar_ambiguedad=True)
+            # Whisper no siempre añade el signo final. Solo repetimos la
+            # lectura cuando el texto crudo no da una decisión fiable.
+            limpio = texto.rstrip()
+            if (p.confianza < self.confianza_minima and
+                    p.intencion not in (ACCION_NO_DISPONIBLE, PETICION_AMBIGUA, CONSULTAR_CAMPOS, "cancelar_proceso")
+                    and len(literal.split()) >= 3 and limpio[-1].isalnum()):
+                p = clasificar(limpio + ".", CONTEXTO_BUSQUEDA, revisar_ambiguedad=True)
+        except Exception:
+            return None
+        return p if p.intencion == "solicitar_actividad" and self.confianza_minima <= p.confianza <= 1 else None
+
+    def _iniciar_peticion(self, s: Sesion, texto: str, pred: Prediccion,
+                         filtros: dict[str, Any] | None) -> Respuesta:
+        extraidos, motivo = self._extraer_filtros(s, texto, pred, filtros)
+        if motivo:
+            return self._pedir_aclaracion_filtros(s, True, motivo)
+        self._reiniciar_busqueda(s)
+        s.peticion = texto
+        s.filtros = extraidos or {}
+        return self._buscar(s)
+
+    def _cambiar_desde_datos(self, s: Sesion, texto: str, literal: str) -> Respuesta | None:
+        if self._intencion_busqueda_neutra(texto, literal) is None:
+            return None
+        # No usar el turno capturado como dato para una búsqueda, ni siquiera si
+        # parece un cambio de intención: podría contener información personal.
+        self._reiniciar_busqueda(s)
+        s.estado = Estado.INICIO
+        return self._responder(s, "Dejo el borrador anterior y sus datos. Dime de nuevo qué quieres buscar, "
+                               "sin dictar datos personales.", "cambio_desde_datos")
+
     def _procesar_datos(self, s: Sesion, texto: str, literal: str) -> Respuesta:
         # La autorización se decide solo con frases literales; BETO no interviene.
         if s.estado == Estado.ESPERA_AUTORIZACION_DATOS:
@@ -489,7 +540,7 @@ class Orquestador:
                 s.estado = Estado.PORTAL_LOCALIZADO
                 return self._responder(s, "De acuerdo, no usaré tus datos. Tienes la página por si la necesitas.",
                                        "datos_rechazados")
-            return self._aclarar(s, "autorizacion_no_clara")
+            return self._cambiar_desde_datos(s, texto, literal) or self._aclarar(s, "autorizacion_no_clara")
         # Los datos siguen sujetos al campo esperado y a su formato.
         try:
             pred = self.clasificador.clasificar(texto, s.pregunta)
@@ -514,7 +565,7 @@ class Orquestador:
                 s.dato_pendiente = None
                 s.estado, s.intentos_dato = Estado.ESPERA_DATO, 0
                 return self._responder(s, "Vale, repítelo, por favor.")
-            return self._aclarar(s, "confirmacion_no_clara")
+            return self._cambiar_desde_datos(s, texto, literal) or self._aclarar(s, "confirmacion_no_clara")
         campo = s.campos_pendientes[0]  # ESPERA_DATO
         if literal in OMITIR:
             s.omitidos.append(campo)
@@ -523,6 +574,9 @@ class Orquestador:
         valor = self._extraer_dato(s, campo, texto)
         if valor is not None:
             return self._confirmar_dato(s, campo, valor)
+        cambio = self._cambiar_desde_datos(s, texto, literal)
+        if cambio is not None:
+            return cambio
         s.intentos_dato += 1
         return self._responder(s, f"No he podido entender {self._campo(campo)[1]}. Repítelo despacio o di «saltar» para omitirlo.",
                                "dato_no_valido")
@@ -534,9 +588,12 @@ class Orquestador:
         Los filtros son atributos estructurados por un componente de extracción,
         no intenciones ni valores dictados sin verificar. No se persiste la sesión.
         """
-        if s.estado == Estado.CANCELADO:
-            return self._responder(s, "La búsqueda está cancelada. Inicia otra cuando quieras.")
         literal = normalizar_respuesta(texto)
+        if s.estado == Estado.CANCELADO:
+            nueva = self._intencion_busqueda_neutra(texto, literal)
+            if nueva is not None:
+                return self._iniciar_peticion(s, texto, nueva, filtros)
+            return self._responder(s, "La búsqueda está cancelada. Dime qué quieres buscar cuando quieras.")
         if literal in CANCELACIONES:
             return self._cancelar(s)
         if literal in BORRAR_DATOS:
@@ -556,17 +613,25 @@ class Orquestador:
             if literal in AGRADECIMIENTOS or (s.peticion and literal == normalizar_respuesta(s.peticion)):
                 return self._aclarar(s, "respuesta_ambigua")
         municipal = s.estado == Estado.PORTAL_LOCALIZADO and s.listado_municipal
-        if s.confirmacion_apertura:
+        referencia_actual = s.propuesta is not None and bool(REFERENCIA_ACTUAL.search(literal))
+        esperaba_apertura = s.confirmacion_apertura
+        if esperaba_apertura:
             # La confirmación solo vale en el turno inmediatamente posterior a la pregunta.
             s.confirmacion_apertura = False
             if municipal and not s.apertura_municipal and literal in CONFIRMACIONES_APERTURA:
                 s.apertura_municipal = str(uuid4())
                 return self._responder(s, "Estoy buscando el formulario para mostrarlo aquí.",
                                        "listado_municipal", "abrir_formulario_municipal")
-            if municipal and (literal in NEGATIVAS or empieza_por_no(literal)):
+            if municipal and (literal in NEGATIVAS or dice_no(literal)):
                 return self._responder(s, "De acuerdo. No he abierto el formulario.", "apertura_rechazada")
         if not literal:
             return self._responder(s, "No he oído bien lo que has dicho. ¿Puedes repetirlo?", "texto_vacio")
+        if esperaba_apertura and not referencia_actual:
+            # La pregunta de permiso ya caducó. Otra petición válida se lee como
+            # tal, no como una respuesta al permiso que acabamos de retirar.
+            nueva = self._intencion_busqueda_neutra(texto, literal)
+            if nueva is not None:
+                return self._iniciar_peticion(s, texto, nueva, filtros)
         if s.estado in ESTADOS_DATOS:
             return self._procesar_datos(s, texto, literal)
         if municipal and (literal in NEGATIVAS or empieza_por_no(literal)):
@@ -608,6 +673,39 @@ class Orquestador:
                     pred = self.clasificador.clasificar(texto, s.pregunta)
         except Exception:
             return self._responder(s, "Ahora mismo no he podido interpretar la petición. ¿Lo intentamos otra vez?", "error_clasificador")
+        # El contexto de una tarea en curso no puede bloquear indefinidamente
+        # las peticiones nuevas. La segunda lectura no autoriza ni abre nada;
+        # conserva las negativas, las consultas y las restricciones del primer pase.
+        fase_ocupada = s.estado in (Estado.ESPERA_ACEPTACION, Estado.ACTIVIDAD_ACEPTADA,
+                                    Estado.PORTAL_LOCALIZADO, Estado.DATOS_LISTOS)
+        hay_peticion = (pred.intencion == "solicitar_actividad" and
+                        CONFIANZA_PETICION_NUEVA <= pred.confianza <= 1)
+        if fase_ocupada and not referencia_actual and not hay_peticion and pred.intencion not in (
+            ACCION_NO_DISPONIBLE, ABRIR_FORMULARIO, CONSULTAR_CAMPOS, "cancelar_proceso"
+        ) and not (s.estado == Estado.ESPERA_ACEPTACION and pred.intencion == "proporcionar_preferencia"
+                   and self.confianza_minima <= pred.confianza <= 1):
+            nueva = self._intencion_busqueda_neutra(texto, literal)
+            if nueva is not None:
+                return self._iniciar_peticion(s, texto, nueva, filtros)
+        if (s.estado in (Estado.INICIO, Estado.ESPERA_PREFERENCIA) and pred.confianza < self.confianza_minima
+                and pred.intencion not in (ACCION_NO_DISPONIBLE, PETICION_AMBIGUA, CONSULTAR_CAMPOS, "cancelar_proceso")
+                and len(literal.split()) >= 3 and texto.rstrip()[-1].isalnum()):
+            nueva = self._intencion_busqueda_neutra(texto, literal)
+            if nueva is not None:
+                return self._iniciar_peticion(s, texto, nueva, filtros)
+        if s.campos_formulario and pred.intencion in (ACCION_NO_DISPONIBLE, "intencion_desconocida"):
+            leer = getattr(self.clasificador, "clasificar_lectura", None)
+            if leer:
+                lectura = leer(texto)
+                if lectura is not None:
+                    return self._consultar_campos(s)
+        if fase_ocupada and referencia_actual and pred.intencion in ("solicitar_actividad", "intencion_desconocida"):
+            if s.estado == Estado.PORTAL_LOCALIZADO and texto.lstrip().startswith("¿"):
+                return self._responder(s, "No tengo verificado ese detalle de la actividad. "
+                                       "Puedo indicarte el siguiente paso o buscar otra cosa.", "detalle_no_verificado")
+            if s.estado == Estado.PORTAL_LOCALIZADO:
+                return self._siguiente_paso_portal(s)
+            return self._aclarar(s, "referencia_a_propuesta")
         # La cabeza de diagnóstico se calibra por separado. Sus salidas nunca disparan una acción.
         umbral = (MIN_CONFIANZA_DIAGNOSTICO if pred.intencion in (ACCION_NO_DISPONIBLE, PETICION_AMBIGUA)
                   else self.confianza_minima)
@@ -661,14 +759,7 @@ class Orquestador:
         if pred.intencion == "solicitar_actividad":
             if literal in AFIRMATIVAS or literal in NEGATIVAS:
                 return self._aclarar(s, "intencion_incoherente")
-            extraidos, motivo = self._extraer_filtros(s, texto, pred, filtros)
-            if motivo:
-                return self._pedir_aclaracion_filtros(s, True, motivo)
-            s.peticion = texto
-            s.filtros = extraidos or {}
-            s.tipos_rechazados.clear()
-            s.olvidar_datos()  # una petición nueva no hereda los datos de la anterior
-            return self._buscar(s)
+            return self._iniciar_peticion(s, texto, pred, filtros)
         if pred.intencion == "proporcionar_preferencia" and s.estado in (
             Estado.ESPERA_PREFERENCIA, Estado.ESPERA_ACEPTACION
         ):

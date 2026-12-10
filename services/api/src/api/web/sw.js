@@ -1,5 +1,5 @@
 // Service worker mínimo: guarda solo la carcasa de la app. Nunca intercepta /api/*, el audio ni las respuestas.
-const CACHE = "puentevoz-v5";
+const CACHE = "puentevoz-v6";
 const CARCASA = ["./", "index.html", "estilo.css", "app.js", "manifest.webmanifest", "icono-192.png", "icono-512.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(CARCASA))));
 self.addEventListener("activate", e => e.waitUntil(

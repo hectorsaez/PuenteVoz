@@ -78,6 +78,7 @@ def test_del_audio_a_la_propuesta_y_al_portal():
     r = c.post(f"/api/sesiones/{sid}/audio", content=WAV, headers={**auth(), "Content-Type": "audio/wav"})
     assert r.status_code == 200
     d = r.json()
+    assert d["respuesta"]["revision"] == 1
     assert llamadas == [WAV]
     assert d["transcripcion"] == "quiero pintar"
     assert d["respuesta"]["estado"] == "espera_aceptacion"

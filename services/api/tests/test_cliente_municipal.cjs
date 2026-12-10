@@ -53,4 +53,12 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
   assert.deepEqual(nodos.get("campos").children.map(f => f.children[0].textContent), ["Nombre*", "Correo electrónico"]);
   assert.deepEqual(nodos.get("campos").children.map(f => f.children[1].textContent), ["Sin preparar", "Sin preparar"]);
   assert.equal(nodos.get("chat").children.some(f => f.children.length), false);
+
+  // Una revisión de formulario anterior al cambio de tema no vuelve al chat.
+  vm.runInContext('mostrarVigente({revision: 9, motivo: "sin_oferta_disponible", texto: "Otra búsqueda"})', ctx);
+  const mensajes = nodos.get("chat").children.length;
+  assert.equal(vm.runInContext('mostrarVigente({revision: 8, texto: "Error tardío del portal", campos_formulario: ["DNI"]})', ctx), false);
+  assert.equal(nodos.get("chat").children.length, mensajes);
+  assert.equal(nodos.get("borrador").hidden, true);
+
 });

@@ -1,0 +1,98 @@
+"""Transiciones de tema seguras incluso cuando BETO favorece el estado anterior."""
+from datetime import date
+
+from extractor import Extractor
+from orquestador.gestor import (
+    ABRIR_FORMULARIO, CONTEXTO_BUSQUEDA, Estado, Orquestador, Prediccion, Propuesta,
+    ResultadoBusqueda, ResultadoLocalizacion,
+)
+
+
+class Clasificador:
+    def clasificar_contextual(self, texto, contexto, **kw):
+        if kw.get("municipal"):
+            return Prediccion(ABRIR_FORMULARIO, .98)
+        if contexto == CONTEXTO_BUSQUEDA:
+            if "fiesta" in texto or "ejercicio" in texto:
+                return Prediccion("solicitar_actividad", .86)
+        return Prediccion("intencion_desconocida", .76)
+
+    def clasificar(self, texto, contexto):
+        return self.clasificar_contextual(texto, contexto)
+
+
+class Recomendador:
+    def __init__(self):
+        self.peticiones = []
+
+    def buscar(self, peticion, filtros, excluidos):
+        self.peticiones.append((peticion, filtros, excluidos))
+        return ResultadoBusqueda(
+            Propuesta(peticion, peticion, peticion, None, None, "https://www.valencia.es/",
+                      None, .95), "propuesta")
+
+    def vigente(self, propuesta, filtros):
+        return True
+
+
+class Portal:
+    def localizar(self, _):
+        return ResultadoLocalizacion("https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4",
+                                     "listado_municipal")
+
+
+def sistema():
+    g = Orquestador(Clasificador(), Recomendador(), extractor=Extractor(), localizador=Portal(),
+                    reloj=lambda: date(2026, 12, 10), recoger_datos=True)
+    s = g.crear_sesion()
+    g.procesar(s, "Quisiera ir a una fiesta.")
+    g.procesar(s, "Sí")
+    return g, s
+
+
+def test_cambio_durante_pregunta_de_permiso_precede_a_la_intencion_del_formulario():
+    g,s = sistema()
+    assert g.procesar(s, "Quiero que me muestres la hoja").motivo == "confirmar_apertura"
+    r = g.procesar(s, "Me apetece hacer ejercicio.")
+    assert r.estado == Estado.ESPERA_ACEPTACION and r.propuesta.nombre == "Me apetece hacer ejercicio."
+    assert not r.apertura_municipal and not s.confirmacion_apertura and not s.url_portal
+
+
+def test_cambio_con_apertura_en_curso_retira_el_identificador_y_rechaza_el_retorno():
+    class Normal(Clasificador):
+        def clasificar_contextual(self, texto, contexto, **kw):
+            if kw.get("municipal") and not "ejercicio" in texto:
+                return Prediccion(ABRIR_FORMULARIO, .96)
+            return super().clasificar_contextual(texto, contexto)
+    g,s = sistema()
+    g.clasificador = Normal()
+    g.procesar(s, "Muéstrame la hoja.")
+    anterior = g.procesar(s, "Sí").apertura_municipal
+    r = g.procesar(s, "Me apetece hacer ejercicio.")
+    assert r.estado == Estado.ESPERA_ACEPTACION and anterior and not r.apertura_municipal
+    assert g.recibir_formulario_municipal(s, anterior, ("Nombre",)) is None
+    assert not s.campos_formulario and not s.listado_municipal
+
+
+def test_cambio_desde_dictado_no_envia_el_turno_al_buscador():
+    g,s = sistema()
+    g.procesar(s, "Muéstrame la hoja.")
+    apertura = g.procesar(s, "Sí").apertura_municipal
+    g.recibir_formulario_municipal(s, apertura, ("Nombre completo",))
+    g.procesar(s, "Sí")
+    g.procesar(s, "Sí, autorizo.")
+    assert s.estado == Estado.ESPERA_DATO
+    r = g.procesar(s, "Me apetece hacer ejercicio, me llamo Nombre Ficticio.")
+    assert r.motivo == "cambio_desde_datos" and s.estado == Estado.INICIO
+    assert len(g.recomendador.peticiones) == 1 and not s.datos and not s.dato_pendiente
+    assert "Ficticio" not in r.texto and not s.campos_formulario
+    assert g.procesar(s, "Me apetece hacer ejercicio.").estado == Estado.ESPERA_ACEPTACION
+
+
+def test_preguntar_por_un_aspecto_del_mismo_evento_no_reinicia_la_busqueda():
+    g, s = sistema()
+    g.clasificador.clasificar_contextual = lambda *a, **k: Prediccion("solicitar_actividad", .95)
+    r = g.procesar(s, "¿Me puedes explicar cómo llegar a este evento?")
+    assert r.motivo == "detalle_no_verificado"
+    assert r.estado == Estado.PORTAL_LOCALIZADO and s.propuesta
+    assert len(g.recomendador.peticiones) == 1
