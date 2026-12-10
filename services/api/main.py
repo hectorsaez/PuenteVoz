@@ -31,6 +31,9 @@ from orquestador.adaptadores import (  # noqa: E402
     Calibracion,
     ClasificadorBETO,
     FILTROS_IMPLEMENTADOS,
+    LocalizadorCatalogo,
+    LocalizadorCompuesto,
+    LocalizadorWeb,
     RecomendadorE5,
 )
 from orquestador.gestor import (  # noqa: E402
@@ -78,6 +81,9 @@ class RespuestaOut(BaseModel):
     motivo: str | None = None
     actividad_propuesta: ActividadOut | None = None
     formulario_preparado: dict[str, Any] | None = None
+    url_portal: str | None = None
+    campos_formulario: list[str] = Field(default_factory=list)
+    campos_confirmados: list[str] = Field(default_factory=list)
 
 
 # --- Adaptadores de respaldo cuando aún no están los checkpoints privados ---
@@ -214,7 +220,27 @@ else:
     recomendador = RecomendadorTFIDFAdapter(CATALOGO_PATH)
 
 extractor = Extractor()
-gestor = Orquestador(clasificador=clasificador, recomendador=recomendador)
+
+try:
+    localizador = LocalizadorCompuesto(LocalizadorWeb(), LocalizadorCatalogo(CATALOGO_PATH))
+except Exception:
+    localizador = None
+
+try:
+    gestor = Orquestador(
+        clasificador=clasificador,
+        recomendador=recomendador,
+        extractor=extractor,
+        localizador=localizador,
+        recoger_datos=True,
+    )
+except TypeError:
+    gestor = Orquestador(
+        clasificador=clasificador,
+        recomendador=recomendador,
+        extractor=extractor,
+        localizador=localizador,
+    )
 
 # Carga diferida de STT para no bloquear el arranque si falta whisper/torch
 _stt_instancia: Any = None
@@ -281,6 +307,8 @@ def ejecutar_turno(
             similitud=p.similitud,
         )
 
+    dic = respuesta.como_dict()
+
     return RespuestaOut(
         session_id=respuesta.sesion_id,
         estado_flujo=respuesta.estado.value,
@@ -289,6 +317,9 @@ def ejecutar_turno(
         siguiente_modulo=respuesta.siguiente_modulo,
         motivo=respuesta.motivo,
         actividad_propuesta=prop_out,
+        url_portal=dic.get("url_portal") or getattr(respuesta, "url_portal", None),
+        campos_formulario=dic.get("campos_formulario") or getattr(respuesta, "campos_formulario", []),
+        campos_confirmados=dic.get("campos_confirmados") or getattr(respuesta, "campos_confirmados", []),
     )
 
 

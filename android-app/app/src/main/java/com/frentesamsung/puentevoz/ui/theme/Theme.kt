@@ -1,58 +1,140 @@
 package com.frentesamsung.puentevoz.ui.theme
 
-import android.app.Activity
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+enum class ModoTema {
+    SISTEMA,
+    CLARO,
+    OSCURO,
+}
+
+enum class EscalaTipografica(val factor: Float, val etiqueta: String) {
+    NORMAL(1.0f, "Aa"),
+    GRANDE(1.2f, "Aa+"),
+    EXTRA_GRANDE(1.4f, "Aa++"),
+}
+
+data class ColoresPuenteVoz(
+    val fondoPantalla: Color,
+    val fondoCabecera: Color,
+    val textoCabecera: Color,
+    val burbujaAsistente: Color,
+    val bordeBurbujaAsistente: Color,
+    val textoAsistente: Color,
+    val burbujaUsuario: Color,
+    val textoUsuario: Color,
+    val tarjetaPropuesta: Color,
+    val bordeTarjetaPropuesta: Color,
+    val textoSecundario: Color,
+    val azulAccion: Color,
+    val rojoGrabacion: Color,
+    val rojoFondo: Color,
+    val verdeEstado: Color,
+    val verdeFondo: Color,
+    val ambarEstado: Color,
+    val ambarFondo: Color,
+    val panelInferiorFondo: Color,
+    val bordeInferior: Color,
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
+val PuenteVozLightColores = ColoresPuenteVoz(
+    fondoPantalla = PuenteVozFondoLight,
+    fondoCabecera = PuenteVozMarinoLight,
+    textoCabecera = Color.White,
+    burbujaAsistente = PuenteVozBurbujaAsistenteLight,
+    bordeBurbujaAsistente = PuenteVozBordeSutilLight,
+    textoAsistente = PuenteVozTextoAsistenteLight,
+    burbujaUsuario = PuenteVozBurbujaUsuarioLight,
+    textoUsuario = PuenteVozTextoUsuarioLight,
+    tarjetaPropuesta = PuenteVozTarjetaPropuestaLight,
+    bordeTarjetaPropuesta = PuenteVozTarjetaPropuestaBordeLight,
+    textoSecundario = PuenteVozTextoSecundarioLight,
+    azulAccion = PuenteVozAzulAccionLight,
+    rojoGrabacion = PuenteVozRojoGrabacionLight,
+    rojoFondo = PuenteVozRojoFondoLight,
+    verdeEstado = PuenteVozVerdeEstadoLight,
+    verdeFondo = PuenteVozVerdeFondoLight,
+    ambarEstado = PuenteVozAmbarEstadoLight,
+    ambarFondo = PuenteVozAmbarFondoLight,
+    panelInferiorFondo = PuenteVozPanelInferiorLight,
+    bordeInferior = PuenteVozBordeSutilLight,
+)
 
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
+val PuenteVozDarkColores = ColoresPuenteVoz(
+    fondoPantalla = PuenteVozFondoDark,
+    fondoCabecera = PuenteVozMarinoDark,
+    textoCabecera = PuenteVozTextoAsistenteDark,
+    burbujaAsistente = PuenteVozBurbujaAsistenteDark,
+    bordeBurbujaAsistente = PuenteVozBordeSutilDark,
+    textoAsistente = PuenteVozTextoAsistenteDark,
+    burbujaUsuario = PuenteVozBurbujaUsuarioDark,
+    textoUsuario = PuenteVozTextoUsuarioDark,
+    tarjetaPropuesta = PuenteVozTarjetaPropuestaDark,
+    bordeTarjetaPropuesta = PuenteVozTarjetaPropuestaBordeDark,
+    textoSecundario = PuenteVozTextoSecundarioDark,
+    azulAccion = PuenteVozAzulAccionDark,
+    rojoGrabacion = PuenteVozRojoGrabacionDark,
+    rojoFondo = PuenteVozRojoFondoDark,
+    verdeEstado = PuenteVozVerdeEstadoDark,
+    verdeFondo = PuenteVozVerdeFondoDark,
+    ambarEstado = PuenteVozAmbarEstadoDark,
+    ambarFondo = PuenteVozAmbarFondoDark,
+    panelInferiorFondo = PuenteVozPanelInferiorDark,
+    bordeInferior = PuenteVozBordeSutilDark,
+)
+
+val LocalColoresPuenteVoz = staticCompositionLocalOf { PuenteVozLightColores }
+
+private val LightColorScheme = lightColorScheme(
+    primary = PuenteVozAzulAccionLight,
     onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+    background = PuenteVozFondoLight,
+    surface = PuenteVozBurbujaAsistenteLight,
+)
+
+private val DarkColorScheme = darkColorScheme(
+    primary = PuenteVozAzulAccionDark,
+    onPrimary = Color.White,
+    background = PuenteVozFondoDark,
+    surface = PuenteVozBurbujaAsistenteDark,
 )
 
 @Composable
 fun PuenteVozTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
-    content: @Composable () -> Unit
+    modoTema: ModoTema = ModoTema.SISTEMA,
+    content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+    val enModoOscuro = when (modoTema) {
+        ModoTema.SISTEMA -> isSystemInDarkTheme()
+        ModoTema.CLARO -> false
+        ModoTema.OSCURO -> true
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    val colores = if (enModoOscuro) PuenteVozDarkColores else PuenteVozLightColores
+    val colorScheme = if (enModoOscuro) DarkColorScheme else LightColorScheme
+
+    CompositionLocalProvider(
+        LocalColoresPuenteVoz provides colores,
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = PuenteVozTypography,
+            content = content,
+        )
+    }
+}
+
+object PuenteVozTheme {
+    val colores: ColoresPuenteVoz
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalColoresPuenteVoz.current
 }

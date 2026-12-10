@@ -11,3 +11,5 @@ __pycache__/
 .ipynb_checkpoints/
 /resultados_*/
 /notebooks/resultados_*/
+android-app/app/src/main/java/com/frentesamsung/puentevoz/ConfigServidor.kt
+.vscode/
