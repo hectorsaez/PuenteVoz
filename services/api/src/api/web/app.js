@@ -132,8 +132,10 @@ function mostrarRespuesta(r) {
   }
   if (r.siguiente_modulo !== "abrir_formulario_municipal") return;
   const apertura = r.apertura_municipal;
+  if (!apertura || aperturaMunicipal?.apertura === apertura) return;
+  cerrarApertura();
   aperturaMunicipal = {apertura, limite: setTimeout(() => recibirFormulario(apertura, []), 22000)};
-  if (document.documentElement.dataset.puentevozMunicipal !== "2") {
+  if (document.documentElement.dataset.puentevozMunicipal !== "3") {
     burbuja("Para ver el formulario aquí, activa o actualiza la extensión municipal de PuenteVoz.", "sistema");
     recibirFormulario(apertura, []);
     return;

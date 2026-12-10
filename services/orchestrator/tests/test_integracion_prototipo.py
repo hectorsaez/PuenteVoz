@@ -112,7 +112,7 @@ def test_flujo_completo_con_extractor_y_portal():
     r = gestor.procesar(s, "Sí, gracias")
     assert r.estado == Estado.PORTAL_LOCALIZADO and r.url_portal == circo["url_tramite"]
     assert r.siguiente_modulo is None and r.motivo == "listado_municipal"
-    assert "abre el formulario" in r.texto
+    assert "puede iniciar una reserva" in r.texto
     assert llamadas == [circo["url_fuente"], circo["url_tramite"]]
     assert gestor.procesar(s, "Sí").estado == Estado.PORTAL_LOCALIZADO
     assert len(llamadas) == 2  # La aceptación no repite la búsqueda.

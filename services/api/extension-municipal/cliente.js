@@ -1,5 +1,5 @@
 const extensionMunicipal = globalThis.browser ?? globalThis.chrome;
-document.documentElement.dataset.puentevozMunicipal = "2";
+document.documentElement.dataset.puentevozMunicipal = "3";
 
 document.addEventListener("puentevoz-abrir", async event => {
   const {apertura, nombre, url} = event.detail;

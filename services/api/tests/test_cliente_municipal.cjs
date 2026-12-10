@@ -1,0 +1,52 @@
+const {readFileSync} = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const codigo = readFileSync(path.join(__dirname, "../src/api/web/app.js"), "utf8");
+
+test("la app pinta un borrador real desde los campos recibidos y no repite la apertura", async () => {
+  function nodo() {
+    return {children: [], append(...args) { this.children.push(...args); },
+      appendChild(arg) { this.children.push(arg); }, replaceChildren() { this.children = []; },
+      classList: {}, addEventListener() {}};
+  }
+  const nodos = new Map(), escuchas = new Map(), eventos = [], posts = [];
+  const doc = {
+    documentElement: {dataset: {puentevozMunicipal: "3"}},
+    createElement: nodo,
+    getElementById(id) { if (!nodos.has(id)) nodos.set(id, nodo()); return nodos.get(id); },
+    addEventListener(nombre, fn) { escuchas.set(nombre, fn); },
+    dispatchEvent(e) { eventos.push(e); escuchas.get(e.type)?.(e); }
+  };
+  const ctx = vm.createContext({
+    document: doc, location: {hash: ""}, localStorage: {getItem: () => "0"},
+    sessionStorage: {getItem: () => null}, navigator: {},
+    Audio: class {pause() {}}, CustomEvent: class {constructor(type, x) {this.type = type; this.detail = x.detail;}},
+    setTimeout: () => 1, clearTimeout() {},
+    fetch: async (url, opts) => ({ok: true, json: async () => {
+      if (url === "/api/salud") return {voz: false};
+      if (url === "/api/sesiones") return {sesion_id: "sesion-test", pregunta: "¿En qué puedo ayudarte?"};
+      assert.equal(url, "/api/sesiones/sesion-test/formulario-municipal");
+      posts.push(JSON.parse(opts.body));
+      return {motivo: "formulario_verificado", texto: "Ya tienes el formulario del circo.",
+        campos_formulario: posts.at(-1).campos, campos_confirmados: [], apertura_municipal: null};
+    }})
+  });
+  await vm.runInContext(codigo, ctx);
+  const r = {texto: "Buscando", siguiente_modulo: "abrir_formulario_municipal", motivo: "listado_municipal",
+    url_portal: "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4",
+    propuesta: {nombre: "Circo"}, apertura_municipal: "solicitud-uno", campos_formulario: []};
+  Object.assign(ctx, {r});
+  vm.runInContext("mostrarRespuesta(r); mostrarRespuesta(r)", ctx);
+  assert.equal(eventos.filter(e => e.type === "puentevoz-abrir").length, 1);
+  // Un mensaje de una solicitud anterior nunca llega al servidor.
+  doc.dispatchEvent({type:"puentevoz-formulario",detail:{apertura:"otra",campos:["Dato ajeno"]}});
+  assert.equal(posts.length, 0);
+  await vm.runInContext('recibirFormulario("solicitud-uno", ["Nombre*", "Correo electrónico"])', ctx);
+  assert.deepEqual(posts, [{apertura: "solicitud-uno", campos: ["Nombre*", "Correo electrónico"]}]);
+  assert.equal(nodos.get("borrador").hidden, false);
+  assert.deepEqual(nodos.get("campos").children.map(f => f.children[0].textContent), ["Nombre*", "Correo electrónico"]);
+  assert.deepEqual(nodos.get("campos").children.map(f => f.children[1].textContent), ["Sin preparar", "Sin preparar"]);
+  assert.equal(nodos.get("chat").children.some(f => f.children.length), false);
+});
