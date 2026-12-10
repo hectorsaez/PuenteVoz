@@ -126,6 +126,31 @@ class ClasificadorBETO:
                     # Ante señales contradictorias, informar de los campos no puede forzar una apertura.
                     if consulta >= self.umbral_consulta:
                         return Prediccion(CONSULTAR_CAMPOS, consulta)
+                    # Una apertura fuerte y una prohibición débil pueden
+                    # describir «ver la ficha para apuntarme», no enviarla.
+                    # Solo se permite plantear la pregunta de confirmación.
+                    # Una prohibición fuerte en cualquiera de los dos
+                    # contextos sigue prevaleciendo.
+                    if municipal and confianza < .90:
+                        if contexto == CONTEXTO_APERTURA_MUNICIPAL:
+                            apertura = (rasgos @ self.pesos_apertura + self.sesgo_apertura).sigmoid().item()
+                            otro_contexto = "¿En qué puedo ayudarte?"
+                        else:
+                            otra = self.tokenizador(CONTEXTO_APERTURA_MUNICIPAL, texto, truncation=True,
+                                                   max_length=128, return_tensors="pt").to(self.dispositivo)
+                            rasgos_otro = rasgos_consulta_formulario(
+                                self.modelo.bert(**otra, output_hidden_states=True), otra)
+                            apertura = (rasgos_otro @ self.pesos_apertura + self.sesgo_apertura).sigmoid().item()
+                            otro_contexto = None
+                        if apertura >= max(.97, self.umbral_apertura):
+                            if otro_contexto is not None:
+                                otra = self.tokenizador(otro_contexto, texto, truncation=True,
+                                                       max_length=128, return_tensors="pt").to(self.dispositivo)
+                                rasgos_otro = rasgos_consulta_formulario(
+                                    self.modelo.bert(**otra, output_hidden_states=True), otra)
+                            d_otro = (rasgos_otro @ self.pesos_diagnostico.T + self.sesgos_diagnostico).softmax(-1)[0]
+                            if float(d_otro[j].item()) < .90:
+                                return Prediccion(ABRIR_FORMULARIO, apertura)
                     return Prediccion(diagnostico, confianza)
                 if diagnostico == PETICION_AMBIGUA and revisar_ambiguedad:
                     return Prediccion(diagnostico, confianza)
@@ -265,13 +290,26 @@ class RecomendadorE5:
             return ResultadoBusqueda(None, "mejor_tipo_no_disponible" if disponibles else "sin_oferta_disponible")
         score, a = opciones[0]
         margen = score - siguiente if siguiente is not None else 0.0
+        propuesta = Propuesta(a["id"], tipo_top, a["nombre"], a.get("centro_nombre"),
+                              a.get("fecha_inicio"), a["url_fuente"], a.get("url_tramite"), score)
         if not coincidencia_directa and (score < self.calibracion.umbral or margen < self.calibracion.margen):
-            return ResultadoBusqueda(None, "abstencion_semantica")
-        return ResultadoBusqueda(
-            Propuesta(a["id"], tipo_top, a["nombre"], a.get("centro_nombre"),
-                      a.get("fecha_inicio"), a["url_fuente"], a.get("url_tramite"), score),
-            "propuesta",
-        )
+            # La abstención no equivale a no tener ninguna pista. Solo se pregunta
+            # por una ficha vigente si la frase comparte una palabra distintiva con
+            # su título y el mejor tipo no compite por esa palabra con otro tipo.
+            # Esto nunca promueve una ficha como propuesta por sí solo.
+            genericas = {"actividad", "actividades", "curso", "cursos", "clase", "clases",
+                         "taller", "talleres", "centro", "valencia", "mayores", "municipal", "programa"}
+            def palabras(texto):
+                return {p for p in normalizar_respuesta(texto).split() if len(p) >= 4 and p not in genericas}
+            comunes = palabras(peticion) & palabras(a["nombre"])
+            if comunes:
+                for _, alternativa in referencia:
+                    if alternativa["actividad_tipo_id"] != tipo_top:
+                        comunes -= palabras(alternativa["nombre"])
+                        if not comunes:
+                            break
+            return ResultadoBusqueda(None, "abstencion_semantica", propuesta if comunes else None)
+        return ResultadoBusqueda(propuesta, "propuesta")
 
     def vigente(self, propuesta: Propuesta, filtros: dict[str, Any]) -> bool:
         if set(filtros) - FILTROS_IMPLEMENTADOS:

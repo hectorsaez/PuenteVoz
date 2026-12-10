@@ -96,7 +96,8 @@ def test_formulario_municipal_devuelve_campos_y_prepara_borrador_en_la_app():
     assert c.post(ruta, json=cuerpo).status_code == 401
     resultado = c.post(ruta, headers=CABECERAS, json=cuerpo).json()
     assert resultado["campos_formulario"] == campos and resultado["url_portal"] is None
-    assert "Nombre, Primer apellido, Nacionalidad" in resultado["texto"]
+    assert "no se ha enviado nada" in resultado["texto"]
+    assert "Nombre, Primer apellido y Nacionalidad" in resultado["texto"]
     assert c.post(ruta, headers=CABECERAS, json=cuerpo).status_code == 409
     consulta = turno("consultar_campos_formulario")
     assert consulta["motivo"] == "consultar_campos_formulario" and "Nacionalidad" in consulta["texto"]

@@ -303,14 +303,16 @@ def test_aviso_municipal_aprobado_solo_despues_de_mostrarlo_y_una_vez():
     sid = sesion(cli)
     ruta = f"/api/sesiones/{sid}"
 
-    def turno(texto):
-        return cli.post(ruta + "/audio", content=texto.encode(), headers=auth()).json()["respuesta"]
+    def turno(texto, revision=None):
+        headers = auth() if revision is None else dict(auth(), **{"X-PuenteVoz-Revision": str(revision)})
+        return cli.post(ruta + "/audio", content=texto.encode(), headers=headers).json()["respuesta"]
 
     turno("Quiero pintar")
     turno("Sí")
     gestor.clasificador.intencion = "abrir_formulario"
     turno("Muestra el formulario")
-    apertura = turno("Sí")["apertura_municipal"]
+    inicial = turno("Sí")
+    apertura = inicial["apertura_municipal"]
     assert apertura and turno("Sí")["aviso_autorizado"] is None
     aviso = {"id": str(uuid4()), "texto": "Condiciones de acceso: continúa para ver el formulario.",
              "boton": "Aceptar"}
@@ -319,13 +321,16 @@ def test_aviso_municipal_aprobado_solo_despues_de_mostrarlo_y_una_vez():
     assert mensaje["motivo"] == "confirmar_aviso_municipal"
     assert aviso["texto"] in mensaje["texto"] and "¿Me autorizas" in mensaje["texto"]
     assert mensaje["aviso_autorizado"] is None
+    antes_del_aviso = turno("Sí", inicial["revision"])
+    assert antes_del_aviso["motivo"] == "confirmar_aviso_municipal"
+    assert antes_del_aviso["aviso_autorizado"] is None
     # El silencio consume el turno de permiso y un sí tardío no se reutiliza.
     turno(" ")
     assert turno("Sí")["aviso_autorizado"] is None
     gestor.clasificador.intencion = "accion_no_disponible"
     d = turno("¿Puedes cerrar el aviso?")
     assert d["motivo"] == "confirmar_aviso_municipal" and d["aviso_autorizado"] is None
-    accion = turno("Sí")
+    accion = turno("Sí", d["revision"])
     assert accion["siguiente_modulo"] == "aceptar_aviso_municipal"
     assert accion["aviso_autorizado"] == aviso["id"] and accion["apertura_municipal"] == apertura
     assert turno("Sí")["aviso_autorizado"] is None

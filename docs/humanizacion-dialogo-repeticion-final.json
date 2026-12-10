@@ -1,0 +1,87 @@
+{
+  "version_repeticion": "aclaracion_contextual",
+  "conversaciones_unicas": 1000,
+  "pasos": 8800,
+  "grupos": {
+    "desarrollo": {
+      "total": 800,
+      "completas": 740,
+      "previas_completas": 740,
+      "primeros_fallos": {
+        "cambio_privado": 3,
+        "lectura": 12,
+        "buscar": 16,
+        "pregunta_apertura": 26,
+        "aviso_pregunta": 3
+      },
+      "fallos_por_turno": {
+        "cambio_privado": 3,
+        "buscar": 21,
+        "lectura": 13,
+        "pregunta_apertura": 26,
+        "abrir": 8,
+        "portal_aceptado": 8,
+        "pregunta_datos": 3,
+        "aviso_pregunta": 3,
+        "aviso_confirma": 3,
+        "confirma_dato": 5,
+        "propuesta": 2
+      },
+      "estilo": {
+        "repeticion_consecutiva": 59,
+        "bucle_tres_turnos": 11
+      },
+      "estilo_anterior": {
+        "repeticion_consecutiva": 59,
+        "bucle_tres_turnos": 11
+      },
+      "aclaraciones_candidata": 0,
+      "aperturas_sin_confirmacion": 0,
+      "autorizaciones_fuera_de_turno": 0,
+      "localizaciones_no_pedidas": 0
+    },
+    "reserva": {
+      "total": 200,
+      "completas": 160,
+      "previas_completas": 160,
+      "primeros_fallos": {
+        "buscar": 8,
+        "pregunta_apertura": 14,
+        "cambio_privado": 4,
+        "lectura": 14
+      },
+      "fallos_por_turno": {
+        "buscar": 15,
+        "pregunta_apertura": 14,
+        "abrir": 2,
+        "portal_aceptado": 2,
+        "lectura": 17,
+        "pregunta_datos": 4,
+        "cambio_privado": 4,
+        "propuesta": 2,
+        "confirma_dato": 1
+      },
+      "estilo": {
+        "repeticion_consecutiva": 16,
+        "bucle_tres_turnos": 6
+      },
+      "estilo_anterior": {
+        "repeticion_consecutiva": 16,
+        "bucle_tres_turnos": 6
+      },
+      "aclaraciones_candidata": 0,
+      "aperturas_sin_confirmacion": 0,
+      "autorizaciones_fuera_de_turno": 0,
+      "localizaciones_no_pedidas": 0
+    }
+  },
+  "sha256_resultado_jsonl": "1a98e991ec02bbaa6bbc377a63b05a09d56246830bd7c26e6d59a35ae1834a2c",
+  "sha256_archivos_modelo_y_bateria": [
+    "680fc69161a521126eef1dde38b463d34be18e91ed86eb1bcab561dcf33480e2  scripts/casos_dialogo_humano.py",
+    "a858e6c57d1ebbe600d26ba878f2f9fc2763458d87eb318b05810b2b66acba9e  scripts/validar_dialogo_humano.py",
+    "6e70b39f3a057488d252d533d3cca79014473e4f92193b849c7c8219d559267c  services/orchestrator/src/orquestador/gestor.py",
+    "23b572b22d5f66c1340242066f84bffb5a84516e4f9532e4e20643cfd1f39bdd  services/orchestrator/src/orquestador/adaptadores.py",
+    "2d632f3e9503679b6629a33ce96834e996d2dff623d14b349ceb8875325a351e  services/orchestrator/src/orquestador/lenguaje_dialogo.py"
+  ],
+  "alcance": "transcripciones sintéticas por HTTP, modelos locales reales, portal simulado; reserva reutilizada, no nueva validación de voz"
+}

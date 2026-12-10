@@ -175,6 +175,11 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
             raise HTTPException(400, "No se ha recibido audio.")
         from starlette.concurrency import run_in_threadpool
 
+        cabecera_revision = request.headers.get("x-puentevoz-revision")
+        revision = (None if cabecera_revision is None else
+                    int(cabecera_revision) if cabecera_revision.isascii() and cabecera_revision.isdigit()
+                    and len(cabecera_revision) <= 12 else -1)
+
         def procesar():
             with cerrojo:
                 sensible.set(bool(getattr(s, "recogiendo_datos", False)))  # el registro no debe ver datos personales
@@ -182,7 +187,8 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
                     texto = transcriptor(bytes(cuerpo))
                 except ValueError as e:  # audio vacío, silencioso, ilegible o demasiado largo
                     raise HTTPException(422, f"No he podido usar ese audio: {e}") from None
-                respuesta = gestor.procesar(s, texto)
+                respuesta = (gestor.procesar(s, texto) if revision is None else
+                             gestor.procesar(s, texto, revision_vista=revision))
                 s.revision_dialogo += 1
                 return texto, {**respuesta.como_dict(), "revision": s.revision_dialogo}
 
