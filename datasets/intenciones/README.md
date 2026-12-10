@@ -73,3 +73,21 @@ PYTHONPATH=services/orchestrator/src uv run --with transformers --with torch \
 En la prueba reservada se reconocieron 20 de 27 pares de frase y contexto. Ninguno
 de los 48 negativos fue marcado como petición de apertura. Es una prueba pequeña, no
 una garantía en conversación real.
+
+
+## Diagnóstico de peticiones ambiguas y acciones no disponibles
+
+Una cabeza sobre BETO congelado distingue entre una referencia ambigua, una acción no
+disponible y una petición que debe continuar por el clasificador habitual. El CSV
+diagnostico_peticiones.csv solo se lee en entrenamiento. En el orquestador la ambigüedad
+se comprueba al inicio o al aclarar una búsqueda, no al confirmar una acción ni al dictar datos.
+Los límites del portal y la confirmación explícita no dependen de la clasificación.
+Una actividad entendida pero sin una oferta verificada sigue el flujo del recomendador.
+
+    PYTHONPATH=services/orchestrator/src uv run --with transformers --with torch python datasets/intenciones/entrenar_diagnostico_peticiones.py
+
+En la prueba reservada de la cabeza se reconocieron 48/48 pares de acción no disponible
+y 36/36 ambiguos, y se conservaron 69/72 normales. Los tres errores corresponden a una misma
+frase indirecta para leer casillas en tres contextos. La integración prioriza la consulta
+de campos si también la reconoce y se prueba aparte por HTTP. Son ejemplos sintéticos,
+no una estimación de rendimiento general.

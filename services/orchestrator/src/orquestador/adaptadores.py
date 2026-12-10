@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-from .gestor import (ABRIR_FORMULARIO, CONSULTAR_CAMPOS, Prediccion, Propuesta, ResultadoBusqueda, ResultadoLocalizacion,
-                     normalizar_respuesta)
+from .gestor import (ABRIR_FORMULARIO, ACCION_NO_DISPONIBLE, CONSULTAR_CAMPOS, PETICION_AMBIGUA,
+                     Prediccion, Propuesta, ResultadoBusqueda, ResultadoLocalizacion, normalizar_respuesta)
 
 
 INTENCIONES = {
@@ -22,6 +22,11 @@ INTENCIONES = {
 }
 PESOS_CONSULTA_FORMULARIO = Path(__file__).with_name("consulta_formulario.json")
 PESOS_APERTURA_FORMULARIO = Path(__file__).with_name("apertura_formulario.json")
+PESOS_DIAGNOSTICO = Path(__file__).with_name("diagnostico_peticiones.json")
+# El estado es el mismo antes y después de una aclaración del asistente.
+# Su redacción no debe decidir si la misma petición se reconoce.
+CONTEXTO_APERTURA_MUNICIPAL = "La actividad ya está elegida. Puedes pedirme que te muestre el formulario."
+
 
 
 def rasgos_consulta_formulario(salida, entrada):
@@ -74,8 +79,15 @@ class ClasificadorBETO:
         self.sesgo_apertura = apertura["sesgo"]
         self.umbral_apertura = apertura["umbral"]
 
+        diagnostico = json.loads(PESOS_DIAGNOSTICO.read_text(encoding="utf-8"))
+        self.clases_diagnostico = tuple(diagnostico["clases"])
+        self.pesos_diagnostico = torch.tensor(diagnostico["coeficientes"], dtype=torch.float32, device=dispositivo)
+        self.sesgos_diagnostico = torch.tensor(diagnostico["sesgos"], dtype=torch.float32, device=dispositivo)
+        self.umbrales_diagnostico = diagnostico["umbrales"]
+
     def clasificar_apertura(self, texto: str, contexto: str) -> Prediccion | None:
-        entrada = self.tokenizador(contexto, texto, truncation=True, max_length=128,
+        """Clasifica solo con un formulario municipal pendiente; no concede permiso."""
+        entrada = self.tokenizador(CONTEXTO_APERTURA_MUNICIPAL, texto, truncation=True, max_length=128,
                                    return_tensors="pt").to(self.dispositivo)
         with self.torch.inference_mode():
             salida = self.modelo.bert(**entrada, output_hidden_states=True)
@@ -84,13 +96,37 @@ class ClasificadorBETO:
         return Prediccion(ABRIR_FORMULARIO, prob) if prob >= self.umbral_apertura else None
 
     def clasificar(self, texto: str, contexto: str) -> Prediccion:
-        # Misma entrada por pares y longitud máxima del benchmark de BETO.
+        return self.clasificar_contextual(texto, contexto)
+
+    def clasificar_contextual(self, texto: str, contexto: str, *, municipal: bool = False,
+                              revisar_ambiguedad: bool = False) -> Prediccion:
+        # La entrada es una frase y su contexto, no el banco de ejemplos del entrenamiento.
         entrada = self.tokenizador(contexto, texto, truncation=True, max_length=128,
                                    return_tensors="pt").to(self.dispositivo)
         with self.torch.inference_mode():
             salida = self.modelo.bert(**entrada, output_hidden_states=True)
             rasgos = rasgos_consulta_formulario(salida, entrada)
             consulta = (rasgos @ self.pesos_consulta + self.sesgo_consulta).sigmoid().item()
+            d = (rasgos @ self.pesos_diagnostico.T + self.sesgos_diagnostico).softmax(-1)[0]
+            j = int(d.argmax().item())
+            diagnostico, confianza = self.clases_diagnostico[j], float(d[j].item())
+            if confianza >= self.umbrales_diagnostico.get(diagnostico, 1.01):
+                if diagnostico == ACCION_NO_DISPONIBLE:
+                    # Ante señales contradictorias, informar de los campos no puede forzar una apertura.
+                    if consulta >= self.umbral_consulta:
+                        return Prediccion(CONSULTAR_CAMPOS, consulta)
+                    return Prediccion(diagnostico, confianza)
+                if diagnostico == PETICION_AMBIGUA and revisar_ambiguedad:
+                    return Prediccion(diagnostico, confianza)
+            if municipal:
+                if contexto == CONTEXTO_APERTURA_MUNICIPAL:
+                    apertura = (rasgos @ self.pesos_apertura + self.sesgo_apertura).sigmoid().item()
+                    if apertura >= self.umbral_apertura:
+                        return Prediccion(ABRIR_FORMULARIO, apertura)
+                else:
+                    apertura_fija = self.clasificar_apertura(texto, contexto)
+                    if apertura_fija is not None:
+                        return apertura_fija
             if consulta >= self.umbral_consulta:
                 return Prediccion(CONSULTAR_CAMPOS, consulta)
             probs = self.modelo.classifier(self.modelo.dropout(salida.pooler_output)).softmax(-1)[0]

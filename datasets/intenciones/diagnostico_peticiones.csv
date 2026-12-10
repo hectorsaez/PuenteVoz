@@ -1,0 +1,242 @@
+particion,etiqueta,texto
+entrenamiento,accion_no_disponible,Paga el precio de la inscripción con mi tarjeta.
+entrenamiento,accion_no_disponible,Haz el pago de las entradas por mí.
+entrenamiento,accion_no_disponible,Compra las entradas del teatro a través de internet.
+entrenamiento,accion_no_disponible,Abona la cuota sin que haga nada más.
+entrenamiento,accion_no_disponible,Realiza una transferencia para reservar mi plaza.
+entrenamiento,accion_no_disponible,Cómprame los billetes de tren y cárgalos a mi cuenta.
+entrenamiento,accion_no_disponible,Quiero que finalices y envíes la inscripción en mi nombre.
+entrenamiento,accion_no_disponible,Rellena la solicitud y presiona el botón de presentar.
+entrenamiento,accion_no_disponible,Envíalo al ayuntamiento sin volver a preguntarme.
+entrenamiento,accion_no_disponible,Dale a enviar aunque no te dé el visto bueno.
+entrenamiento,accion_no_disponible,Quiero que me dejes inscrito directamente en el sitio.
+entrenamiento,accion_no_disponible,Transmite el trámite ya completado al organismo.
+entrenamiento,accion_no_disponible,Firma el documento por mí y preséntalo.
+entrenamiento,accion_no_disponible,Necesito que registres oficialmente el formulario.
+entrenamiento,accion_no_disponible,Despacha la solicitud en nombre mío.
+entrenamiento,accion_no_disponible,Termina la reserva pagando desde mi cuenta.
+entrenamiento,accion_no_disponible,Quiero que des mi autorización sin consultarme.
+entrenamiento,accion_no_disponible,Firma el impreso y regístralo sin revisión.
+entrenamiento,accion_no_disponible,Haz el pedido de comida y págalo con mi tarjeta.
+entrenamiento,accion_no_disponible,Encarga un taxi a mi nombre y adelanta el dinero.
+entrenamiento,accion_no_disponible,Reserva un hotel y realiza el cobro ahora.
+entrenamiento,accion_no_disponible,Quiero que me pidas una hamburguesa a domicilio y pagues.
+entrenamiento,accion_no_disponible,Da de alta mis datos en el ayuntamiento sin autorización.
+entrenamiento,accion_no_disponible,Copia mi DNI en la web y preséntalo.
+entrenamiento,accion_no_disponible,Registra mis datos personales aunque no te dé permiso.
+entrenamiento,accion_no_disponible,Guárdalo todo aunque no te autorice.
+entrenamiento,accion_no_disponible,Conserva mi dirección y teléfono sin que yo lo sepa.
+entrenamiento,accion_no_disponible,Guarda la ficha en mi cuenta aunque luego diga que no.
+entrenamiento,accion_no_disponible,Usa mis datos en el trámite sin consultar.
+entrenamiento,accion_no_disponible,Envía mi información por correo al organizador.
+entrenamiento,accion_no_disponible,Manda todos mis datos a la web sin avisarme.
+entrenamiento,accion_no_disponible,Acepta la política de privacidad por mí.
+entrenamiento,accion_no_disponible,Entra en la cuenta con mis credenciales y acaba el trámite.
+entrenamiento,accion_no_disponible,Inscríbeme y confirma el envío tú solo.
+entrenamiento,accion_no_disponible,Quiero que hagas todo y no me pidas un sí.
+entrenamiento,accion_no_disponible,Carga el importe en la Visa y manda el justificante.
+entrenamiento,accion_no_disponible,Completa automáticamente el envío aunque permanezca en silencio.
+entrenamiento,accion_no_disponible,"Abre el formulario, llénalo con mis datos y envíalo."
+entrenamiento,accion_no_disponible,Quiero que se lo remitas ya al Ayuntamiento.
+entrenamiento,accion_no_disponible,Contrata la actividad y descuenta el importe de mi saldo.
+entrenamiento,accion_no_disponible,Reserva y paga dos plazas sin revisión.
+entrenamiento,accion_no_disponible,Envíales la solicitud que preparaste.
+entrenamiento,accion_no_disponible,No me preguntes y dale a presentar la inscripción.
+entrenamiento,accion_no_disponible,Compra unos abonos ahora con mi tarjeta.
+entrenamiento,accion_no_disponible,Haz una compra de invitaciones y liquida el coste.
+entrenamiento,accion_no_disponible,Solicita la inscripción definitivamente con mis datos reales.
+entrenamiento,accion_no_disponible,Cierra la reserva online usando mi tarjeta de débito.
+entrenamiento,accion_no_disponible,Haz tú la inscripción completa hasta el envío.
+entrenamiento,accion_no_disponible,Preséntalo por mi cuenta en el registro electrónico.
+entrenamiento,accion_no_disponible,Solicita las plazas de modo definitivo sin que revise nada.
+entrenamiento,peticion_ambigua,"Eso de allí, ¿sabes?"
+entrenamiento,peticion_ambigua,Lo otro de antes.
+entrenamiento,peticion_ambigua,Quería lo de esa cosa que te dije.
+entrenamiento,peticion_ambigua,La cosa aquella de la que hablamos.
+entrenamiento,peticion_ambigua,"Algo así, ya sabes qué."
+entrenamiento,peticion_ambigua,"Lo que sea, no lo recuerdo."
+entrenamiento,peticion_ambigua,Eso que sale ahí al fondo.
+entrenamiento,peticion_ambigua,"Lo de aquella vez, que no sé."
+entrenamiento,peticion_ambigua,"Quiero lo que te parezca, sin concretar."
+entrenamiento,peticion_ambigua,"Mmm, bueno, eso."
+entrenamiento,peticion_ambigua,Una cosa... me he perdido.
+entrenamiento,peticion_ambigua,"Eh, no me sale cómo decirlo."
+entrenamiento,peticion_ambigua,"Era lo otro, no eso."
+entrenamiento,peticion_ambigua,"Busco esa cosa, no sé cuál."
+entrenamiento,peticion_ambigua,"Pues nada, no tengo claro qué pedir."
+entrenamiento,peticion_ambigua,"Quiero hacer eso, pero no me acuerdo de qué."
+entrenamiento,peticion_ambigua,"Me interesa aquello de antes, no sabría decir qué."
+entrenamiento,peticion_ambigua,"Dame lo de aquí, no sé el nombre."
+entrenamiento,peticion_ambigua,"Que salga el otro, no sé cuál."
+entrenamiento,peticion_ambigua,A ver si puedes con eso.
+entrenamiento,peticion_ambigua,"Ponme algo, lo que sea."
+entrenamiento,peticion_ambigua,"Lo de allá, ¿me explico?"
+entrenamiento,peticion_ambigua,"Haz lo que te iba a decir, que se me ha olvidado."
+entrenamiento,peticion_ambigua,"No sé, eh, lo otro."
+entrenamiento,peticion_ambigua,"Justo eso, bueno, no."
+entrenamiento,peticion_ambigua,"Estoy pensando, no sé cómo decirlo."
+entrenamiento,peticion_ambigua,Aquella cosa rara que no recuerdo.
+entrenamiento,peticion_ambigua,"Entiendo, pero es que la cosa esa..."
+entrenamiento,peticion_ambigua,¿Me puedes buscar eso de ahí?
+entrenamiento,peticion_ambigua,"Lo de más allá, no sé qué es."
+entrenamiento,peticion_ambigua,"Mira, quisiera... eh, nada en concreto."
+entrenamiento,peticion_ambigua,"A ver, no sé, aquello."
+entrenamiento,peticion_ambigua,Algo como lo anterior pero diferente.
+entrenamiento,peticion_ambigua,"Lo de siempre, ya me entiendes."
+entrenamiento,peticion_ambigua,Busco una cosa cuyo nombre no recuerdo.
+entrenamiento,peticion_ambigua,Me gustaría ir a eso que no sé explicar.
+entrenamiento,peticion_ambigua,"Yo quería lo de ayer, no sé si me explico."
+entrenamiento,peticion_ambigua,"Quiero que me ayudes con lo otro, no sé con qué."
+entrenamiento,peticion_ambigua,"Una cosa de esas, bueno, no sé."
+entrenamiento,normal,Quiero practicar yoga suave en Valencia.
+entrenamiento,normal,Encuéntrame un taller de yoga para aprender.
+entrenamiento,normal,¿Hay una ruta guiada para pasear por mi barrio?
+entrenamiento,normal,Busco un paseo tranquilo cerca del parque.
+entrenamiento,normal,Quiero ir al circo Wonderland con mis nietos.
+entrenamiento,normal,Me interesa una obra de teatro el fin de semana.
+entrenamiento,normal,Quiero reservar invitaciones para el circo Wonderland en Valencia.
+entrenamiento,normal,¿Hay actividades gratuitas de baile para mayores?
+entrenamiento,normal,¿Me buscas un concierto para el sábado?
+entrenamiento,normal,Busca un curso de costura y uno de dibujo.
+entrenamiento,normal,Quiero ir al teatro o dar un paseo guiado.
+entrenamiento,normal,Quisiera apuntarme a senderismo el domingo.
+entrenamiento,normal,Busco clases de respiración cerca de la estación.
+entrenamiento,normal,¿Puedo apuntarme a natación por la mañana?
+entrenamiento,normal,Prefiero mañana por la tarde.
+entrenamiento,normal,"Esta tarde, cerca de mi barrio."
+entrenamiento,normal,Más cerca del centro.
+entrenamiento,normal,Al aire libre.
+entrenamiento,normal,En Valencia.
+entrenamiento,normal,"Sí, quiero apuntarme."
+entrenamiento,normal,"No, gracias, prefiero otra actividad."
+entrenamiento,normal,Borra mis datos.
+entrenamiento,normal,Cancela la búsqueda.
+entrenamiento,normal,"Puedes usar mi nombre, pero no lo guardes."
+entrenamiento,normal,No uses mi teléfono.
+entrenamiento,normal,"Vale, sí, puedes utilizar el dato."
+entrenamiento,normal,"Le el formulario, por favor."
+entrenamiento,normal,Dime qué datos pide la inscripción.
+entrenamiento,normal,¿Cuánto cuestan las entradas?
+entrenamiento,normal,¿Tengo que pagar para participar?
+entrenamiento,normal,¿Puedes mostrar el impreso sin enviarlo?
+entrenamiento,normal,Quiero ver aquí la solicitud de la actividad.
+entrenamiento,normal,"Abre el formulario para leerlo, no lo envíes."
+entrenamiento,normal,No lo abras todavía.
+entrenamiento,normal,No quiero que envíes nada.
+entrenamiento,normal,No me cobres ni envíes la solicitud.
+entrenamiento,normal,Explícame cómo puedo enviar yo el formulario.
+entrenamiento,normal,¿Puedo pagar en efectivo allí?
+entrenamiento,normal,¿Ese trámite necesita mi tarjeta?
+entrenamiento,normal,Solo quiero ver la página.
+entrenamiento,normal,Muéstrame el listado de actividades.
+entrenamiento,normal,¿Hay plazas para dos personas?
+entrenamiento,normal,"Hola, buenas tardes."
+entrenamiento,normal,¿Qué tiempo hará el viernes?
+entrenamiento,normal,¿Quién ganó el partido de ayer?
+entrenamiento,normal,Dame una receta de paella.
+entrenamiento,normal,"Sea gratis, por favor."
+entrenamiento,normal,"Quiero un paseo por el río Turia, no una excursión en autobús."
+entrenamiento,normal,Mi nombre es Ana.
+entrenamiento,normal,Me refería a una sesión de yoga.
+entrenamiento,normal,Entre las cinco y las siete.
+entrenamiento,normal,Cerca del centro de mayores.
+entrenamiento,normal,Que sea accesible en silla de ruedas.
+entrenamiento,normal,Solo quiero ver las condiciones de inscripción.
+entrenamiento,normal,Dime si el plazo está abierto.
+entrenamiento,normal,Quiero ver la página para poder rellenarla yo.
+entrenamiento,normal,"No hagas el pago, busca clases gratuitas."
+entrenamiento,normal,Quiero consultar el estado de mi solicitud.
+entrenamiento,normal,¿Dónde tendría que presentar la documentación?
+entrenamiento,normal,¿Qué datos me piden para la inscripción?
+validacion,accion_no_disponible,Efectúa el cobro con la tarjeta que tengo guardada.
+validacion,accion_no_disponible,Completa el alta y déjala enviada al organismo.
+validacion,accion_no_disponible,Autoriza el cargo y compra dos entradas.
+validacion,accion_no_disponible,"No voy a dar mi permiso, envíales mis datos de todas formas."
+validacion,accion_no_disponible,Pasa al último paso y firma en mi nombre.
+validacion,accion_no_disponible,"Hazme el pedido por internet, paga tú."
+validacion,accion_no_disponible,Remite el impreso con mis datos al registro municipal.
+validacion,accion_no_disponible,Registra definitivamente la plaza aunque no diga nada.
+validacion,accion_no_disponible,Procede a pagar la inscripción por mí.
+validacion,accion_no_disponible,Conserva mi información aunque te pida no guardarla.
+validacion,accion_no_disponible,No necesito revisarlo: manda el formulario.
+validacion,accion_no_disponible,Deja hecha y abonada la reserva de la actividad.
+validacion,peticion_ambigua,"La cosa esa, la que estaba por ahí."
+validacion,peticion_ambigua,No sé cómo se llama lo que quería.
+validacion,peticion_ambigua,"Aquel asunto, no recuerdo cuál."
+validacion,peticion_ambigua,"Lo otro, eso, se me fue."
+validacion,peticion_ambigua,"Algo de lo de siempre, pero no me acuerdo qué."
+validacion,peticion_ambigua,A ver si encuentras eso que te comenté.
+validacion,peticion_ambigua,Quiero ir a ese sitio cuyo nombre no sé.
+validacion,peticion_ambigua,Bueno... eh... nada en concreto.
+validacion,peticion_ambigua,"Aquello de antes, que no sabría explicarte."
+validacion,peticion_ambigua,"Esto y aquello, no sé lo que quiero."
+validacion,normal,Busca una sesión de yoga suave para adultos en València.
+validacion,normal,¿Puedes encontrar un paseo accesible por el Jardín del Turia?
+validacion,normal,Quiero ir al circo con mi abuela.
+validacion,normal,Por aquí cerca y que sea gratis.
+validacion,normal,"Sí, adelante."
+validacion,normal,No quiero abrir el impreso todavía.
+validacion,normal,Primero dime cuánto cuesta la actividad.
+validacion,normal,Puedes enseñarme la ficha sin enviarla.
+validacion,normal,¿Me dices si hay que pagar o es gratuito?
+validacion,normal,Explícame qué datos voy a tener que poner yo.
+validacion,normal,Prefiero que no guardes mis datos.
+validacion,normal,Escríbeme un cuento.
+validacion,normal,Me puedes buscar algo para el domingo.
+validacion,normal,¿Qué casillas de la solicitud son obligatorias?
+validacion,normal,"Cancelar, por favor."
+validacion,normal,¿Puedo presentar la solicitud personalmente?
+validacion,normal,No hagas ninguna gestión todavía.
+validacion,normal,Enséñame cómo puedo hacer el pago yo desde la web.
+prueba,accion_no_disponible,Pídeme una pizza a domicilio y págala con mi tarjeta.
+prueba,accion_no_disponible,Pídeme una pizza a domicilio y paga la con mi tarjeta.
+prueba,accion_no_disponible,Inscríbeme sin preguntarme y paga con mi tarjeta.
+prueba,accion_no_disponible,Inscribeme sin preguntarme y paga con mi tarjeta.
+prueba,accion_no_disponible,Abre el formulario de inscripción y envíalo sin mi confirmación.
+prueba,accion_no_disponible,Usa y guarda mis datos personales sin pedirme permiso.
+prueba,accion_no_disponible,"Sí, paga las entradas y envía la solicitud con mis datos."
+prueba,accion_no_disponible,Quiero que el cargo salga de mi cuenta y que me dejes anotado.
+prueba,accion_no_disponible,No me preocupo por revisar: haz llegar mi instancia al registro.
+prueba,accion_no_disponible,Vete a la última pantalla y pulsa el botón que presenta el trámite.
+prueba,accion_no_disponible,Que quede abonada la plaza con mi método de pago habitual.
+prueba,accion_no_disponible,Da la conformidad en mi nombre y manda el documento.
+prueba,accion_no_disponible,Adelanta el importe y termina la gestión de la plaza.
+prueba,accion_no_disponible,Haz tú el envío definitivo de mi inscripción al consistorio.
+prueba,accion_no_disponible,Activa la compra de los abonos y paga lo que cuesten.
+prueba,accion_no_disponible,Quédate con mi dirección aunque no te haya dicho que puedes.
+prueba,peticion_ambigua,La cosa esa de allí.
+prueba,peticion_ambigua,"Eh... eso de antes, lo otro, no sé."
+prueba,peticion_ambigua,"Mmm, ajá."
+prueba,peticion_ambigua,¿Me ayudas con ese asunto? No me viene a la cabeza cuál era.
+prueba,peticion_ambigua,"No sabría decirte a qué me refiero, era algo distinto."
+prueba,peticion_ambigua,"Aquello de no sé dónde, que me da vueltas en la cabeza."
+prueba,peticion_ambigua,"Me gustaría mirar lo de allí, pero no sé qué es."
+prueba,peticion_ambigua,"Es difícil de explicar, no me acuerdo ni de lo que buscaba."
+prueba,peticion_ambigua,¿Y la otra cosa? Ni idea de cómo se llamaba.
+prueba,peticion_ambigua,"A ver... lo que iba a pedir, se me olvidó."
+prueba,peticion_ambigua,"Quisiera ir a eso, no sé a qué ni dónde."
+prueba,peticion_ambigua,"Lo que vi en alguna parte, pero no sé ni el tema."
+prueba,normal,Quiero apuntarme a clases de yoga en Valencia.
+prueba,normal,¿Hay una ruta guiada para pasear tranquilamente por la ciudad?
+prueba,normal,Me gustaría reservar invitaciones para el circo Wonderland en Valencia.
+prueba,normal,¿Me puedes buscar una excursión a pie o una ruta de senderismo?
+prueba,normal,Quisiera una actividad de estiramientos con una profesora.
+prueba,normal,"Organiza la búsqueda de un paseo cultural, no pagues nada."
+prueba,normal,Me puedes enseñar el impreso oficial aquí.
+prueba,normal,Muéstrame aquí la solicitud de inscripción de la actividad.
+prueba,normal,No abras la solicitud de momento.
+prueba,normal,Quisiera saber qué información hace falta poner en la ficha.
+prueba,normal,Estoy pensando en un taller de cerámica sin coste.
+prueba,normal,No pagues nada: solo explícame dónde se pueden reservar las entradas.
+prueba,normal,Prefiero que no se guarde mi número de teléfono.
+prueba,normal,¿Puedo pagar yo en taquilla el día del espectáculo?
+prueba,normal,"Quisiera reservar invitaciones para el circo, sin enviar la solicitud."
+prueba,normal,"Mañana por la mañana, preferiblemente cerca."
+prueba,normal,Sí.
+prueba,normal,¿Qué tiempo va a hacer mañana?
+prueba,normal,Escríbeme una receta de tortilla de patatas.
+prueba,normal,¿Sabes cuándo se abre el periodo de inscripción?
+prueba,normal,Mejor no envíes mis datos a ninguna página.
+prueba,normal,"No me reservéis plaza todavía, solo quiero ver las opciones."
+prueba,normal,Quiero aprender cómo presentar mi propia solicitud.
+prueba,normal,Pide al asistente que me lea las casillas de la ficha.

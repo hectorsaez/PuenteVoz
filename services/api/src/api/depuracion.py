@@ -27,8 +27,18 @@ class ClasificadorRegistrado:
             logger.info("BETO %s %.2f", pred.intencion, pred.confianza)
         return pred
 
+    def clasificar_contextual(self, texto: str, contexto: str, *, municipal=False, revisar_ambiguedad=False):
+        clasificar = getattr(self.clasificador, "clasificar_contextual", None)
+        if clasificar:
+            pred = clasificar(texto, contexto, municipal=municipal, revisar_ambiguedad=revisar_ambiguedad)
+            return self._registrar(pred, texto, contexto)
+        pred = self.clasificar_apertura(texto, contexto) if municipal else None
+        return pred if pred is not None else self.clasificar(texto, contexto)
+
     def clasificar(self, texto: str, contexto: str):
-        p = self.clasificador.clasificar(texto, contexto)
+        return self._registrar(self.clasificador.clasificar(texto, contexto), texto, contexto)
+
+    def _registrar(self, p, texto: str, contexto: str):
         if sensible.get():
             logger.info("BETO %s %.2f | (datos personales: texto oculto)", p.intencion, p.confianza)
         else:

@@ -37,7 +37,11 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
   const r = {texto: "Buscando", siguiente_modulo: "abrir_formulario_municipal", motivo: "listado_municipal",
     url_portal: "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4",
     propuesta: {nombre: "Circo"}, apertura_municipal: "solicitud-uno", campos_formulario: []};
-  Object.assign(ctx, {r});
+  Object.assign(ctx, {r, pendiente: {...r, texto: "¿Confirmas que abra el formulario?",
+    motivo: "confirmar_apertura", siguiente_modulo: null, apertura_municipal: null}});
+  vm.runInContext("mostrarRespuesta(pendiente)", ctx);
+  assert.equal(eventos.length, 0);
+  assert.equal(nodos.get("chat").children.at(-1).children.length, 0);
   vm.runInContext("mostrarRespuesta(r); mostrarRespuesta(r)", ctx);
   assert.equal(eventos.filter(e => e.type === "puentevoz-abrir").length, 1);
   // Un mensaje de una solicitud anterior nunca llega al servidor.
