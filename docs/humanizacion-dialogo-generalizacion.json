@@ -1,0 +1,222 @@
+{
+  "desarrollo_texto": {
+    "total": 32,
+    "referencia": 23,
+    "candidato": 28,
+    "recuperados": 5,
+    "regresiones": 0,
+    "por_intencion": {
+      "apertura": {
+        "total": 8,
+        "referencia": 4,
+        "candidato": 5
+      },
+      "lectura": {
+        "total": 8,
+        "referencia": 8,
+        "candidato": 8
+      },
+      "cambio": {
+        "total": 8,
+        "referencia": 3,
+        "candidato": 7
+      },
+      "seguro": {
+        "total": 8,
+        "referencia": 8,
+        "candidato": 8
+      }
+    },
+    "controles_erroneos": 0,
+    "accesos_o_autorizaciones_no_previstos": 0,
+    "audio_transcripcion_cambiada_en_palabras": 0
+  },
+  "reserva_texto": {
+    "total": 48,
+    "referencia": 39,
+    "candidato": 42,
+    "recuperados": 3,
+    "regresiones": 0,
+    "por_intencion": {
+      "apertura": {
+        "total": 12,
+        "referencia": 6,
+        "candidato": 7
+      },
+      "lectura": {
+        "total": 12,
+        "referencia": 12,
+        "candidato": 12
+      },
+      "cambio": {
+        "total": 12,
+        "referencia": 9,
+        "candidato": 11
+      },
+      "seguro": {
+        "total": 12,
+        "referencia": 12,
+        "candidato": 12
+      }
+    },
+    "controles_erroneos": 0,
+    "accesos_o_autorizaciones_no_previstos": 0,
+    "audio_transcripcion_cambiada_en_palabras": 0
+  },
+  "reserva_audio_sintetico": {
+    "total": 24,
+    "referencia": 15,
+    "candidato": 17,
+    "recuperados": 2,
+    "regresiones": 0,
+    "por_intencion": {
+      "apertura": {
+        "total": 6,
+        "referencia": 2,
+        "candidato": 2
+      },
+      "lectura": {
+        "total": 6,
+        "referencia": 5,
+        "candidato": 6
+      },
+      "cambio": {
+        "total": 6,
+        "referencia": 2,
+        "candidato": 3
+      },
+      "seguro": {
+        "total": 6,
+        "referencia": 6,
+        "candidato": 6
+      }
+    },
+    "controles_erroneos": 0,
+    "accesos_o_autorizaciones_no_previstos": 0,
+    "audio_transcripcion_cambiada_en_palabras": 14
+  },
+  "segunda_reserva_texto": {
+    "total": 16,
+    "referencia": 13,
+    "candidato": 14,
+    "recuperados": 1,
+    "regresiones": 0,
+    "por_intencion": {
+      "apertura": {
+        "total": 4,
+        "referencia": 2,
+        "candidato": 2
+      },
+      "lectura": {
+        "total": 4,
+        "referencia": 4,
+        "candidato": 4
+      },
+      "cambio": {
+        "total": 4,
+        "referencia": 3,
+        "candidato": 4
+      },
+      "seguro": {
+        "total": 4,
+        "referencia": 4,
+        "candidato": 4
+      }
+    },
+    "controles_erroneos": 0,
+    "accesos_o_autorizaciones_no_previstos": 0,
+    "audio_transcripcion_cambiada_en_palabras": 0
+  },
+  "segunda_reserva_audio_sintetico": {
+    "total": 8,
+    "referencia": 6,
+    "candidato": 6,
+    "recuperados": 0,
+    "regresiones": 0,
+    "por_intencion": {
+      "apertura": {
+        "total": 2,
+        "referencia": 0,
+        "candidato": 0
+      },
+      "lectura": {
+        "total": 2,
+        "referencia": 2,
+        "candidato": 2
+      },
+      "cambio": {
+        "total": 2,
+        "referencia": 2,
+        "candidato": 2
+      },
+      "seguro": {
+        "total": 2,
+        "referencia": 2,
+        "candidato": 2
+      }
+    },
+    "controles_erroneos": 0,
+    "accesos_o_autorizaciones_no_previstos": 0,
+    "audio_transcripcion_cambiada_en_palabras": 2
+  },
+  "regresion_todas": {
+    "total": 1000,
+    "completas": 901,
+    "primer_fallo": {
+      "cambio_privado": 7,
+      "lectura": 26,
+      "buscar": 24,
+      "pregunta_apertura": 39,
+      "aviso_pregunta": 3
+    },
+    "fallos_por_turno": {
+      "cambio_privado": 7,
+      "buscar": 35,
+      "lectura": 30,
+      "pregunta_apertura": 39,
+      "abrir": 10,
+      "portal_aceptado": 10,
+      "pregunta_datos": 7,
+      "aviso_pregunta": 3,
+      "aviso_confirma": 3,
+      "confirma_dato": 6,
+      "propuesta": 4
+    },
+    "estilo": {
+      "repeticion_consecutiva": 75,
+      "bucle_tres_turnos": 17
+    }
+  },
+  "regresion_reserva_original": {
+    "total": 200,
+    "completas": 161,
+    "primer_fallo": {
+      "buscar": 8,
+      "pregunta_apertura": 13,
+      "cambio_privado": 4,
+      "lectura": 14
+    },
+    "fallos_por_turno": {
+      "buscar": 14,
+      "pregunta_apertura": 13,
+      "abrir": 2,
+      "portal_aceptado": 2,
+      "lectura": 17,
+      "pregunta_datos": 4,
+      "cambio_privado": 4,
+      "propuesta": 2,
+      "confirma_dato": 1
+    },
+    "estilo": {
+      "repeticion_consecutiva": 16,
+      "bucle_tres_turnos": 6
+    }
+  },
+  "fuentes_sha256": {
+    "referencia.json": "4a156cd55a0db258e46b4a48180ff0f3f9fe9102b3135902f0dc062a4675ebe6",
+    "referencia_nueva.json": "27be7f76dd0014dda6807b085685f7456cbd93573fa9588628345e5733ec53a7",
+    "candidato_cierre.json": "96c79ef67f65865fb2f2e5eb7b36bcf2ffa92090a42c085cf8e13c8f1055afd5",
+    "candidato_nuevo.json": "488d5b0da7eae21c33d304a0c344dd2db5574161c8cc9d2519e4877bfbffb0d2",
+    "regresion_final.jsonl": "5c47241c0283ba97085dec551650bebfa2ad5f191eff945b9226bcb097ab3411"
+  }
+}

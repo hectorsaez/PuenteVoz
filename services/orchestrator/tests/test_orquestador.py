@@ -246,6 +246,21 @@ class PruebasAdaptador(unittest.TestCase):
         for valores in ([.91, .90], [.82, .76]):
             self.assertEqual(self.buscar(a, valores).motivo, "abstencion_semantica")
 
+    def test_abstencion_solo_sugiere_si_hay_una_pista_distintiva_y_oferta_vigente(self):
+        primera = actividad("a", "bordado")
+        segunda = actividad("b", "pintura")
+        primera["nombre"], segunda["nombre"] = "Encuentro de bordado", "Encuentro de pintura"
+        motor = MotorDoble([primera, segunda], [.82, .76])
+        adaptador = RecomendadorE5(motor, Calibracion(.8377, .0145))
+        r = adaptador.buscar("Quiero ir a algo de bordado", {}, set())
+        self.assertIsNone(r.propuesta)
+        self.assertEqual(r.candidata_aclaracion.id, "a")
+        self.assertIsNone(adaptador.buscar("Quiero ir a un taller", {}, set()).candidata_aclaracion)
+        segunda["nombre"] = "Pintura y bordado"
+        self.assertIsNone(adaptador.buscar("Quiero ir a algo de bordado", {}, set()).candidata_aclaracion)
+        primera["estado_inscripcion"] = "cerrada"
+        self.assertIsNone(adaptador.buscar("Quiero ir a algo de bordado", {}, set()).candidata_aclaracion)
+
     def test_bloquea_tipo_fuerte_cerrado_sin_forzar_otro(self):
         a = [actividad("a", "yoga", "cerrada"), actividad("b", "taichi")]
         self.assertEqual(self.buscar(a, [.95, .88]).motivo, "mejor_tipo_no_disponible")

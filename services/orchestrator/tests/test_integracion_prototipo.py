@@ -81,7 +81,7 @@ def test_peticion_directa_del_circo_con_similitud_baja():
 
     r = gestor.procesar(gestor.crear_sesion(), "Quiero ir al cine")
     assert not r.propuesta and r.motivo == "abstencion_semantica"
-    assert "identificar la actividad" in r.texto
+    assert "Qué tipo de actividad" in r.texto
 
 
 @pytest.mark.parametrize("dia,motivo", [(6, "plazo_no_abierto"), (18, "plazo_cerrado")])
@@ -112,7 +112,7 @@ def test_flujo_completo_con_extractor_y_portal():
     r = gestor.procesar(s, "Sí, gracias")
     assert r.estado == Estado.PORTAL_LOCALIZADO and r.url_portal == circo["url_tramite"]
     assert r.siguiente_modulo is None and r.motivo == "listado_municipal"
-    assert "puede iniciar una reserva" in r.texto
+    assert "muéstrame el formulario" in r.texto
     assert llamadas == [circo["url_fuente"], circo["url_tramite"]]
     assert gestor.procesar(s, "Sí").estado == Estado.PORTAL_LOCALIZADO
     assert len(llamadas) == 2  # La aceptación no repite la búsqueda.

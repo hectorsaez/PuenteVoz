@@ -41,7 +41,7 @@ def test_referencia_ambigua_pide_un_objeto_concreto_sin_buscar():
 def test_duda_del_modelo_sigue_pidiendo_reformular_en_vez_de_rechazar():
     g = Orquestador(ClasificadorDePrueba("solicitar_actividad", .55), NoBuscar())
     r = g.procesar(g.crear_sesion(), "Lo que decías antes.")
-    assert r.motivo == "confianza_insuficiente" and "otras palabras" in r.texto
+    assert r.motivo == "confianza_insuficiente" and "nombre de la actividad o del trámite" in r.texto
 
 
 def test_silencio_no_se_envia_al_clasificador():
@@ -125,3 +125,38 @@ def test_busqueda_abierta_no_hereda_la_redaccion_ni_los_filtros_tras_declinar():
     g.procesar(s, "Una tercera consulta")
     assert [llamada[1] for llamada in c.contextos] == [CONTEXTO_BUSQUEDA] * 3
     assert [llamada[1] for llamada in buscar.llamadas] == [{"centro": "Patraix"}, {}, {}]
+
+
+def test_recupera_busqueda_inicial_sin_mayuscula_sin_modificar_la_peticion():
+    from orquestador.gestor import ResultadoBusqueda
+
+    class ClasificadorSensible:
+        def clasificar_contextual(self, texto, contexto, **opciones):
+            return Prediccion("solicitar_actividad" if texto[0].isupper() else "intencion_desconocida", .98)
+
+    class Buscador:
+        peticion = None
+
+        def buscar(self, peticion, *_):
+            self.peticion = peticion
+            return ResultadoBusqueda(None, "sin_oferta_disponible")
+
+    b = Buscador()
+    g = Orquestador(ClasificadorSensible(), b)
+    r = g.procesar(g.crear_sesion(), "me apetece una clase de cerámica")
+    assert b.peticion == "me apetece una clase de cerámica"
+    assert r.motivo == "sin_oferta_disponible" and not r.apertura_municipal
+
+
+def test_relectura_inicial_no_sustituye_una_negativa_ni_autoriza():
+    class ClasificadorSensible:
+        def clasificar_contextual(self, texto, contexto, **opciones):
+            if texto.startswith("cóbrame"):
+                return Prediccion(ACCION_NO_DISPONIBLE, .99)
+            assert not texto.startswith("Cóbrame")
+            return Prediccion("aceptar_actividad" if texto[0].isupper() else "intencion_desconocida", .99)
+
+    g = Orquestador(ClasificadorSensible(), NoBuscar())
+    assert g.procesar(g.crear_sesion(), "cóbrame lo que corresponda").motivo == ACCION_NO_DISPONIBLE
+    r = g.procesar(g.crear_sesion(), "me parece estupendo todo")
+    assert r.motivo == "peticion_fuera_de_alcance" and not r.apertura_municipal

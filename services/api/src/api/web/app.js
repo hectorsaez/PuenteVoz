@@ -232,7 +232,7 @@ async function empezar() {
   desbloquearAudio();  // gesto del usuario: permite reproducir la respuesta después
   callar();            // la voz del asistente no debe entrar en la grabación
   if (!sesion) return nuevaConversacion();
-  const sesionOrigen = sesion;
+  const sesionOrigen = sesion, revisionAlGrabar = revisionMostrada;
   let flujoOrigen;
   try {
     flujoOrigen = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
@@ -252,7 +252,7 @@ async function empezar() {
   const trozos = [], grabacion = new MediaRecorder(flujo);
   grabador = grabacion;
   grabacion.ondataavailable = ev => ev.data.size && trozos.push(ev.data);
-  grabacion.onstop = () => enviar(sesionOrigen, new Blob(trozos, { type: grabacion.mimeType }));
+  grabacion.onstop = () => enviar(sesionOrigen, new Blob(trozos, { type: grabacion.mimeType }), revisionAlGrabar);
   grabacion.start();
   turnoPendiente = true;
   boton.classList.add("grabando"); boton.textContent = "⏹ Pulsa para terminar";
@@ -267,7 +267,7 @@ function parar() {
   boton.classList.remove("grabando"); boton.textContent = "🎤 Pulsa para hablar";
 }
 
-async function enviar(sesionOrigen, audio) {
+async function enviar(sesionOrigen, audio, revisionAlGrabar) {
   if (!sesionOrigen || sesion !== sesionOrigen) return;
   turnoPendiente = true;
   ponerEstado("Enviando…", true);
@@ -275,7 +275,8 @@ async function enviar(sesionOrigen, audio) {
   try {
     const wav = await aWav(audio);
     if (sesion !== sesionOrigen) return;
-    const d = await api("/api/sesiones/" + sesionOrigen + "/audio", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav });
+    const d = await api("/api/sesiones/" + sesionOrigen + "/audio", { method: "POST",
+      headers: { "Content-Type": "audio/wav", "X-PuenteVoz-Revision": String(revisionAlGrabar) }, body: wav });
     if (sesion !== sesionOrigen) return;
     burbuja(d.transcripcion || "(no se ha entendido nada)", "usuario");
     debeHablar = mostrarVigente(d.respuesta);
