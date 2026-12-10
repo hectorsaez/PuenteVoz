@@ -1,189 +1,389 @@
 package com.frentesamsung.puentevoz
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaPlayer
 import android.media.MediaRecorder
-import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import com.google.gson.annotations.SerializedName
+import okhttp3.Call
 import okhttp3.MediaType
-import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.RequestBody
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
-import retrofit2.http.Multipart
+import retrofit2.http.DELETE
+import retrofit2.http.GET
 import retrofit2.http.POST
-import retrofit2.http.Part
+import retrofit2.http.Path
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
-// --- Modelos de datos idénticos a server/schemas.py ---
+// --- Modelos alineados con services/api/src/api/app.py ---
 
-data class PeticionTexto(
-    @SerializedName("session_id") val sessionId: String,
-    @SerializedName("user_id") val userId: String,
-    @SerializedName("texto") val texto: String
+data class SaludRespuesta(
+    @SerializedName("ok") val ok: Boolean = false,
+    @SerializedName("autenticacion") val autenticacion: Boolean = false,
+    @SerializedName("voz") val voz: Boolean = false,
 )
 
-data class ActividadPropuesta(
-    @SerializedName("actividad_id") val actividadId: String,
-    @SerializedName("titulo") val titulo: String,
-    @SerializedName("entidad") val entidad: String,
-    @SerializedName("categoria") val categoria: String,
-    @SerializedName("localidad") val localidad: String,
-    @SerializedName("horario") val horario: String?,
-    @SerializedName("coste") val coste: String
+data class SesionNuevaRespuesta(
+    @SerializedName("sesion_id") val sesionId: String,
+    @SerializedName("pregunta") val pregunta: String,
 )
 
-data class CampoFormulario(
-    @SerializedName("field_id") val fieldId: String,
-    @SerializedName("label_original") val labelOriginal: String,
-    @SerializedName("semantic_key") val semanticKey: String,
-    @SerializedName("value") val value: String?,
-    @SerializedName("estado_campo") val estadoCampo: String
+data class PropuestaOficial(
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("tipo") val tipo: String? = null,
+    @SerializedName("nombre") val nombre: String? = null,
+    @SerializedName("centro") val centro: String? = null,
+    @SerializedName("fecha_inicio") val fechaInicio: String? = null,
+    @SerializedName("url_fuente") val urlFuente: String? = null,
+    @SerializedName("url_tramite") val urlTramite: String? = null,
+    @SerializedName("tramite") val tramite: Boolean? = null,
 )
 
-data class FormularioPreparado(
-    @SerializedName("form_id") val formId: String,
-    @SerializedName("entidad_destinataria") val entidadDestinataria: String,
-    @SerializedName("actividad_titulo") val actividadTitulo: String,
-    @SerializedName("url_origen") val urlOrigen: String,
-    @SerializedName("envio_realizado") val envioRealizado: Boolean,
-    @SerializedName("campos") val campos: List<CampoFormulario>
+data class RespuestaOrquestador(
+    @SerializedName("estado") val estado: String? = null,
+    @SerializedName("texto") val texto: String = "",
+    @SerializedName("url_portal") val urlPortal: String? = null,
+    @SerializedName("motivo") val motivo: String? = null,
+    @SerializedName("propuesta") val propuesta: PropuestaOficial? = null,
+    @SerializedName("campos_formulario") val camposFormulario: List<String> = emptyList(),
+    @SerializedName("campos_confirmados") val camposConfirmados: List<String> = emptyList(),
 )
 
-data class RespuestaServidor(
-    @SerializedName("session_id") val sessionId: String,
-    @SerializedName("estado_flujo") val estadoFlujo: String,
-    @SerializedName("transcripcion_usuario") val transcripcionUsuario: String,
-    @SerializedName("intencion_detectada") val intencionDetectada: String,
-    @SerializedName("texto_respuesta") val textoRespuesta: String,
-    @SerializedName("audio_url") val audioUrl: String?,
-    @SerializedName("actividad_propuesta") val actividadPropuesta: ActividadPropuesta?,
-    @SerializedName("formulario_preparado") val formularioPreparado: FormularioPreparado?
+data class TurnoAudioRespuesta(
+    @SerializedName("transcripcion") val transcripcion: String? = null,
+    @SerializedName("respuesta") val respuesta: RespuestaOrquestador,
 )
 
 // --- Interfaz Retrofit ---
 
 interface ApiService {
-    @POST("api/v1/texto")
-    suspend fun enviarTexto(@Body peticion: PeticionTexto): RespuestaServidor
+    @GET("api/salud")
+    suspend fun comprobarSalud(): SaludRespuesta
 
-    @Multipart
-    @POST("api/v1/voz")
-    suspend fun enviarVoz(
-        @Part("session_id") sessionId: RequestBody,
-        @Part("user_id") userId: RequestBody,
-        @Part audio: MultipartBody.Part
-    ): RespuestaServidor
+    @POST("api/sesiones")
+    suspend fun crearSesion(): SesionNuevaRespuesta
+
+    @POST("api/sesiones/{sesion_id}/audio")
+    suspend fun enviarAudio(
+        @Path("sesion_id") sesionId: String,
+        @Body audioWav: RequestBody,
+    ): TurnoAudioRespuesta
+
+    @DELETE("api/sesiones/{sesion_id}")
+    suspend fun borrarSesion(@Path("sesion_id") sesionId: String)
 }
 
-/**
- * Singleton de Retrofit con reutilización de OkHttpClient para evitar fugas de memoria
- * (pools de hilos y sockets sin cerrar) y acelerar peticiones repetidas.
- */
 object RetrofitClient {
+    private const val PUERTO_SERVIDOR = 8000
+
+    fun construirUrlBase(): String {
+        val host = ConfigServidor.HOST.trim()
+        return if (host.startsWith("http://") || host.startsWith("https://")) {
+            if (host.endsWith("/")) host else "$host/"
+        } else {
+            "http://$host:$PUERTO_SERVIDOR/"
+        }
+    }
+
     private val okHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val builder = chain.request().newBuilder()
+                val token = ConfigServidor.TOKEN.trim()
+                if (token.isNotEmpty()) {
+                    builder.addHeader("Authorization", "Bearer $token")
+                }
+                chain.proceed(builder.build())
+            }
             .build()
     }
 
-    @Volatile
-    private var cachedBaseUrl: String? = null
-
-    @Volatile
-    private var cachedService: ApiService? = null
-
-    fun crearServicio(ipServidor: String): ApiService {
-        val urlBase = "http://${ipServidor.trim()}:8000/"
-        if (cachedBaseUrl == urlBase && cachedService != null) {
-            return cachedService!!
-        }
-
-        synchronized(this) {
-            if (cachedBaseUrl == urlBase && cachedService != null) {
-                return cachedService!!
-            }
-
-            val service = Retrofit.Builder()
-                .baseUrl(urlBase)
-                .client(okHttpClient)
-                .addConverterFactory(GsonConverterFactory.create())
-                .build()
-                .create(ApiService::class.java)
-
-            cachedBaseUrl = urlBase
-            cachedService = service
-            return service
-        }
+    val servicio: ApiService by lazy {
+        Retrofit.Builder()
+            .baseUrl(construirUrlBase())
+            .client(okHttpClient)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(ApiService::class.java)
     }
+
+    fun obtenerClienteHttp(): OkHttpClient = okHttpClient
 }
 
 /**
- * Grabador de voz seguro que usa applicationContext para evitar fugas del Context de Activity,
- * y permite liberar el MediaRecorder adecuadamente.
+ * Graba directamente en formato WAV PCM 16-bit mono a 16 kHz, compatible con shared/modelos_voz.py.
  */
 class GrabadorVoz(context: Context) {
     private val appContext = context.applicationContext
-    private var recorder: MediaRecorder? = null
+    private var audioRecord: AudioRecord? = null
+    private var hiloLectura: Thread? = null
+    private var bufferPcm = ByteArrayOutputStream()
     private var archivoSalida: File? = null
 
+    @Volatile
+    private var grabando = false
+
+    @SuppressLint("MissingPermission")
     fun iniciarGrabacion(): File {
-        detenerGrabacion() // Asegurar limpieza previa si estuviera activo
+        detenerGrabacion()
+        bufferPcm = ByteArrayOutputStream()
 
-        val archivo = File(appContext.cacheDir, "peticion_usuario.m4a")
-        archivoSalida = archivo
+        val channelConfig = AudioFormat.CHANNEL_IN_MONO
+        val audioFormat = AudioFormat.ENCODING_PCM_16BIT
+        val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE_HZ, channelConfig, audioFormat)
+        val bufferSize = maxOf(minBuffer, 4096)
 
-        recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            MediaRecorder(appContext)
-        } else {
-            @Suppress("DEPRECATION")
-            MediaRecorder()
-        }.apply {
-            setAudioSource(MediaRecorder.AudioSource.MIC)
-            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            setAudioSamplingRate(16000)
-            setOutputFile(archivo.absolutePath)
-            prepare()
-            start()
+        val recorder = AudioRecord(
+            MediaRecorder.AudioSource.MIC,
+            SAMPLE_RATE_HZ,
+            channelConfig,
+            audioFormat,
+            bufferSize,
+        )
+
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            recorder.release()
+            throw IllegalStateException("No se pudo inicializar el micrófono a 16 kHz.")
         }
+
+        audioRecord = recorder
+        grabando = true
+        recorder.startRecording()
+
+        hiloLectura = Thread {
+            val chunk = ByteArray(bufferSize)
+            while (grabando) {
+                val leidos = recorder.read(chunk, 0, chunk.size)
+                if (leidos > 0) {
+                    synchronized(bufferPcm) {
+                        bufferPcm.write(chunk, 0, leidos)
+                    }
+                }
+            }
+        }.apply { start() }
+
+        val archivo = File(appContext.cacheDir, "peticion_usuario.wav")
+        archivoSalida = archivo
         return archivo
     }
 
     fun detenerGrabacion(): File? {
+        if (!grabando && audioRecord == null) return null
+        grabando = false
+
         try {
-            recorder?.stop()
+            audioRecord?.stop()
         } catch (_: Exception) {
-            // Ignorar excepción si se detiene sin haber grabado audio suficiente
         } finally {
             try {
-                recorder?.release()
-            } catch (_: Exception) {}
-            recorder = null
+                audioRecord?.release()
+            } catch (_: Exception) {
+            }
+            audioRecord = null
         }
-        return archivoSalida
+
+        try {
+            hiloLectura?.join(1000)
+        } catch (_: Exception) {
+        }
+        hiloLectura = null
+
+        val pcmBytes = synchronized(bufferPcm) { bufferPcm.toByteArray() }
+        if (pcmBytes.isEmpty()) return null
+
+        val archivo = archivoSalida ?: File(appContext.cacheDir, "peticion_usuario.wav")
+        escribirWavPcm16Mono(archivo, pcmBytes)
+        archivoSalida = archivo
+        return archivo
     }
 
     fun limpiarArchivo() {
         try {
             archivoSalida?.delete()
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
         archivoSalida = null
+    }
+
+    private fun escribirWavPcm16Mono(destino: File, pcmData: ByteArray) {
+        val totalAudioLen = pcmData.size
+        val totalDataLen = totalAudioLen + 36
+        val byteRate = SAMPLE_RATE_HZ * 2
+
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(totalDataLen)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16)
+            putShort(1.toShort()) // PCM
+            putShort(1.toShort()) // Mono
+            putInt(SAMPLE_RATE_HZ)
+            putInt(byteRate)
+            putShort(2.toShort()) // BlockAlign
+            putShort(16.toShort()) // BitsPerSample
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(totalAudioLen)
+        }.array()
+
+        FileOutputStream(destino).use { fos ->
+            fos.write(header)
+            fos.write(pcmData)
+        }
+    }
+
+    companion object {
+        private const val SAMPLE_RATE_HZ = 16000
     }
 }
 
-fun prepararMultipartAudio(sessionId: String, userId: String, file: File): Triple<RequestBody, RequestBody, MultipartBody.Part> {
-    val textMediaType = MediaType.parse("text/plain")
-    val audioMediaType = MediaType.parse("audio/mp4")
+fun prepararAudioWavCrudo(file: File): RequestBody {
+    val wavMediaType = MediaType.parse("audio/wav")
+    return RequestBody.create(wavMediaType, file.readBytes())
+}
 
-    val reqSession = RequestBody.create(textMediaType, sessionId)
-    val reqUser = RequestBody.create(textMediaType, userId)
-    val reqFile = RequestBody.create(audioMediaType, file)
+/**
+ * Descarga y reproduce el audio WAV sintetizado por Piper TTS en GET /api/sesiones/{id}/voz.
+ */
+class ReproductorVozServidor(context: Context) {
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val lock = Any()
+    private val generacion = AtomicInteger(0)
 
-    val partAudio = MultipartBody.Part.createFormData("audio", file.name, reqFile)
-    return Triple(reqSession, reqUser, partAudio)
+    private var player: MediaPlayer? = null
+    private var llamadaEnCurso: Call? = null
+
+    fun reproducir(
+        sesionId: String,
+        onInicio: () -> Unit = {},
+        onFin: () -> Unit = {},
+        onFallo: () -> Unit,
+    ) {
+        detener()
+        val idReproduccion = generacion.incrementAndGet()
+        val urlVoz = "${RetrofitClient.construirUrlBase()}api/sesiones/$sesionId/voz"
+
+        val request = Request.Builder()
+            .url(urlVoz)
+            .get()
+            .build()
+
+        val call = RetrofitClient.obtenerClienteHttp().newCall(request)
+        synchronized(lock) {
+            llamadaEnCurso = call
+        }
+
+        Thread {
+            try {
+                call.execute().use { response ->
+                    if (generacion.get() != idReproduccion) return@use
+                    if (!response.isSuccessful) {
+                        mainHandler.post {
+                            if (generacion.get() == idReproduccion) onFallo()
+                        }
+                        return@use
+                    }
+                    val bytes = response.body()?.bytes()
+                    if (bytes == null || bytes.isEmpty()) {
+                        mainHandler.post {
+                            if (generacion.get() == idReproduccion) onFallo()
+                        }
+                        return@use
+                    }
+
+                    val wavTemp = File(appContext.cacheDir, "respuesta_piper.wav")
+                    wavTemp.writeBytes(bytes)
+
+                    if (generacion.get() != idReproduccion) return@use
+
+                    val mp = MediaPlayer().apply {
+                        setDataSource(wavTemp.absolutePath)
+                        setOnCompletionListener { terminado ->
+                            synchronized(lock) {
+                                if (player === terminado) player = null
+                            }
+                            terminado.release()
+                            mainHandler.post {
+                                if (generacion.get() == idReproduccion) onFin()
+                            }
+                        }
+                        setOnErrorListener { fallido, _, _ ->
+                            synchronized(lock) {
+                                if (player === fallido) player = null
+                            }
+                            fallido.release()
+                            mainHandler.post {
+                                if (generacion.get() == idReproduccion) onFallo()
+                            }
+                            true
+                        }
+                        prepare()
+                    }
+
+                    synchronized(lock) {
+                        if (generacion.get() != idReproduccion) {
+                            mp.release()
+                            return@use
+                        }
+                        player = mp
+                        mp.start()
+                    }
+                    mainHandler.post {
+                        if (generacion.get() == idReproduccion) onInicio()
+                    }
+                }
+            } catch (_: Exception) {
+                if (generacion.get() == idReproduccion && !call.isCanceled) {
+                    mainHandler.post {
+                        if (generacion.get() == idReproduccion) onFallo()
+                    }
+                }
+            } finally {
+                synchronized(lock) {
+                    if (llamadaEnCurso === call) llamadaEnCurso = null
+                }
+            }
+        }.start()
+    }
+
+    fun detener() {
+        generacion.incrementAndGet()
+        synchronized(lock) {
+            try {
+                llamadaEnCurso?.cancel()
+            } catch (_: Exception) {
+            } finally {
+                llamadaEnCurso = null
+            }
+            try {
+                player?.let { mp ->
+                    if (mp.isPlaying) {
+                        mp.stop()
+                    }
+                    mp.release()
+                }
+            } catch (_: Exception) {
+            } finally {
+                player = null
+            }
+        }
+    }
 }

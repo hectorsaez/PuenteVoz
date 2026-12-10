@@ -92,6 +92,9 @@ class Sesion:
     propuesta: Propuesta | None = None
     tipos_rechazados: set[str] = field(default_factory=set)
     url_portal: str | None = None
+    campos_formulario: list[str] = field(default_factory=list)
+    campos_confirmados: list[str] = field(default_factory=list)
+    datos_recogidos: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -103,6 +106,8 @@ class Respuesta:
     siguiente_modulo: str | None = None
     motivo: str | None = None
     url_portal: str | None = None
+    campos_formulario: list[str] = field(default_factory=list)
+    campos_confirmados: list[str] = field(default_factory=list)
 
     def como_dict(self) -> dict[str, Any]:
         dato = asdict(self)
@@ -156,7 +161,7 @@ class Orquestador:
     def _responder(s: Sesion, texto: str, motivo: str | None = None,
                     siguiente: str | None = None) -> Respuesta:
         s.pregunta = texto
-        return Respuesta(s.id, s.estado, texto, s.propuesta, siguiente, motivo, s.url_portal)
+        return Respuesta(s.id, s.estado, texto, s.propuesta, siguiente, motivo, s.url_portal, list(s.campos_formulario), list(s.campos_confirmados))
 
     def _cancelar(self, s: Sesion) -> Respuesta:
         s.estado = Estado.CANCELADO
@@ -164,6 +169,9 @@ class Orquestador:
         s.filtros.clear()
         s.propuesta = None
         s.url_portal = None
+        s.campos_formulario.clear()
+        s.campos_confirmados.clear()
+        s.datos_recogidos.clear()
         s.tipos_rechazados.clear()
         return self._responder(s, "De acuerdo, he cancelado la búsqueda. No se realizará ninguna inscripción.")
 
@@ -242,8 +250,11 @@ class Orquestador:
             if p.tramite:
                 return self._responder(s, f"Aquí tienes la página oficial de {p.nombre}. Puedes abrirla para hacer el trámite o pedir cita. No se ha enviado ninguna solicitud.",
                                        siguiente="mostrar_portal")
-            return self._responder(s, f"He localizado {p.nombre} en su portal de inscripción. Puedes consultar su inscripción. No se ha enviado ninguna solicitud ni se han confirmado plazas.",
-                                   siguiente="mostrar_portal")
+            s.campos_formulario = ["Nombre completo", "DNI o NIE", "Teléfono"]
+            s.campos_confirmados = []
+            s.datos_recogidos = {}
+            return self._responder(s, f"He localizado {p.nombre} y he preparado el borrador de inscripción. Para rellenarlo, dime primero tu nombre y apellidos.",
+                                   siguiente="recoger_datos")
         return self._responder(s, f"De acuerdo. Has elegido {p.nombre}. El siguiente paso será localizar su formulario.",
                                siguiente="localizador_formulario")
 
@@ -302,8 +313,18 @@ class Orquestador:
         if pred.intencion == "cancelar_proceso":
             return self._cancelar(s)
         if s.estado == Estado.PORTAL_LOCALIZADO:
-            return self._responder(s, "Ya tienes el portal de inscripción. No se ha enviado ninguna solicitud.",
-                                   "portal_ya_localizado")
+            pendientes = [c for c in s.campos_formulario if c not in s.campos_confirmados]
+            if not pendientes:
+                return self._responder(s, "Ya tienes todos los datos confirmados en el borrador. Puedes abrir el portal oficial para revisar y enviar. No se ha enviado ninguna solicitud.", "borrador_completo")
+            campo_actual = pendientes[0]
+            if pred.intencion in {"proporcionar_datos", "confirmar_datos"} or len(literal.split()) >= 1:
+                s.datos_recogidos[campo_actual] = texto.strip()
+                s.campos_confirmados.append(campo_actual)
+                restantes = [c for c in s.campos_formulario if c not in s.campos_confirmados]
+                if restantes:
+                    return self._responder(s, f"Anotado {campo_actual}: {texto.strip()}. Ahora dime tu {restantes[0].lower()}.", siguiente="recoger_datos")
+                return self._responder(s, f"Anotado {campo_actual}: {texto.strip()}. El borrador está completo. Pulsa Abrir portal oficial para revisar. No se ha enviado ninguna solicitud.", siguiente="mostrar_portal")
+            return self._responder(s, f"Para completar el borrador necesito tu {campo_actual.lower()}.", "faltan_datos")
         if s.estado == Estado.ACTIVIDAD_ACEPTADA:
             # El traspaso se emite una sola vez; una nueva intervención no lo
             # repite ni autoriza acciones posteriores.
