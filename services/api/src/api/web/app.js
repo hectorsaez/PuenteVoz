@@ -14,6 +14,7 @@ const cabeceras = (extra = {}) => {
 };
 
 let sesion = null, grabador = null, flujo = null, trozos = [], temporizador = null;
+let aperturaMunicipal = null;
 
 // --- Voz de las respuestas (TTS del servidor) ---
 // Un único elemento <audio> reutilizado: se "desbloquea" con el primer toque del usuario
@@ -48,7 +49,7 @@ fetch("/api/salud").then(r => r.json()).then(d => {
   vozDisponible = !!d.voz; botonVoz.hidden = botonRepetir.hidden = !vozDisponible; pintarVoz();
 }).catch(() => {});
 
-function burbuja(texto, clase, enlace, etiqueta = "Abrir portal de inscripción") {
+function burbuja(texto, clase, enlace, etiqueta = "Abrir la página encontrada") {
   const d = document.createElement("div");
   d.className = "burbuja " + clase;
   d.textContent = texto;
@@ -74,12 +75,70 @@ async function api(ruta, opciones = {}) {
 }
 
 async function nuevaConversacion() {
+  cerrarApertura();
+  $("borrador").hidden = true;
+  $("campos").replaceChildren();
   if (sesion) api("/api/sesiones/" + sesion, { method: "DELETE" }).catch(() => {});
   callar(); chat.textContent = ""; sesion = null;
   try {
     const d = await api("/api/sesiones", { method: "POST" });
     sesion = d.sesion_id; burbuja(d.pregunta, "sistema"); ponerEstado("");
   } catch (e) { burbuja(e.message, "error"); ponerEstado("Sin conexión con el servidor", true); }
+}
+
+function cerrarApertura() {
+  if (!aperturaMunicipal) return;
+  const {apertura, limite} = aperturaMunicipal;
+  aperturaMunicipal = null;
+  clearTimeout(limite);
+  document.dispatchEvent(new CustomEvent("puentevoz-cerrar", {detail: {apertura}}));
+}
+
+async function recibirFormulario(apertura, campos) {
+  if (aperturaMunicipal?.apertura !== apertura) return;
+  const sesionOrigen = sesion;
+  cerrarApertura();
+  try {
+    const r = await api("/api/sesiones/" + sesionOrigen + "/formulario-municipal", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({apertura, campos})
+    });
+    if (sesion === sesionOrigen) {
+      mostrarRespuesta(r);
+      if (vozActiva) hablar();
+    }
+  } catch (e) { if (sesion === sesionOrigen) burbuja(e.message, "error"); }
+}
+
+document.addEventListener("puentevoz-formulario", event => {
+  const {apertura, campos} = event.detail || {};
+  if (Array.isArray(campos)) recibirFormulario(apertura, campos);
+});
+
+function mostrarRespuesta(r) {
+  const municipal = r.motivo === "listado_municipal" || r.apertura_municipal;
+  burbuja(r.texto, "sistema", municipal || r.motivo === "formulario_no_verificado" ? null : r.url_portal,
+          r.motivo === "formulario_verificado" ? "Consultar la fuente" : undefined);
+  if (aperturaMunicipal && !r.apertura_municipal) cerrarApertura();
+  const campos = r.campos_formulario || [];
+  const confirmados = new Set(r.campos_confirmados);
+  $("borrador").hidden = !campos.length;
+  $("campos").replaceChildren();
+  for (const etiqueta of campos) {
+    const fila = document.createElement("div"), nombre = document.createElement("dt"), valor = document.createElement("dd");
+    nombre.textContent = etiqueta;
+    valor.textContent = confirmados.has(etiqueta) ? "Confirmado" : "Sin preparar";
+    fila.append(nombre, valor);
+    $("campos").appendChild(fila);
+  }
+  if (r.siguiente_modulo !== "abrir_formulario_municipal") return;
+  const apertura = r.apertura_municipal;
+  aperturaMunicipal = {apertura, limite: setTimeout(() => recibirFormulario(apertura, []), 22000)};
+  if (document.documentElement.dataset.puentevozMunicipal !== "2") {
+    burbuja("Para ver el formulario aquí, activa o actualiza la extensión municipal de PuenteVoz.", "sistema");
+    recibirFormulario(apertura, []);
+    return;
+  }
+  document.dispatchEvent(new CustomEvent("puentevoz-abrir", {detail: {apertura, nombre: r.propuesta.nombre, url: r.url_portal}}));
 }
 
 // --- Conversión a WAV PCM16 mono 16 kHz (sin depender de ffmpeg en el servidor) ---
@@ -136,8 +195,7 @@ async function enviar() {
     const wav = await aWav(new Blob(trozos, { type: grabador.mimeType }));
     const d = await api("/api/sesiones/" + sesion + "/audio", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav });
     burbuja(d.transcripcion || "(no se ha entendido nada)", "usuario");
-    burbuja(d.respuesta.texto, "sistema", d.respuesta.url_portal,
-            d.respuesta.propuesta && d.respuesta.propuesta.tramite ? "Abrir página oficial" : undefined);
+    mostrarRespuesta(d.respuesta);
     ponerEstado("");
     if (vozActiva) hablar();
   } catch (e) { burbuja(e.message, "error"); ponerEstado(""); }

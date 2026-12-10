@@ -30,7 +30,8 @@ class Recomendador:
 
 class Portal:
     def localizar(self, propuesta):
-        return ResultadoLocalizacion("https://sede.policia.gob.es/p", "portal_localizado")
+        return ResultadoLocalizacion("https://sede.policia.gob.es/p", "formulario_verificado",
+                                   ("Nombre completo", "DNI", "Teléfono", "Correo electrónico"))
 
 
 def test_el_registro_se_oculta_solo_mientras_se_dictan_datos_y_cerrar_la_sesion_los_borra():
@@ -60,3 +61,51 @@ def test_el_registro_se_oculta_solo_mientras_se_dictan_datos_y_cerrar_la_sesion_
     assert vistos == [False, False, False, True, True]
     assert c.delete(f"/api/sesiones/{sid}", headers=CABECERAS).status_code == 204
     assert c.post(f"/api/sesiones/{sid}/audio", headers=CABECERAS, content=b"x").status_code == 404
+
+
+def test_formulario_municipal_devuelve_campos_y_prepara_borrador_en_la_app():
+    class Municipal:
+        def localizar(self, propuesta):
+            return ResultadoLocalizacion("https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4",
+                                         "listado_municipal")
+
+    beto = Beto()
+    dichos = iter(["quiero ir al circo", "sí", "abre el formulario", "abre el formulario",
+                   "Quisiera saber qué información hace falta poner en la ficha", "Le el formulario",
+                   "No veo la pantalla, ¿qué casillas salen?", "sí",
+                   "sí autorizo", "Ana", "correcto", "García", "correcto", "borra mis datos"])
+    gestor = Orquestador(beto, Recomendador(), extractor=Extractor(), localizador=Municipal(), recoger_datos=True)
+    c = TestClient(crear_app(lambda _: next(dichos), gestor, token="t", servir_web=False))
+    sid = c.post("/api/sesiones", headers=CABECERAS).json()["sesion_id"]
+    base = f"/api/sesiones/{sid}"
+
+    def turno(intencion="intencion_desconocida"):
+        beto.intencion = intencion
+        return c.post(base + "/audio", headers=CABECERAS, content=b"x").json()["respuesta"]
+
+    turno("solicitar_actividad")
+    assert turno("aceptar_actividad")["motivo"] == "listado_municipal"
+    apertura = turno()["apertura_municipal"]
+    assert turno()["motivo"] == "formulario_en_curso"
+    campos = ["Nombre*", "Primer apellido*", "Nacionalidad*"]
+    cuerpo = {"apertura": apertura, "campos": campos}
+    ruta = base + "/formulario-municipal"
+    assert c.post(ruta, json=cuerpo).status_code == 401
+    resultado = c.post(ruta, headers=CABECERAS, json=cuerpo).json()
+    assert resultado["campos_formulario"] == campos and resultado["url_portal"] is None
+    assert "Nombre, Primer apellido, Nacionalidad" in resultado["texto"]
+    assert c.post(ruta, headers=CABECERAS, json=cuerpo).status_code == 409
+    consulta = turno("consultar_campos_formulario")
+    assert consulta["motivo"] == "consultar_campos_formulario" and "Nacionalidad" in consulta["texto"]
+    assert turno()["motivo"] == "formulario_disponible"
+    assert turno("consultar_campos_formulario")["motivo"] == "consultar_campos_formulario"
+    assert turno()["estado"] == "espera_autorizacion_datos"
+    assert turno()["estado"] == "espera_dato"
+    assert turno()["campos_confirmados"] == []
+    assert turno()["campos_confirmados"] == ["Nombre*"]
+    turno()
+    listo = turno()
+    assert listo["estado"] == "datos_listos"
+    assert listo["campos_confirmados"] == ["Nombre*", "Primer apellido*"]
+    assert "Ana" not in str(listo) and "García" not in str(listo)
+    assert turno()["campos_confirmados"] == []

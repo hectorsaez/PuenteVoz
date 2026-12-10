@@ -11,15 +11,22 @@ import hmac
 import threading
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Annotated, Callable
+from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, StringConstraints
 
 from .depuracion import sensible
 
 WEB = Path(__file__).parent / "web"
 PREGUNTA_INICIAL = "¿En qué puedo ayudarte?"
+
+
+class FormularioMunicipal(BaseModel):
+    apertura: UUID
+    campos: list[Annotated[str, StringConstraints(max_length=100)]] = Field(max_length=40)
 
 
 class _Almacen:
@@ -102,6 +109,15 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
     def borrar_sesion(sesion_id: str):
         almacen.borrar(sesion_id)
 
+    @app.post("/api/sesiones/{sesion_id}/formulario-municipal", dependencies=[Depends(autorizar)])
+    def formulario_municipal(sesion_id: str, formulario: FormularioMunicipal):
+        s, cerrojo = almacen.obtener(sesion_id)
+        with cerrojo:
+            respuesta = gestor.recibir_formulario_municipal(s, str(formulario.apertura), tuple(formulario.campos))
+        if respuesta is None:
+            raise HTTPException(409, "La apertura del formulario ya no está activa.")
+        return respuesta.como_dict()
+
     # Solo se sintetiza la última respuesta de la sesión: el cliente no puede pedir texto arbitrario.
     @app.get("/api/sesiones/{sesion_id}/voz", dependencies=[Depends(autorizar)])
     def voz(sesion_id: str):
@@ -119,7 +135,7 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
 
     # Función síncrona: FastAPI la ejecuta en un hilo, así la inferencia no bloquea el servidor.
     @app.post("/api/sesiones/{sesion_id}/audio", dependencies=[Depends(autorizar)])
-    async def enviar_audio(sesion_id: str, request: Request):
+    async def enviar_audio(sesion_id: str, request: Request, response: Response):
         s, cerrojo = almacen.obtener(sesion_id)
         declarado = request.headers.get("content-length")
         if declarado and declarado.isdigit() and int(declarado) > max_bytes:
@@ -143,6 +159,7 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
                 return texto, gestor.procesar(s, texto)
 
         texto, respuesta = await run_in_threadpool(procesar)
+        response.headers["Cache-Control"] = "no-store"
         return {"transcripcion": texto, "respuesta": respuesta.como_dict()}
 
     if servir_web:

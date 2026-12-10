@@ -15,6 +15,7 @@
     "nombre": {"type": "string", "minLength": 1},
     "categoria": {"type": "string", "minLength": 1},
     "actividad_tipo_id": {"type": "string", "minLength": 1},
+    "peticiones_directas": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
     "tipo_oferta": {"enum": ["taller_curso", "actividad_fisica", "visita_cultural", "convocatoria_sociocultural"]},
     "descripcion": {"type": "string"},
     "entidad": {"type": "string"},

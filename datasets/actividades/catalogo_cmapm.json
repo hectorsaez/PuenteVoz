@@ -7430,6 +7430,13 @@
     "id": "cmapm_navidad_circo_2026",
     "actividad_tipo_id": "circo_navidad",
     "nombre": "Celebración intergeneracional de Navidad: circo Wonderland",
+    "peticiones_directas": [
+      "Quiero ir al circo",
+      "Quiero ir al circo en Valencia",
+      "Quiero ir al circo, por favor",
+      "Me gustaría ir al circo",
+      "Quiero apuntarme al circo"
+    ],
     "categoria": "Cultura, ocio y convivencia familiar",
     "descripcion": "Representación circense navideña y jornada de convivencia de personas mayores con sus nietos.",
     "direccion_sede": "Avenida de Pío Baroja, 82, València (frente al Bioparc)",

@@ -273,3 +273,19 @@ class PruebaLogErrorRecomendador(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_respuestas_distintas_sin_buscar():
+    clasificador = ClasificadorDoble()
+    recomendador = RecomendadorDoble()
+    gestor = Orquestador(clasificador, recomendador)
+    s = gestor.crear_sesion()
+    silencio = gestor.procesar(s, "")
+    clasificador.prediccion = Prediccion("solicitar_actividad", .4)
+    dudosa = gestor.procesar(s, "circo bonda")
+    clasificador.prediccion = Prediccion("intencion_desconocida", .99)
+    fuera = gestor.procesar(s, "enciende la luz")
+    assert [r.motivo for r in (silencio, dudosa, fuera)] == [
+        "texto_vacio", "confianza_insuficiente", "peticion_fuera_de_alcance"]
+    assert len({silencio.texto, dudosa.texto, fuera.texto}) == 3
+    assert not recomendador.llamadas

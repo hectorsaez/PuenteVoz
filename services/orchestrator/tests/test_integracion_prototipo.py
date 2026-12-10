@@ -34,10 +34,11 @@ class E5Doble:
     def __init__(self):
         self.actividades = cargar_catalogo(CATALOGO)
         self.llamadas = []
+        self.similitud_circo = .95
 
     def puntuar(self, peticion):
         self.llamadas.append(peticion)
-        return [.95 if a["id"] == CIRCO else .60 for a in self.actividades]
+        return [self.similitud_circo if a["id"] == CIRCO else .60 for a in self.actividades]
 
 
 def sistema(dia=10, *, portal_correcto=True):
@@ -71,6 +72,35 @@ def test_plazo_circo_bloqueado_fuera_de_fecha(dia, motivo):
     assert llamadas == []
 
 
+def test_peticion_directa_del_circo_con_similitud_baja():
+    gestor, _, motor, llamadas, _ = sistema()
+    motor.similitud_circo = .82
+    r = gestor.procesar(gestor.crear_sesion(), "Quiero ir al circo.")
+    assert r.estado == Estado.ESPERA_ACEPTACION and r.propuesta.id == CIRCO
+    assert llamadas == []
+
+    r = gestor.procesar(gestor.crear_sesion(), "Quiero ir al cine")
+    assert not r.propuesta and r.motivo == "abstencion_semantica"
+    assert "identificar la actividad" in r.texto
+
+
+@pytest.mark.parametrize("dia,motivo", [(6, "plazo_no_abierto"), (18, "plazo_cerrado")])
+def test_peticion_directa_respeta_el_plazo(dia, motivo):
+    gestor, _, motor, llamadas, _ = sistema(dia)
+    motor.similitud_circo = .82
+    r = gestor.procesar(gestor.crear_sesion(), "Quiero ir al circo")
+    assert r.motivo == motivo and not r.propuesta
+    assert llamadas == []
+
+
+def test_peticion_directa_respeta_filtros_y_rechazos():
+    gestor, _, motor, _, _ = sistema()
+    motor.similitud_circo = .82
+    buscador = gestor.recomendador
+    assert not buscador.buscar("Quiero ir al circo", {"edad": 59}, set()).propuesta
+    assert not buscador.buscar("Quiero ir al circo", {}, {"circo_navidad"}).propuesta
+
+
 def test_flujo_completo_con_extractor_y_portal():
     gestor, beto, motor, llamadas, circo = sistema()
     s = gestor.crear_sesion()
@@ -81,8 +111,8 @@ def test_flujo_completo_con_extractor_y_portal():
     beto.intencion = "aceptar_actividad"
     r = gestor.procesar(s, "Sí, gracias")
     assert r.estado == Estado.PORTAL_LOCALIZADO and r.url_portal == circo["url_tramite"]
-    assert r.siguiente_modulo == "mostrar_portal"
-    assert "No se ha enviado" in r.texto
+    assert r.siguiente_modulo is None and r.motivo == "listado_municipal"
+    assert "abre el formulario" in r.texto
     assert llamadas == [circo["url_fuente"], circo["url_tramite"]]
     assert gestor.procesar(s, "Sí").estado == Estado.PORTAL_LOCALIZADO
     assert len(llamadas) == 2  # La aceptación no repite la búsqueda.

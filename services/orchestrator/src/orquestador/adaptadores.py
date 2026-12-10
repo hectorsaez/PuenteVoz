@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-from .gestor import Prediccion, Propuesta, ResultadoBusqueda, ResultadoLocalizacion
+from .gestor import (CONSULTAR_CAMPOS, Prediccion, Propuesta, ResultadoBusqueda, ResultadoLocalizacion,
+                     normalizar_respuesta)
 
 
 INTENCIONES = {
@@ -19,6 +20,13 @@ INTENCIONES = {
     "autorizar_almacenamiento", "rechazar_almacenamiento", "autorizar_uso_datos",
     "rechazar_uso_datos", "cancelar_proceso", "intencion_desconocida",
 }
+PESOS_CONSULTA_FORMULARIO = Path(__file__).with_name("consulta_formulario.json")
+
+
+def rasgos_consulta_formulario(salida, entrada):
+    # La capa intermedia conserva rasgos que la capa final ajustada a las 13 clases puede perder.
+    mascara = (entrada["attention_mask"] * entrada["token_type_ids"]).unsqueeze(-1)
+    return (salida.hidden_states[8] * mascara).sum(dim=1) / mascara.sum(dim=1).clamp(min=1)
 
 
 def comprobar_checkpoint_beto(checkpoint: str | Path) -> Path:
@@ -55,13 +63,22 @@ class ClasificadorBETO:
         self.modelo.eval()
         if set(self.modelo.config.id2label.values()) != INTENCIONES:
             raise ValueError("El checkpoint de BETO no tiene las 13 etiquetas de PuenteVoz.")
+        consulta = json.loads(PESOS_CONSULTA_FORMULARIO.read_text(encoding="utf-8"))
+        self.pesos_consulta = torch.tensor(consulta["coeficientes"], dtype=torch.float32, device=dispositivo)
+        self.sesgo_consulta = consulta["sesgo"]
+        self.umbral_consulta = consulta["umbral"]
 
     def clasificar(self, texto: str, contexto: str) -> Prediccion:
         # Misma entrada por pares y longitud máxima del benchmark de BETO.
         entrada = self.tokenizador(contexto, texto, truncation=True, max_length=128,
                                    return_tensors="pt").to(self.dispositivo)
         with self.torch.inference_mode():
-            probs = self.modelo(**entrada).logits.softmax(-1)[0]
+            salida = self.modelo.bert(**entrada, output_hidden_states=True)
+            rasgos = rasgos_consulta_formulario(salida, entrada)
+            consulta = (rasgos @ self.pesos_consulta + self.sesgo_consulta).sigmoid().item()
+            if consulta >= self.umbral_consulta:
+                return Prediccion(CONSULTAR_CAMPOS, consulta)
+            probs = self.modelo.classifier(self.modelo.dropout(salida.pooler_output)).softmax(-1)[0]
             i = int(probs.argmax().item())
         return Prediccion(self.modelo.config.id2label[i], float(probs[i].item()))
 
@@ -158,31 +175,35 @@ class RecomendadorE5:
         referencia.sort(key=lambda t: -t[0])
         if not referencia:
             return ResultadoBusqueda(None, "sin_referencia" if disponibles else "sin_oferta_disponible")
-        tipo_top = referencia[0][1]["actividad_tipo_id"]
-        # No se ofrece una actividad alternativa simplemente porque la
-        # actividad solicitada esté cerrada. Se respeta el tipo mejor puntuado.
-        opciones = [(score, a) for score, a in referencia
-                    if a["actividad_tipo_id"] == tipo_top and a["id"] in ids_disponibles]
+        frase = normalizar_respuesta(peticion)
+        tipos_por_peticion = {
+            a["actividad_tipo_id"] for _, a in referencia
+            if any(frase == normalizar_respuesta(alias) for alias in a.get("peticiones_directas", ()))
+        }
+        coincidencia_directa = len(tipos_por_peticion) == 1
+        tipo_top = next(iter(tipos_por_peticion)) if coincidencia_directa else referencia[0][1]["actividad_tipo_id"]
+        # Se conserva el tipo identificado aunque no tenga una oferta abierta.
+        ofertas_tipo = [(score, a) for score, a in referencia if a["actividad_tipo_id"] == tipo_top]
+        opciones = [(score, a) for score, a in ofertas_tipo if a["id"] in ids_disponibles]
+        siguiente = next((v for v, a in referencia if a["actividad_tipo_id"] != tipo_top), None)
         if not opciones:
-            mejor_score, mejor = referencia[0]
-            siguiente = next((v for v, a in referencia if a["actividad_tipo_id"] != tipo_top), None)
-            # Solo informar de un plazo concreto cuando la identificación semántica
-            # del tipo de actividad supera los controles de confianza.
-            if siguiente is not None and mejor_score >= self.calibracion.umbral and mejor_score - siguiente >= self.calibracion.margen:
-                ofertas_tipo = [a for _, a in referencia if a["actividad_tipo_id"] == tipo_top]
+            mejor_score = ofertas_tipo[0][0]
+            tipo_identificado = coincidencia_directa or (
+                siguiente is not None and mejor_score >= self.calibracion.umbral
+                and mejor_score - siguiente >= self.calibracion.margen
+            )
+            if tipo_identificado:
                 try:
-                    if all(a.get("fecha_apertura_inscripcion") and hoy < date.fromisoformat(a["fecha_apertura_inscripcion"]) for a in ofertas_tipo):
+                    if all(a.get("fecha_apertura_inscripcion") and hoy < date.fromisoformat(a["fecha_apertura_inscripcion"]) for _, a in ofertas_tipo):
                         return ResultadoBusqueda(None, "plazo_no_abierto")
-                    if all(a.get("fecha_limite_inscripcion") and hoy > date.fromisoformat(a["fecha_limite_inscripcion"]) for a in ofertas_tipo):
+                    if all(a.get("fecha_limite_inscripcion") and hoy > date.fromisoformat(a["fecha_limite_inscripcion"]) for _, a in ofertas_tipo):
                         return ResultadoBusqueda(None, "plazo_cerrado")
                 except ValueError:
                     pass
             return ResultadoBusqueda(None, "mejor_tipo_no_disponible" if disponibles else "sin_oferta_disponible")
         score, a = opciones[0]
-        siguiente = next((v for v, otro in referencia
-                          if otro["actividad_tipo_id"] != tipo_top), None)
         margen = score - siguiente if siguiente is not None else 0.0
-        if score < self.calibracion.umbral or margen < self.calibracion.margen:
+        if not coincidencia_directa and (score < self.calibracion.umbral or margen < self.calibracion.margen):
             return ResultadoBusqueda(None, "abstencion_semantica")
         return ResultadoBusqueda(
             Propuesta(a["id"], tipo_top, a["nombre"], a.get("centro_nombre"),
@@ -221,7 +242,13 @@ class LocalizadorCatalogo:
         url = resultado.get("url")
         if resultado.get("accion") != "mostrar_portal" or not url or not url_autorizada(url, DOMINIOS):
             return ResultadoLocalizacion(None, resultado.get("motivo", "portal_no_verificado"))
-        return ResultadoLocalizacion(url, "portal_localizado")
+        return inspeccionar_propuesta(propuesta, url)
+
+
+def inspeccionar_propuesta(propuesta, url):
+    from resolver_pagina.formulario import inspeccionar
+    destino, motivo, campos = inspeccionar(propuesta.nombre, url)
+    return ResultadoLocalizacion(destino, motivo, campos)
 
 
 PREFIJO_WEB = "web:"
@@ -257,7 +284,7 @@ class RecomendadorWeb:
         ent = r.get("entidad") or {}
         return ResultadoBusqueda(
             Propuesta(tipo, tipo, r.get("titulo") or ent.get("evento") or url, None,
-                      ent.get("fecha"), url, r.get("url_inscripcion") or url,
+                      ent.get("fecha"), url, r.get("url_inscripcion"),
                       float(r.get("confianza", 0.0)),
                       ent.get("tipo") == "tramite_administrativo"),
             "propuesta",
@@ -275,7 +302,7 @@ class LocalizadorWeb:
         url = propuesta.url_tramite or propuesta.url_fuente
         if urlparse(url or "").scheme not in ("http", "https"):
             return ResultadoLocalizacion(None, "portal_no_verificado")
-        return ResultadoLocalizacion(url, "portal_localizado")
+        return inspeccionar_propuesta(propuesta, url)
 
 
 class RecomendadorCompuesto:
