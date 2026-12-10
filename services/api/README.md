@@ -78,6 +78,11 @@ En **Ajustes → Desarrollador → Añadir extensión temporal**, selecciona
 a la demo en localhost y al portal www.valencia.es cuando Safari te lo pida.
 Recarga la demo si estaba abierta. La instalación temporal caduca al salir de Safari o tras 24 horas.
 
+Si ya tenías una versión anterior, vuelve a cargar la carpeta de la extensión y recarga PuenteVoz.
+Comprueba que Safari muestra la versión **0.3.0**. El resultado correcto es que el borrador y sus
+campos aparezcan en PuenteVoz, no que la app te deje en un enlace. Si el portal pide iniciar sesión,
+no se leen ni se copian esos campos de acceso.
+
 En Chrome, abre `chrome://extensions`, activa **Modo de desarrollador**, pulsa **Cargar descomprimida**
 y selecciona `services/api/extension-municipal`. Si ya tenías la extensión instalada, recárgala
 desde el gestor de extensiones. Después recarga la demo.
@@ -85,7 +90,9 @@ Para reproducir el caso del catálogo, añade `--sin-web --port 8000` al comando
 El catálogo se consulta sin claves de búsqueda. La lectura del portal municipal requiere internet.
 
 En una conversación nueva, di «Me gustaría reservar invitaciones para el circo Wonderland en Valencia»,
-acepta la propuesta y di «abre el formulario». La extensión busca en una pestaña en segundo plano un
+acepta la propuesta y pide ver la solicitud, por ejemplo «Muéstrame aquí el impreso de inscripción».
+La intención se clasifica con BETO sin comparar la frase con una lista. PuenteVoz te pedirá una
+confirmación explícita: di «sí» para continuar. La extensión busca en una pestaña en segundo plano un
 único botón **Inscribirse** asociado a esa actividad. Solo devuelve campos si identifica la **Solicitud
 avanzada de inscripción** de la actividad. Abrir la solicitud puede iniciar una reserva temporal.
 

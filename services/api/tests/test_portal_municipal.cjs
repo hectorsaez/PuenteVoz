@@ -13,10 +13,12 @@ function boton(indice, texto) {
     closest: () => null, getClientRects: () => [1], click() { this.pulsaciones++; }
   };
 }
-async function abrir(botones, {enviada = false, titulo = "", campos = [], actividad = "", enlace = ""} = {}) {
+async function abrir(botones, {enviada = false, titulo = "", campos = [], actividad = "", enlace = "", contextoFormulario = "", contextoPanel = ""} = {}) {
   const nombre = "Celebración intergeneracional de Navidad: circo Wonderland";
   const mensajes = [];
   const visible = {getClientRects: () => [1]};
+  const panel = contextoPanel ? {...visible, innerText: contextoPanel, contains: form => form.enPanel === true} : null;
+
   const entorno = {
     URL, location: {origin: "https://www.valencia.es", href: "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4",
       assign: url => mensajes.push({tipo: "navegacion", url})},
@@ -28,12 +30,13 @@ async function abrir(botones, {enviada = false, titulo = "", campos = [], activi
       body: {},
       querySelectorAll: selector => {
         if (selector.includes("#carruseles")) return botones;
-        if (selector.startsWith("h1")) return titulo ? [{...visible, innerText: titulo}] : [];
+        if (selector.startsWith("h1")) return titulo ? [{...visible, innerText: titulo, closest: selector => selector === "form" ? null : panel}] : [];
         if (selector === "tr") return actividad ? [{...visible, innerText: actividad}] : [];
         if (selector === "a[href]") return enlace ? [{...visible, innerText: "Formulario de inscripción", href: enlace,
           closest: () => ({innerText: actividad})}] : [];
-        if (selector === "form") return [{...visible, querySelectorAll: () => campos.map(([etiqueta, type]) => ({
-          ...visible, type, labels: [{innerText: etiqueta}], getAttribute: () => null
+        if (selector === "form") return [{...visible, enPanel: !!panel, innerText: contextoFormulario, querySelectorAll: () => campos.map(([etiqueta, type, columna]) => ({
+          ...visible, type, labels: columna ? [] : [{innerText: etiqueta}], getAttribute: () => null,
+          closest: s => s === "td" ? {previousElementSibling: {querySelector: () => ({innerText: etiqueta})}} : null
         }))}];
         return [];
       }
@@ -90,7 +93,7 @@ test("devuelve la solicitud a la pestaña de PuenteVoz sin activar el portal", a
     }
   };
   vm.runInNewContext(codigoSesion, {chrome, URL});
-  const llamada = (msg, id, url) => new Promise(resolve => gestionar(msg, {tab: {id}, url, frameId: 0}, resolve));
+  const llamada = (msg, id, url, openerTabId) => new Promise(resolve => gestionar(msg, {tab: {id, openerTabId}, url, frameId: 0}, resolve));
   const app = "http://localhost:8000/", portal = "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4";
   const apertura = "12345678-0000-0000-0000-000000000001";
   assert.equal(await llamada({tipo: "abrir", apertura, nombre: "Circo", url: portal}, 10, app), true);
@@ -104,4 +107,33 @@ test("devuelve la solicitud a la pestaña de PuenteVoz sin activar el portal", a
   assert.equal(resultados[0][0], 10);
   assert.equal(resultados[0][1].apertura, apertura);
   assert.deepEqual(Array.from(resultados[0][1].campos), ["Nombre"]);
+
+  const destino = "https://www.valencia.es/apuntate-online/solicitud.xhtml";
+  assert.equal(await llamada({tipo: "abrir", apertura, nombre: "Circo", url: portal}, 10, app), true);
+  assert.equal(await llamada({tipo: "actividad"}, 30, destino, 20), null); // antes de confirmar la entrada
+  assert.equal(await llamada({tipo: "entrada"}, 20, portal), true);
+  assert.equal(await llamada({tipo: "actividad"}, 32, destino), null); // pestaña sin relación
+  assert.equal(await llamada({tipo: "actividad"}, 30, destino, 20).then(x => x.enviada), true);
+  assert.equal(await llamada({tipo: "actividad"}, 31, destino, 20), null); // segunda pestaña no adoptada
+  await llamada({tipo: "resultado", campos: []}, 20, portal); // el listado agota su espera
+  assert.equal(resultados.length, 1);
+  await llamada({tipo: "resultado", campos: ["Nombre", "Correo electrónico"]}, 30, destino, 20);
+  assert.deepEqual(Array.from(resultados[1][1].campos), ["Nombre", "Correo electrónico"]);
+  assert.deepEqual(pestañas.slice(-2), [20, 30]);
+});
+
+test("recupera un formulario con identidad en su propio contenedor y etiquetas junto al campo", async () => {
+  const mensajes = await abrir([], {enviada: true, actividad: "", titulo: "Solicitud avanzada de inscripción",
+    contextoFormulario: "Celebración de Navidad - circo Wonderland",
+    campos: [["Nombre*", "text"], ["Teléfono*", "text", "columna"]]});
+  assert.deepEqual(Array.from(mensajes.find(m => m.tipo === "resultado").campos), ["Nombre*", "Teléfono*"]);
+});
+
+test("lee la solicitud cuando la actividad está en el panel pero fuera del formulario", async () => {
+  const configuracion = {enviada: true, actividad: "", titulo: "Solicitud avanzada de inscripción",
+    contextoPanel: "Celebración de Navidad - circo Wonderland", campos: [["Nombre*", "text"], ["Teléfono*", "text", "columna"]]};
+  const resultado = (await abrir([], configuracion)).find(m => m.tipo === "resultado");
+  assert.deepEqual(Array.from(resultado.campos), ["Nombre*", "Teléfono*"]);
+  const ajeno = await abrir([], {...configuracion, contextoPanel:"Celebración de San Donís"});
+  assert.equal(ajeno.some(m => m.tipo === "resultado"), false);
 });

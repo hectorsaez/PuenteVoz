@@ -20,6 +20,13 @@ class ClasificadorRegistrado:
     def __init__(self, clasificador):
         self.clasificador = clasificador
 
+    def clasificar_apertura(self, texto: str, contexto: str):
+        clasificar = getattr(self.clasificador, "clasificar_apertura", None)
+        pred = clasificar(texto, contexto) if clasificar else None
+        if pred is not None:
+            logger.info("BETO %s %.2f", pred.intencion, pred.confianza)
+        return pred
+
     def clasificar(self, texto: str, contexto: str):
         p = self.clasificador.clasificar(texto, contexto)
         if sensible.get():

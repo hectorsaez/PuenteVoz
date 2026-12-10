@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-from .gestor import (CONSULTAR_CAMPOS, Prediccion, Propuesta, ResultadoBusqueda, ResultadoLocalizacion,
+from .gestor import (ABRIR_FORMULARIO, CONSULTAR_CAMPOS, Prediccion, Propuesta, ResultadoBusqueda, ResultadoLocalizacion,
                      normalizar_respuesta)
 
 
@@ -21,6 +21,7 @@ INTENCIONES = {
     "rechazar_uso_datos", "cancelar_proceso", "intencion_desconocida",
 }
 PESOS_CONSULTA_FORMULARIO = Path(__file__).with_name("consulta_formulario.json")
+PESOS_APERTURA_FORMULARIO = Path(__file__).with_name("apertura_formulario.json")
 
 
 def rasgos_consulta_formulario(salida, entrada):
@@ -67,6 +68,20 @@ class ClasificadorBETO:
         self.pesos_consulta = torch.tensor(consulta["coeficientes"], dtype=torch.float32, device=dispositivo)
         self.sesgo_consulta = consulta["sesgo"]
         self.umbral_consulta = consulta["umbral"]
+
+        apertura = json.loads(PESOS_APERTURA_FORMULARIO.read_text(encoding="utf-8"))
+        self.pesos_apertura = torch.tensor(apertura["coeficientes"], dtype=torch.float32, device=dispositivo)
+        self.sesgo_apertura = apertura["sesgo"]
+        self.umbral_apertura = apertura["umbral"]
+
+    def clasificar_apertura(self, texto: str, contexto: str) -> Prediccion | None:
+        entrada = self.tokenizador(contexto, texto, truncation=True, max_length=128,
+                                   return_tensors="pt").to(self.dispositivo)
+        with self.torch.inference_mode():
+            salida = self.modelo.bert(**entrada, output_hidden_states=True)
+            rasgos = rasgos_consulta_formulario(salida, entrada)
+            prob = (rasgos @ self.pesos_apertura + self.sesgo_apertura).sigmoid().item()
+        return Prediccion(ABRIR_FORMULARIO, prob) if prob >= self.umbral_apertura else None
 
     def clasificar(self, texto: str, contexto: str) -> Prediccion:
         # Misma entrada por pares y longitud máxima del benchmark de BETO.
@@ -311,11 +326,37 @@ class RecomendadorCompuesto:
     def __init__(self, principal, respaldo):
         self.principal, self.respaldo = principal, respaldo
 
+    @staticmethod
+    def _url_municipal(url):
+        u = urlparse(url or "")
+        if u.scheme == "https" and u.netloc.lower() in {"valencia.es", "www.valencia.es"}:
+            return u.path.rstrip("/"), u.query
+        return None
+
     def buscar(self, peticion, filtros, tipos_rechazados):
         r = self.principal.buscar(peticion, filtros, tipos_rechazados)
-        if r.propuesta is not None or r.motivo == "plazo_cerrado":
+        if r.motivo == "plazo_cerrado":
             return r
-        return self.respaldo.buscar(peticion, filtros, tipos_rechazados)
+        if r.propuesta is None:
+            return self.respaldo.buscar(peticion, filtros, tipos_rechazados)
+        p = r.propuesta
+        ficha = self._url_municipal(p.url_fuente)
+        entrada = self._url_municipal(p.url_tramite)
+        # Si la búsqueda solo trae la noticia, el catálogo puede aportar el destino,
+        # pero únicamente para esa misma URL oficial y con inscripción vigente.
+        if ficha and ficha[0] != "/apuntate-online/actividades.xhtml" and (
+                not p.url_tramite or entrada == ficha):
+            try:
+                local = self.respaldo.buscar(peticion, filtros, tipos_rechazados).propuesta
+                destino = self._url_municipal(local.url_tramite) if local else None
+                if (local and destino and destino[0] == "/apuntate-online/actividades.xhtml"
+                        and self._url_municipal(local.url_fuente) == ficha
+                        and self.respaldo.vigente(local, filtros)):
+                    return ResultadoBusqueda(replace(p, nombre=local.nombre, url_tramite=local.url_tramite), r.motivo)
+            except Exception:
+                # Si el catálogo no puede verificar el destino, sigue siendo solo una ficha.
+                pass
+        return r
 
     def vigente(self, propuesta, filtros):
         origen = self.principal if propuesta.tipo.startswith(PREFIJO_WEB) else self.respaldo

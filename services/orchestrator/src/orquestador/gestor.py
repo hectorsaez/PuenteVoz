@@ -107,6 +107,7 @@ class Sesion:
     url_portal: str | None = None
     campos_formulario: tuple[str, ...] = ()
     listado_municipal: bool = False
+    confirmacion_apertura: bool = False
     apertura_municipal: str | None = None
     # Datos personales dictados: solo en memoria y fuera del repr para no filtrarlos a un log.
     datos: dict[str, Any] = field(default_factory=dict, repr=False)
@@ -172,6 +173,9 @@ NEGATIVAS = {
 }
 CANCELACIONES = {"cancelar", "cancela", "quiero cancelar", "no quiero continuar"}
 CONSULTAR_CAMPOS = "consultar_campos_formulario"
+ABRIR_FORMULARIO = "abrir_formulario"
+# La clasificación nunca concede permiso para operar en el portal.
+CONFIRMACIONES_APERTURA = {"si", "si por favor", "si adelante", "confirmo", "si confirmo", "adelante"}
 
 
 class Orquestador:
@@ -218,6 +222,7 @@ class Orquestador:
         s.campos_formulario = ()
         s.listado_municipal = False
         s.apertura_municipal = None
+        s.confirmacion_apertura = False
         s.tipos_rechazados.clear()
         borrados = s.olvidar_datos()
         return self._responder(s, "De acuerdo, he cancelado la búsqueda. No se realizará ninguna inscripción."
@@ -252,6 +257,7 @@ class Orquestador:
         s.campos_formulario = ()
         s.listado_municipal = False
         s.apertura_municipal = None
+        s.confirmacion_apertura = False
         s.estado = Estado.ESPERA_PREFERENCIA
         try:
             resultado = self.recomendador.buscar(
@@ -318,7 +324,7 @@ class Orquestador:
             s.listado_municipal = localizacion.motivo == "listado_municipal"
             if s.listado_municipal:
                 return self._responder(s, "Puedo intentar traer el formulario aquí. El portal puede iniciar una reserva "
-                                       "temporal al abrirlo. Si quieres continuar, di «abre el formulario».",
+                                       "temporal al abrirlo. Puedes pedirme que te muestre el formulario.",
                                        "listado_municipal")
             elif localizacion.motivo == "requiere_identificacion":
                 texto = "El portal pide iniciar sesión para continuar."
@@ -508,23 +514,28 @@ class Orquestador:
         if literal in CANCELACIONES:
             return self._cancelar(s)
         if literal in BORRAR_DATOS:
+            s.confirmacion_apertura = False
             return self._borrar_datos(s)
         # Una negativa inequívoca nunca se convierte en una aceptación aunque
         # BETO cometa un error. No otorga permisos ni inicia una inscripción.
         if s.estado == Estado.ESPERA_ACEPTACION and literal in NEGATIVAS:
             return self._rechazar(s)
+        municipal = s.estado == Estado.PORTAL_LOCALIZADO and s.listado_municipal
+        if s.confirmacion_apertura:
+            # La confirmación solo vale en el turno inmediatamente posterior a la pregunta.
+            s.confirmacion_apertura = False
+            if municipal and not s.apertura_municipal and literal in CONFIRMACIONES_APERTURA:
+                s.apertura_municipal = str(uuid4())
+                return self._responder(s, "Estoy buscando el formulario para mostrarlo aquí.",
+                                       "listado_municipal", "abrir_formulario_municipal")
+            if municipal and (literal in NEGATIVAS or empieza_por_no(literal)):
+                return self._responder(s, "De acuerdo. No he abierto el formulario.", "apertura_rechazada")
         if not literal:
             return self._responder(s, "No he oído bien lo que has dicho. ¿Puedes repetirlo?", "texto_vacio")
         if s.estado in ESTADOS_DATOS:
             return self._procesar_datos(s, texto, literal)
-        if (s.estado == Estado.PORTAL_LOCALIZADO and s.listado_municipal and
-                literal in {"abre el formulario", "abrir el formulario", "abre formulario", "abreme el formulario",
-                            "abre el formulario por favor", "quiero abrir el formulario"}):
-            if s.apertura_municipal:
-                return self._responder(s, "Sigo buscando el formulario municipal.", "formulario_en_curso")
-            s.apertura_municipal = str(uuid4())
-            return self._responder(s, "Estoy buscando el formulario para mostrarlo aquí.",
-                                   "listado_municipal", "abrir_formulario_municipal")
+        if municipal and (literal in NEGATIVAS or empieza_por_no(literal)):
+            return self._responder(s, "De acuerdo. No iniciaré otra apertura.", "apertura_rechazada")
         oferta_datos = self.recoger_datos and s.estado == Estado.PORTAL_LOCALIZADO and bool(self._campos_compatibles(s))
         if oferta_datos and literal in AFIRMATIVAS:
             return self._pedir_autorizacion(s)
@@ -532,12 +543,23 @@ class Orquestador:
             return self._responder(s, "De acuerdo, no te pediré ningún dato. Puedes revisar el formulario.",
                                    "datos_rechazados")
         try:
-            pred = self.clasificador.clasificar(texto, s.pregunta)
+            apertura = getattr(self.clasificador, "clasificar_apertura", None) if municipal else None
+            pred = (apertura(texto, s.pregunta) if apertura else None)
+            if pred is None:
+                pred = self.clasificador.clasificar(texto, s.pregunta)
         except Exception:
             return self._responder(s, "Ahora mismo no he podido interpretar la petición. ¿Lo intentamos otra vez?", "error_clasificador")
         if (not math.isfinite(pred.confianza) or not 0 <= pred.confianza <= 1
                 or pred.confianza < self.confianza_minima):
             return self._responder(s, "No estoy seguro de qué necesitas. ¿Puedes decirlo con otras palabras?", "confianza_insuficiente")
+        if pred.intencion == ABRIR_FORMULARIO:
+            if not municipal:
+                return self._responder(s, "No hay un formulario municipal pendiente de abrir.", "sin_apertura_pendiente")
+            if s.apertura_municipal:
+                return self._responder(s, "Sigo buscando el formulario municipal.", "formulario_en_curso")
+            s.confirmacion_apertura = True
+            return self._responder(s, "¿Confirmas que abra el formulario? Puede iniciar una reserva temporal. "
+                                   "No se enviará ninguna solicitud. Responde sí o no.", "confirmar_apertura")
         if pred.intencion == CONSULTAR_CAMPOS:
             return self._consultar_campos(s)
         if oferta_datos and empieza_por_no(literal):
@@ -561,7 +583,7 @@ class Orquestador:
                 return self._responder(s, "El borrador está disponible para revisar." + self._oferta(s),
                                        "formulario_disponible")
             if s.listado_municipal:
-                return self._responder(s, "Si quieres revisar el formulario aquí, di «abre el formulario».",
+                return self._responder(s, "Puedes pedirme que te enseñe aquí la solicitud de inscripción.",
                                        "listado_municipal")
             return self._responder(s, "Ya tienes el portal de inscripción. No se ha enviado ninguna solicitud.",
                                    "portal_ya_localizado")

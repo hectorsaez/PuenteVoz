@@ -70,7 +70,7 @@ def test_formulario_municipal_devuelve_campos_y_prepara_borrador_en_la_app():
                                          "listado_municipal")
 
     beto = Beto()
-    dichos = iter(["quiero ir al circo", "sí", "abre el formulario", "abre el formulario",
+    dichos = iter(["quiero ir al circo", "sí", "Muéstrame la solicitud aquí", "sí", "Abre el formulario",
                    "Quisiera saber qué información hace falta poner en la ficha", "Le el formulario",
                    "No veo la pantalla, ¿qué casillas salen?", "sí",
                    "sí autorizo", "Ana", "correcto", "García", "correcto", "borra mis datos"])
@@ -85,8 +85,11 @@ def test_formulario_municipal_devuelve_campos_y_prepara_borrador_en_la_app():
 
     turno("solicitar_actividad")
     assert turno("aceptar_actividad")["motivo"] == "listado_municipal"
+    confirmacion = turno("abrir_formulario")
+    assert confirmacion["motivo"] == "confirmar_apertura" and not confirmacion["apertura_municipal"]
     apertura = turno()["apertura_municipal"]
-    assert turno()["motivo"] == "formulario_en_curso"
+    assert apertura
+    assert turno("abrir_formulario")["motivo"] == "formulario_en_curso"
     campos = ["Nombre*", "Primer apellido*", "Nacionalidad*"]
     cuerpo = {"apertura": apertura, "campos": campos}
     ruta = base + "/formulario-municipal"

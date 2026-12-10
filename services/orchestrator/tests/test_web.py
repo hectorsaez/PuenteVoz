@@ -156,5 +156,49 @@ def test_abrir_formulario_municipal_por_voz():
     beto.intencion = "aceptar_actividad"
     oferta = gestor.procesar(s, "sí")
     assert oferta.motivo == "listado_municipal" and not oferta.campos_formulario
-    apertura = gestor.procesar(s, "abre el formulario")
+    beto.intencion = "abrir_formulario"
+    peticion = gestor.procesar(s, "¿Puedes enseñarme la hoja que habría que rellenar?")
+    assert peticion.motivo == "confirmar_apertura" and not peticion.apertura_municipal
+    negativa = gestor.procesar(s, "No, todavía no.")
+    assert negativa.motivo == "apertura_rechazada" and not negativa.apertura_municipal
+    # Afirmar una vez rechazada la apertura no la autoriza.
+    beto.intencion = "intencion_desconocida"
+    assert not gestor.procesar(s, "sí").apertura_municipal
+    beto.intencion = "abrir_formulario"
+    assert gestor.procesar(s, "Pon en pantalla el impreso.").motivo == "confirmar_apertura"
+    apertura = gestor.procesar(s, "sí")
     assert apertura.siguiente_modulo == "abrir_formulario_municipal" and apertura.url_portal == url
+    repetida = gestor.procesar(s, "Enséñame otra vez la solicitud.")
+    assert repetida.motivo == "formulario_en_curso" and repetida.siguiente_modulo is None
+    assert repetida.apertura_municipal == apertura.apertura_municipal
+
+
+def test_noticia_municipal_en_web_conduce_al_formulario_de_la_misma_ficha():
+    fuente = "https://www.valencia.es/cas/mayores/inicio/-/content/circo-actividades-personas-mayores"
+    portal = "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4"
+    canonica = Propuesta("c1", "circo_navidad", "Celebración de Navidad: circo Wonderland",
+                          None, "2026-12-28", fuente, portal, .9)
+    beto = BETODoble()
+    recomendado = RecomendadorCompuesto(RecomendadorWeb(ResolverDoble(web(url=fuente))),
+                                         RespaldoDoble(ResultadoBusqueda(canonica, "propuesta")))
+    g = Orquestador(beto, recomendado, localizador=LocalizadorWeb(), reloj=lambda: date(2026, 12, 10))
+    s = g.crear_sesion()
+    g.procesar(s, "quiero ir al circo")
+    beto.intencion = "aceptar_actividad"
+    oferta = g.procesar(s, "sí")
+    assert oferta.motivo == "listado_municipal" and oferta.url_portal == portal
+    beto.intencion = "abrir_formulario"
+    assert g.procesar(s, "Quisiera ver el impreso de alta aquí.").motivo == "confirmar_apertura"
+    apertura = g.procesar(s, "sí, por favor")
+    r = g.recibir_formulario_municipal(s, apertura.apertura_municipal, ("Nombre*", "Correo electrónico"))
+    assert r.motivo == "formulario_verificado" and r.url_portal is None
+    assert r.campos_formulario == ("Nombre*", "Correo electrónico")
+
+
+def test_no_usa_el_portal_de_otra_actividad_aunque_la_web_sea_municipal():
+    otra = Propuesta("c2", "curso", "Curso", None, None, "https://www.valencia.es/curso",
+                      "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4", .9)
+    fuente = "https://www.valencia.es/circo"
+    r = RecomendadorCompuesto(RecomendadorWeb(ResolverDoble(web(url=fuente))),
+                             RespaldoDoble(ResultadoBusqueda(otra, "propuesta"))).buscar("circo", {}, set())
+    assert r.propuesta.url_fuente == fuente and r.propuesta.url_tramite is None

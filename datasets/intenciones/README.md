@@ -55,3 +55,21 @@ PYTHONPATH=services/orchestrator/src uv run --with transformers --with torch \
 
 El script exporta los coeficientes que carga `ClasificadorBETO`. Si se cambia de
 checkpoint, vuelve a entrenar la cabeza sobre el nuevo encoder.
+
+
+## Apertura del formulario
+
+La intención «abrir formulario» usa una cabeza sobre BETO congelado, solo si hay un formulario
+municipal pendiente. El CSV `apertura_formulario.csv` se usa para entrenamiento y validación,
+no se carga durante el diálogo. En producción se usa la frase y el contexto, y la intención
+detectada solo solicita confirmación. Solo el siguiente turno afirmativo autoriza abrir el portal.
+El modelo base de trece intenciones y la cabeza para leer campos no se reentrenan.
+
+```bash
+PYTHONPATH=services/orchestrator/src uv run --with transformers --with torch \
+  python datasets/intenciones/entrenar_apertura_formulario.py
+```
+
+En la prueba reservada se reconocieron 20 de 27 pares de frase y contexto. Ninguno
+de los 48 negativos fue marcado como petición de apertura. Es una prueba pequeña, no
+una garantía en conversación real.

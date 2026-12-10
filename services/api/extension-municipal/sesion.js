@@ -4,8 +4,28 @@ const listado = new URL("actividades.xhtml", portal);
 const trabajos = extensionMunicipal.storage.session;
 
 async function retirar(id) {
-  await trabajos.remove(String(id));
-  await extensionMunicipal.tabs.remove(id).catch(() => {});
+  const clave = String(id);
+  const trabajo = (await trabajos.get(clave))[clave];
+  await trabajos.remove(clave);
+  const ids = [id, trabajo?.hija].filter(Number.isInteger);
+  await Promise.all(ids.map(tab => extensionMunicipal.tabs.remove(tab).catch(() => {})));
+}
+
+// Una solicitud puede continuar en la misma pestaña o en una hija abierta por el portal.
+async function trabajoMunicipal(emisor, tipo) {
+  const id = String(emisor.tab.id);
+  const directo = (await trabajos.get(id))[id];
+  if (directo) return {id, trabajo: directo};
+  if (!Number.isInteger(emisor.tab.openerTabId)) return null;
+  const padre = String(emisor.tab.openerTabId);
+  const trabajo = (await trabajos.get(padre))[padre];
+  if (!trabajo?.enviada || (trabajo.hija != null && trabajo.hija !== emisor.tab.id)) return null;
+  if (trabajo.hija == null) {
+    if (tipo !== "actividad") return null;
+    trabajo.hija = emisor.tab.id;
+    await trabajos.set({[padre]: trabajo});
+  }
+  return {id: padre, trabajo};
 }
 
 async function mensaje(msg, emisor) {
@@ -35,9 +55,9 @@ async function mensaje(msg, emisor) {
     return null;
   }
   if (origen.origin !== listado.origin || !origen.pathname.startsWith("/apuntate-online/")) return null;
-  const id = String(emisor.tab.id);
-  const trabajo = (await trabajos.get(id))[id];
-  if (!trabajo) return null;
+  const coincidencia = await trabajoMunicipal(emisor, msg.tipo);
+  if (!coincidencia) return null;
+  const {id, trabajo} = coincidencia;
   if (msg.tipo === "actividad") return {nombre: trabajo.nombre, enviada: trabajo.enviada, continuada: trabajo.continuada};
   if (msg.tipo === "entrada" && !trabajo.enviada && origen.pathname === listado.pathname) {
     trabajo.enviada = true;
@@ -52,14 +72,19 @@ async function mensaje(msg, emisor) {
   if (msg.tipo === "resultado" && Array.isArray(msg.campos)) {
     const campos = trabajo.enviada
       ? msg.campos.filter(c => typeof c === "string" && c.length <= 100).slice(0, 40) : [];
-    await retirar(emisor.tab.id);
+    // Un temporizador del listado no debe cancelar una solicitud ya abierta en su hija.
+    if (!campos.length && trabajo.hija != null && trabajo.hija !== emisor.tab.id) return null;
+    await retirar(Number(id));
     await extensionMunicipal.tabs.sendMessage(trabajo.origen, {tipo: "formulario", apertura: trabajo.apertura, campos}).catch(() => {});
   }
   return null;
 }
 
+let pendiente = Promise.resolve();
 extensionMunicipal.runtime.onMessage.addListener((msg, emisor, respuesta) => {
-  mensaje(msg, emisor).then(respuesta, () => respuesta(null));
+  const turno = pendiente.then(() => mensaje(msg, emisor));
+  pendiente = turno.catch(() => {});
+  turno.then(respuesta, () => respuesta(null));
   return true;
 });
 extensionMunicipal.tabs.onRemoved.addListener(async id => {

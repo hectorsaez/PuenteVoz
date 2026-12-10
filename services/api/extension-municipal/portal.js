@@ -23,24 +23,47 @@ function textoFicha(boton) {
   }
   return ficha.innerText;
 }
+function etiquetaDeCampo(el) {
+  const referencias = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
+  const local = el.closest?.(".ui-selectonemenu,.ui-selectonebutton,[id$=':panelccInputText'],.ui-field") ??
+    el.closest?.("td")?.previousElementSibling;
+  const texto = el.labels?.[0]?.innerText || el.getAttribute("aria-label") ||
+    referencias.map(id => document.getElementById(id)?.innerText || "").join(" ") ||
+    local?.querySelector?.("label,.label")?.innerText || local?.innerText || "";
+  const etiqueta = texto.replace(/\s+/g, " ").trim().slice(0, 100);
+  if (!etiqueta || /contrase(?:n|ñ)a|captcha|localizador|usuario|solicitante$/.test(
+    normalizar(etiqueta.replace(/\*$/, "").trim()))) return "";
+  return etiqueta;
+}
+
 function camposDeSolicitud(nombre) {
-  const titulo = [...document.querySelectorAll("h1,h2,h3,h4,legend,.ui-panel-title,.ui-fieldset-legend,.ui-dialog-title,[role=heading]")]
-    .find(el => esVisible(el) && /^solicitud avanzada de inscripcion\b/.test(normalizar(el.innerText.trim())));
-  const actividad = [...document.querySelectorAll("tr")].some(el => esVisible(el) && coincide(nombre, el.innerText));
-  if (!titulo || !actividad) return [];
-  // El portal también incluye formularios de acceso y de consulta de inscripciones.
-  const candidatos = [...document.querySelectorAll("form")].filter(esVisible).map(form =>
-    [...form.querySelectorAll("input,select,textarea")].filter(el =>
-      esVisible(el) && !el.disabled && !el.readOnly &&
-      !["hidden", "password", "file", "submit", "button", "reset", "image", "search", "radio", "checkbox"].includes(el.type)
-    ).map(el => {
-      const referencias = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
-      const etiqueta = el.labels?.[0]?.innerText || el.getAttribute("aria-label") ||
-        referencias.map(id => document.getElementById(id)?.innerText || "").join(" ") ||
-        el.closest("table")?.querySelector(".label")?.innerText || "";
-      return etiqueta.replace(/\s+/g, " ").trim().slice(0, 100);
-    }).filter(e => e && !/contrasena|captcha|localizador|usuario|solicitante$/.test(normalizar(e.replace(/\*$/, "").trim())))
-  ).filter(campos => campos.some(e => /^nombre\b/.test(normalizar(e))) &&
+  const titulos = [...document.querySelectorAll("h1,h2,h3,h4,legend,.ui-panel-title,.ui-fieldset-legend,.ui-dialog-title,[role=heading],[id$='_title'],strong,b")]
+    .filter(el => esVisible(el) && /^(?:solicitud avanzada de inscripcion|sollicitud avancada d.inscripcio)\b/.test(
+      normalizar(el.innerText.trim())));
+  if (!titulos.length) return [];
+  const actividadEnResumen = [...document.querySelectorAll("tr")].some(el => esVisible(el) && coincide(nombre, el.innerText));
+  const actividadEnEncabezado = [...document.querySelectorAll("h1,h2,h3,h4,legend,.ui-panel-title,.ui-fieldset-legend,[role=heading]")]
+    .some(el => esVisible(el) && coincide(nombre, el.innerText));
+  const ligados = new Set(titulos.map(t => t.closest?.("form")).filter(Boolean));
+  const paneles = new Set(titulos.map(t => t.closest?.(
+    "section,fieldset,[role=dialog],.ui-dialog,.ui-panel,.ui-fieldset")).filter(Boolean));
+  const candidatos = [...document.querySelectorAll("form")].filter(form => {
+    if (!esVisible(form) || (ligados.size && !ligados.has(form))) return false;
+    // Algunos portales dejan el nombre de la actividad junto al título, fuera de <form>.
+    const relacionados = [...paneles].filter(panel => panel.contains(form) && esVisible(panel));
+    if (paneles.size && !ligados.has(form) && !relacionados.length) return false;
+    const actividadEnPanel = relacionados.some(panel => coincide(nombre, panel.innerText || ""));
+    if (!actividadEnResumen && !actividadEnEncabezado && !actividadEnPanel &&
+        !coincide(nombre, form.innerText || "")) return false;
+    if (form.querySelector && [...form.querySelectorAll("input[type=password]")].some(esVisible)) return false;
+    return true;
+  }).map(form => [...form.querySelectorAll("input,select,textarea")].filter(el => {
+    if (el.disabled || el.readOnly ||
+        ["hidden", "password", "file", "submit", "button", "reset", "image", "search", "radio", "checkbox"].includes(el.type)) return false;
+    const menu = el.tagName === "SELECT" && el.closest?.(".ui-selectonemenu");
+    return esVisible(el) || (menu && esVisible(menu));
+  }).map(etiquetaDeCampo).filter(Boolean)).filter(campos =>
+    campos.some(e => /^nombre\b/.test(normalizar(e))) &&
     campos.some(e => /\b(?:nif|dni|telefono|correo)\b/.test(normalizar(e))));
   return candidatos.length === 1 ? [...new Set(candidatos[0])].slice(0, 40) : [];
 }
@@ -103,7 +126,7 @@ async function abrirActividad() {
   }
   const observador = new MutationObserver(revisar);
   const temporizador = setTimeout(() => terminar([]), 16000);
-  observador.observe(document.body, {subtree: true, childList: true, attributes: true});
+  observador.observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true});
   await revisar();
 }
 abrirActividad();
