@@ -120,6 +120,10 @@ class Whisper:
         r=self.modelo.transcribe(x,language="es",task="transcribe",fp16=self.dispositivo=="cuda",
                                  temperature=0,beam_size=self.beam_size,condition_on_previous_text=False,
                                  initial_prompt=self.prompt,verbose=None)
+        segmentos = r.get("segments") or []
+        if segmentos and all(s.get("no_speech_prob", 0) > .6 and s.get("avg_logprob", 0) < -1
+                             for s in segmentos):
+            return ""
         texto=r["text"].strip()
         return "" if es_eco_del_prompt(texto,self.prompt) else texto
 
@@ -161,6 +165,8 @@ class STT:
         x=audio_mono(audio,frecuencia)
         if len(x)/SR>self.max_segundos:
             raise ValueError("Audio supera el límite de duración; segmentar antes de transcribir.")
+        if np.max(np.abs(x)) < 1e-5:
+            return ""
         return self.modelo.transcribir(x)
 
     def transcribir_archivo(self,origen):

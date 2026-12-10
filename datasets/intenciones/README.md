@@ -37,3 +37,21 @@ el equipo obtuvo 97,75 % de exactitud (87/89) y F1 macro 97,71 %;
 hubo una autorización incorrecta. Son resultados históricos de desarrollo,
 no una nueva ejecución ni una garantía en diálogos reales. El checkpoint
 ajustado y el ZIP original de métricas no estaban en el directorio migrado.
+
+## Consulta de campos de un formulario
+
+`consulta_formulario.csv` amplía el clasificador con `consultar_campos_formulario`.
+Contiene ejemplos positivos y peticiones parecidas que corresponden a otra acción.
+Las particiones se asignan por frase y cada frase se combina con distintos contextos
+del diálogo. La cabeza lineal se entrena sobre las representaciones del BETO ajustado
+y utiliza el CSV v2 como fuente adicional de negativos.
+
+Desde la raíz, con el checkpoint y las dependencias de BETO instalados:
+
+```bash
+PYTHONPATH=services/orchestrator/src uv run --with transformers --with torch \
+  python datasets/intenciones/entrenar_consulta_formulario.py
+```
+
+El script exporta los coeficientes que carga `ClasificadorBETO`. Si se cambia de
+checkpoint, vuelve a entrenar la cabeza sobre el nuevo encoder.

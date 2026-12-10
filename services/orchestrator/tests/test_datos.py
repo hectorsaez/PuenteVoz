@@ -33,7 +33,8 @@ class Recomendador:
 
 class Portal:
     def localizar(self, propuesta):
-        return ResultadoLocalizacion("https://sede.policia.gob.es/p", "portal_localizado")
+        return ResultadoLocalizacion("https://sede.policia.gob.es/p", "formulario_verificado",
+                                   ("Nombre completo", "DNI", "Teléfono", "Correo electrónico"))
 
 
 @pytest.fixture

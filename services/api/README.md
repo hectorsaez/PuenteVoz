@@ -69,3 +69,35 @@ Usan dobles de STT y orquestador: no requieren modelos, red ni micrófono. La in
 del navegador (captura de micrófono, conversión a WAV) no tiene tests automáticos y
 conviene probarla en un móvil real. En particular, la reproducción automática de la voz
 depende de las políticas del navegador (iOS es el más estricto).
+
+### Prueba del formulario municipal en Safari o Chrome para Mac
+
+En Safari, ve a **Safari → Ajustes → Avanzado** y activa las funciones para desarrolladores web.
+En **Ajustes → Desarrollador → Añadir extensión temporal**, selecciona
+`services/api/extension-municipal`. Activa PuenteVoz en **Extensiones** y permite el acceso
+a la demo en localhost y al portal www.valencia.es cuando Safari te lo pida.
+Recarga la demo si estaba abierta. La instalación temporal caduca al salir de Safari o tras 24 horas.
+
+En Chrome, abre `chrome://extensions`, activa **Modo de desarrollador**, pulsa **Cargar descomprimida**
+y selecciona `services/api/extension-municipal`. Si ya tenías la extensión instalada, recárgala
+desde el gestor de extensiones. Después recarga la demo.
+Para reproducir el caso del catálogo, añade `--sin-web --port 8000` al comando de arranque.
+El catálogo se consulta sin claves de búsqueda. La lectura del portal municipal requiere internet.
+
+En una conversación nueva, di «Me gustaría reservar invitaciones para el circo Wonderland en Valencia»,
+acepta la propuesta y di «abre el formulario». La extensión busca en una pestaña en segundo plano un
+único botón **Inscribirse** asociado a esa actividad. Solo devuelve campos si identifica la **Solicitud
+avanzada de inscripción** de la actividad. Abrir la solicitud puede iniciar una reserva temporal.
+
+El **Borrador de inscripción** aparece en PuenteVoz y el asistente anuncia sus primeros campos.
+Di «dime qué datos pide el formulario» para oír la lista completa. Si aceptas la ayuda y autorizas
+el uso de datos, el asistente pide y confirma los campos
+compatibles uno a uno. Los valores confirmados se conservan en memoria en la sesión de PuenteVoz.
+El Ayuntamiento recibe únicamente la apertura de la ficha y la solicitud inicial del portal. El
+borrador no se copia al portal ni se envía como inscripción. Si el portal pide identificación o la
+solicitud es ambigua, PuenteVoz detiene la apertura.
+
+Para comprobar otros formularios públicos en los dominios admitidos, añade `--with playwright` a
+`uv run` en el arranque e instala Chromium con `uv run --with playwright playwright install chromium`.
+PuenteVoz muestra los campos que ha logrado identificar. Cuando solo ha localizado una página,
+la identifica como tal.

@@ -14,6 +14,9 @@ CAMPOS_SOLICITUD = (
     ("dni", "tu DNI", "¿Cuál es tu DNI? Puedes decirlo con números y la letra.", "DNI"),
     ("telefono", "tu teléfono", "¿Cuál es tu teléfono de contacto?", "teléfono"),
     ("email", "tu correo electrónico", "¿Cuál es tu correo electrónico? Puedes decir arroba y punto.", "correo"),
+    ("nombre", "tu nombre", "¿Cuál es tu nombre de pila?", "nombre"),
+    ("primer_apellido", "tu primer apellido", "¿Cuál es tu primer apellido?", "primer apellido"),
+    ("segundo_apellido", "tu segundo apellido", "¿Cuál es tu segundo apellido?", "segundo apellido"),
 )
 
 # Frases normalizadas (sin tildes ni puntuación, en minúsculas).

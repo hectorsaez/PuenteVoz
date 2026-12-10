@@ -131,3 +131,30 @@ class PruebasFlujo(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_solo_ficha_no_inicia_recogida():
+    from extractor import Extractor
+    beto = BETODoble()
+    gestor = Orquestador(beto, RecomendadorWeb(ResolverDoble(web())), extractor=Extractor(),
+                         localizador=LocalizadorWeb(), recoger_datos=True)
+    s = gestor.crear_sesion()
+    gestor.procesar(s, "Quiero ir al circo")
+    beto.intencion = "aceptar_actividad"
+    r = gestor.procesar(s, "sí")
+    assert r.url_portal == URL and not r.campos_formulario and r.motivo == "solo_pagina"
+    assert gestor.procesar(s, "sí").estado == Estado.PORTAL_LOCALIZADO
+
+
+def test_abrir_formulario_municipal_por_voz():
+    url = "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4"
+    beto = BETODoble()
+    gestor = Orquestador(beto, RecomendadorWeb(ResolverDoble(web(url_inscripcion=url))),
+                         localizador=LocalizadorWeb())
+    s = gestor.crear_sesion()
+    gestor.procesar(s, "quiero ir al circo")
+    beto.intencion = "aceptar_actividad"
+    oferta = gestor.procesar(s, "sí")
+    assert oferta.motivo == "listado_municipal" and not oferta.campos_formulario
+    apertura = gestor.procesar(s, "abre el formulario")
+    assert apertura.siguiente_modulo == "abrir_formulario_municipal" and apertura.url_portal == url

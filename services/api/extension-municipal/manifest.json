@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "PuenteVoz · Formularios municipales",
+  "version": "0.2.0",
+  "description": "Identifica el formulario municipal y devuelve sus campos a PuenteVoz.",
+  "permissions": ["storage"],
+  "background": {"service_worker": "sesion.js"},
+  "content_scripts": [
+    {"matches": ["http://localhost/*", "http://127.0.0.1/*"], "js": ["cliente.js"]},
+    {"matches": ["https://www.valencia.es/apuntate-online/*"], "js": ["portal.js"]}
+  ]
+}

@@ -1,0 +1,169 @@
+particion,consulta,texto
+entrenamiento,1,Lee el formulario.
+entrenamiento,1,¿Qué campos pide el formulario?
+entrenamiento,1,Dime qué datos pide el formulario.
+entrenamiento,1,Repíteme los campos.
+entrenamiento,1,¿Cuáles son las casillas que hay que rellenar?
+entrenamiento,1,Me gustaría saber la información que solicita ese impreso.
+entrenamiento,1,¿Qué información lleva la solicitud?
+entrenamiento,1,Enumera todos los campos que has encontrado.
+entrenamiento,1,¿Qué me van a preguntar en la inscripción?
+entrenamiento,1,Me puedes leer lo que hay que poner.
+entrenamiento,1,¿Qué casillas aparecen en el borrador?
+entrenamiento,1,Quiero que me digas la lista de datos necesarios.
+entrenamiento,1,¿Puedes decirme lo que piden para rellenarlo?
+entrenamiento,1,Dime los datos que solicita la página.
+entrenamiento,1,¿Qué pide el impreso para inscribirse?
+entrenamiento,1,¿Qué apartados tiene esa solicitud?
+entrenamiento,1,Quería oír todos los campos.
+entrenamiento,1,¿Hay que poner nombre o qué otros datos exige?
+entrenamiento,1,Léeme las preguntas que trae la ficha.
+entrenamiento,1,No veo bien la pantalla. ¿Me dices qué información exige el formulario?
+entrenamiento,1,¿Me lees los nombres de las casillas?
+entrenamiento,1,¿Qué tengo que escribir en cada apartado?
+entrenamiento,1,¿Me puedes explicar qué datos debo tener a mano para rellenar eso?
+entrenamiento,1,¿Qué te pide la hoja?
+entrenamiento,1,Por favor dime todos los campos de la inscripción.
+entrenamiento,1,Le el formulario.
+entrenamiento,1,Léeme el borrador de inscripción.
+entrenamiento,1,Querría saber qué preguntas hay que contestar para apuntarme.
+entrenamiento,1,Repasa en voz alta las casillas del formulario.
+entrenamiento,1,¿Podrías enumerar la información que tenemos que aportar?
+entrenamiento,1,Explícame qué datos tenemos que poner.
+entrenamiento,1,Quiero saber qué me pide ahí.
+entrenamiento,1,¿Cuáles son los campos obligatorios de ese formulario?
+entrenamiento,1,¿Puedes leer la lista de campos sin más?
+entrenamiento,1,Dime todo lo que hay que rellenar en la ficha.
+entrenamiento,1,¿Qué ponen en los apartados de la solicitud?
+entrenamiento,1,Repite los datos que piden para la inscripción.
+entrenamiento,1,¿Qué información solicita el formulario de inscripción?
+entrenamiento,0,Abre el formulario de inscripción.
+entrenamiento,0,Quiero ver la página del formulario.
+entrenamiento,0,Llévame al formulario del Ayuntamiento.
+entrenamiento,0,Quiero que rellenes el formulario.
+entrenamiento,0,Quiero apuntarme al circo Wonderland.
+entrenamiento,0,¿Has guardado los datos que te he dictado?
+entrenamiento,0,Quiero corregir mi nombre en la solicitud.
+entrenamiento,0,¿Qué datos míos tienes guardados ahora?
+entrenamiento,0,No des mis datos al Ayuntamiento.
+entrenamiento,0,Envíalo ya.
+entrenamiento,0,Mi nombre es María Dolores Fernández.
+entrenamiento,0,Mejor no quiero rellenar nada.
+entrenamiento,0,Me haces otra recomendación de actividades.
+entrenamiento,0,¿Cómo se accede a la web de inscripciones?
+entrenamiento,0,No mires el formulario todavía.
+entrenamiento,0,Muéstrame el enlace de la inscripción.
+entrenamiento,0,Ayúdame a meter los datos en cada casilla.
+entrenamiento,0,¿Cómo sabes mi correo electrónico?
+entrenamiento,0,¿Qué requisitos hay para apuntarse a la actividad?
+entrenamiento,0,Qué días hay funciones en el circo.
+entrenamiento,0,¿Por qué me pides el DNI?
+entrenamiento,0,¿Siguen quedando plazas en este momento?
+entrenamiento,0,No quiero que leas el formulario.
+entrenamiento,0,Dime qué datos he confirmado hasta ahora.
+entrenamiento,0,El campo del correo está correcto.
+entrenamiento,0,¿Puedes leer las noticias de hoy?
+entrenamiento,0,Mi dirección anterior ya no vale.
+entrenamiento,0,Lo puedes dejar en blanco.
+entrenamiento,0,Quiero confirmar la inscripción.
+entrenamiento,0,Cancela todo y borra mis datos.
+entrenamiento,0,¿Hace falta estar empadronado en València?
+entrenamiento,0,¿Qué documentación debo llevar al Ayuntamiento?
+entrenamiento,0,Enséñame dónde está el enlace.
+entrenamiento,0,Solo quiero abrir la página.
+entrenamiento,0,No repitas los campos que ya me los sé.
+validacion,1,¿Qué cosas hay que escribir en el formulario?
+validacion,1,Dime los campos del formulario.
+validacion,1,¿Qué datos hacen falta para rellenar esta solicitud?
+validacion,1,Léeme la lista de cosas que piden.
+validacion,1,¿Me cuentas qué información solicitan aquí?
+validacion,1,¿Me dices las casillas que salen en la inscripción?
+validacion,1,No me acuerdo de qué campos pedían. ¿Los puedes repetir?
+validacion,1,¿Qué tengo que poner en este impreso?
+validacion,0,Sí quiero apuntarme.
+validacion,0,Quiero abrir la página de la solicitud.
+validacion,0,Quiero que uses mis datos en el formulario.
+validacion,0,Dime los requisitos de edad.
+validacion,0,¿Qué datos has apuntado ya?
+validacion,0,¿Puedes copiar mis apellidos en el borrador?
+validacion,0,Inscríbeme a un taller de cocina.
+validacion,0,No quiero que me recites los campos.
+validacion,0,¿Me recuerdas cuándo empieza la actividad?
+validacion,0,El correo correcto acaba en punto es.
+prueba,1,¿Qué datos pide el formulario?
+prueba,1,Quisiera saber qué información hace falta poner en la ficha.
+prueba,1,¿Qué es lo que hay que rellenar ahí?
+prueba,1,¿Me enumeras lo que solicita para completar el impreso?
+prueba,1,Si la tienes delante dime qué preguntas incluye la solicitud.
+prueba,1,No alcanzo a verlo. ¿Qué casillas salen en la página de inscripción?
+prueba,1,Repite los campos del borrador.
+prueba,1,¿Qué datos tendré que dar para completar el formulario?
+prueba,1,¿Me lees los apartados del impreso de alta?
+prueba,1,¿Puedes decir en voz alta todos los recuadros que hay que completar?
+prueba,1,¿Qué me pregunta la página antes de inscribirme?
+prueba,1,¿Me haces una lista de la información que me piden en el formulario?
+prueba,0,Quiero apuntarme a yoga en Patraix.
+prueba,0,Abre ya el impreso del circo.
+prueba,0,He cambiado de idea. No quiero que lo leas.
+prueba,0,¿Qué he escrito en la segunda casilla?
+prueba,0,¿Me lees la dirección del circo?
+prueba,0,¿Me ayudas a rellenar lo que falta?
+prueba,0,Déjalo sin enviar.
+prueba,0,¿Cuál era el importe de la inscripción?
+prueba,0,Quiero corregir el correo del borrador.
+prueba,0,No autorices que compartan mis datos.
+prueba,0,¿Qué datos personales tuyos has guardado de mí?
+prueba,0,¿Qué edad necesito para hacer la actividad?
+prueba,0,¿Cuáles son todos los documentos que exigen para acreditar la residencia?
+prueba,0,Me quedan dudas sobre cómo llegar al centro.
+entrenamiento,0,¿Qué condiciones tengo que cumplir para participar?
+entrenamiento,0,¿Qué requisitos de edad hay para esta convocatoria?
+entrenamiento,0,Enumera los requisitos que tengo que cumplir.
+entrenamiento,0,Por favor léeme las bases de participación.
+entrenamiento,0,Me dices la documentación que tendré que presentar.
+entrenamiento,0,¿Qué justificantes hacen falta para acreditar el empadronamiento?
+entrenamiento,0,Dime los papeles que hay que presentar en la oficina.
+entrenamiento,0,¿Piden un certificado de residencia o basta con el padrón?
+entrenamiento,0,Lee las condiciones para poder ir con los nietos.
+entrenamiento,0,Quiero que me digas los requisitos de admisión.
+entrenamiento,0,¿Qué documentos tengo que llevar para acreditar la edad?
+entrenamiento,0,¿Cuáles son las normas de la promoción?
+entrenamiento,0,No me leas los apartados del impreso.
+entrenamiento,0,Prefiero que no repitas lo que pide el formulario.
+entrenamiento,0,Mejor no digas en voz alta los campos.
+entrenamiento,0,No quiero escuchar los datos que piden.
+entrenamiento,0,No hace falta que enumeres las casillas.
+entrenamiento,0,¿Puedes decirme qué he puesto ya en el borrador?
+entrenamiento,0,¿Qué información has escrito con mis respuestas?
+entrenamiento,0,¿Qué nombre anotaste en la primera casilla?
+entrenamiento,0,Dime qué valores míos ya figuran en la solicitud.
+entrenamiento,0,¿Qué valores aparecen rellenados hasta ahora?
+entrenamiento,0,¿Me lees mi nombre tal como ha quedado escrito?
+entrenamiento,0,¿Qué campos te he confirmado ya?
+entrenamiento,0,¿Cómo relleno el apartado de nacionalidad?
+entrenamiento,0,Escribe mi teléfono en el recuadro de contacto.
+entrenamiento,0,Léeme cuándo se celebra el evento.
+entrenamiento,0,Dime en qué portal se tramitan los formularios municipales.
+entrenamiento,1,¿Qué datos solicita la ficha aparte del teléfono?
+entrenamiento,1,¿Podrías decirme los campos de los que consta el documento?
+entrenamiento,1,¿Qué preguntas aparecen para completar la ficha?
+entrenamiento,1,¿Qué hay que escribir en las casillas de la inscripción?
+entrenamiento,1,Me gustaría saber todos los datos que pide la solicitud antes de empezar.
+entrenamiento,1,¿Cuáles son los datos de contacto y demás información que el formulario solicita?
+entrenamiento,1,¿Qué datos debo preparar para las casillas de este documento?
+entrenamiento,1,Por favor ¿me indicas cuáles son los apartados que se rellenan?
+entrenamiento,1,¿Puedes repetir las etiquetas que has visto en esa ficha?
+entrenamiento,1,¿Qué información tengo que dar en el impreso?
+entrenamiento,1,No alcanzo a leer bien la letra. ¿Cuáles son los campos del formulario?
+entrenamiento,1,Me cuesta ver la pantalla. ¿Puedes decirme qué apartados tiene la ficha?
+entrenamiento,1,No distingo los recuadros. Cuéntame qué información solicita.
+entrenamiento,1,No sé qué hay que escribir en los huecos. ¿Puedes leer las etiquetas?
+entrenamiento,1,La letra es demasiado pequeña para mí. ¿Qué datos exige la solicitud?
+entrenamiento,0,Me ayudarías a completar el borrador con mis datos.
+entrenamiento,0,Por favor acompáñame mientras relleno los campos pendientes.
+entrenamiento,0,Vamos a rellenar las casillas que queden en blanco.
+entrenamiento,0,Ayúdame a completar la solicitud con lo que te voy dictando.
+entrenamiento,0,¿Podemos rellenar el resto juntos?
+entrenamiento,0,Sí puedes empezar a preparar el formulario.
+entrenamiento,0,Quiero que empecemos a poner mis datos donde falten.
+entrenamiento,0,¿Me echas una mano para llenar los demás apartados?
