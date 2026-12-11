@@ -3,14 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#1f3a5f">
+  <meta name="theme-color" content="#0d253f">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icono-192.png">
   <title>PuenteVoz</title>
   <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
-  <header><h1>PuenteVoz</h1><div><button id="voz" type="button" aria-label="Activar o silenciar la voz" hidden>🔊</button> <button id="repetir" type="button" aria-label="Repetir la última respuesta" hidden>🔁</button> <button id="nueva" type="button">Nueva conversación</button></div></header>
+  <header>
+    <div class="marca"><h1>PuenteVoz</h1><button id="conexion" class="pildora" type="button" aria-live="polite">Conectado</button></div>
+    <div class="acciones">
+      <button id="voz" type="button" aria-label="Activar o silenciar la voz" hidden>🔊</button>
+      <button id="repetir" type="button" aria-label="Repetir la última respuesta" hidden>🔁</button>
+      <button id="tema" type="button" aria-label="Cambiar entre modo claro y oscuro">🌓</button>
+      <button id="letra" type="button" aria-label="Cambiar el tamaño de la letra">Aa</button>
+      <button id="nueva" type="button">Nueva</button>
+    </div>
+  </header>
   <main id="chat" aria-live="polite"></main>
   <section id="borrador" class="borrador" aria-labelledby="titulo-borrador" hidden>
     <h2 id="titulo-borrador">Borrador de inscripción</h2>
@@ -19,7 +28,7 @@
   <footer>
     <p id="estado" role="status"></p>
     <button id="revisar-portal" type="button" hidden>Revisar en el portal</button>
-    <button id="hablar" type="button" aria-label="Pulsa para hablar">🎤 Pulsa para hablar</button>
+    <button id="hablar" type="button" aria-label="Pulsa para hablar"><span class="ondas" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="hablar-texto">🎤 Pulsa para hablar</span></button>
   </footer>
   <script src="app.js"></script>
 </body>
