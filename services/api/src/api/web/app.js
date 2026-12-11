@@ -67,6 +67,26 @@ function burbuja(texto, clase, enlace, etiqueta = "Abrir la página encontrada")
 }
 const ponerEstado = (t, ocupado = false) => { estado.textContent = t; boton.disabled = ocupado; };
 
+// --- Tema claro/oscuro y tamaño de letra (como en la app Android) ---
+const raiz = document.documentElement;
+if (localStorage.getItem("pv_tema")) raiz.dataset.tema = localStorage.getItem("pv_tema");
+if (localStorage.getItem("pv_letra") === "grande") raiz.dataset.letra = "grande";
+$("tema").addEventListener("click", () => {
+  const oscuro = raiz.dataset.tema ? raiz.dataset.tema === "oscuro" : matchMedia("(prefers-color-scheme: dark)").matches;
+  raiz.dataset.tema = oscuro ? "claro" : "oscuro"; localStorage.setItem("pv_tema", raiz.dataset.tema);
+});
+$("letra").addEventListener("click", () => {
+  if (raiz.dataset.letra) { delete raiz.dataset.letra; localStorage.removeItem("pv_letra"); }
+  else { raiz.dataset.letra = "grande"; localStorage.setItem("pv_letra", "grande"); }
+});
+
+// --- Pastilla de conexión ---
+const pildora = $("conexion");
+function ponerConexion(ok) {
+  pildora.classList.toggle("fuera", !ok); pildora.textContent = ok ? "Conectado" : "Sin conexión · reintentar";
+}
+pildora.addEventListener("click", () => { if (pildora.classList.contains("fuera")) nuevaConversacion(); });
+
 async function api(ruta, opciones = {}) {
   const r = await fetch(ruta, { ...opciones, headers: cabeceras(opciones.headers) });
   if (r.status === 401) throw new Error("Acceso no autorizado. Abre de nuevo el enlace que muestra el servidor.");
@@ -98,10 +118,10 @@ async function nuevaConversacion() {
       api("/api/sesiones/" + d.sesion_id, { method: "DELETE" }).catch(() => {});
       return;
     }
-    sesion = d.sesion_id; burbuja(d.pregunta, "sistema"); ponerEstado("");
+    sesion = d.sesion_id; ponerConexion(true); burbuja(d.pregunta, "sistema"); ponerEstado("");
   } catch (e) {
     if (generacion === generacionSesion) {
-      burbuja(e.message, "error"); ponerEstado("Sin conexión con el servidor", true);
+      ponerConexion(false); burbuja(e.message, "error"); ponerEstado("Sin conexión con el servidor", true);
     }
   }
 }
@@ -192,7 +212,8 @@ function mostrarRespuesta(r) {
   for (const etiqueta of campos) {
     const fila = document.createElement("div"), nombre = document.createElement("dt"), valor = document.createElement("dd");
     nombre.textContent = etiqueta;
-    valor.textContent = confirmados.has(etiqueta) ? "Confirmado" : "Sin preparar";
+    valor.textContent = confirmados.has(etiqueta) ? "✓ Confirmado" : "Sin preparar";
+    if (confirmados.has(etiqueta)) valor.className = "ok";
     fila.append(nombre, valor);
     $("campos").appendChild(fila);
   }
@@ -255,7 +276,7 @@ async function empezar() {
   grabacion.onstop = () => enviar(sesionOrigen, new Blob(trozos, { type: grabacion.mimeType }), revisionAlGrabar);
   grabacion.start();
   turnoPendiente = true;
-  boton.classList.add("grabando"); boton.textContent = "⏹ Pulsa para terminar";
+  boton.classList.add("grabando"); $("hablar-texto").textContent = "Pulsa para terminar";
   ponerEstado("Escuchando…");
   temporizador = setTimeout(parar, MAX_SEGUNDOS * 1000);
 }
@@ -264,7 +285,7 @@ function parar() {
   clearTimeout(temporizador);
   if (grabador && grabador.state !== "inactive") grabador.stop();
   flujo && flujo.getTracks().forEach(t => t.stop());
-  boton.classList.remove("grabando"); boton.textContent = "🎤 Pulsa para hablar";
+  boton.classList.remove("grabando"); $("hablar-texto").textContent = "🎤 Pulsa para hablar";
 }
 
 async function enviar(sesionOrigen, audio, revisionAlGrabar) {
