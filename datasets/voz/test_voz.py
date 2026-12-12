@@ -132,6 +132,21 @@ class Verificacion(unittest.TestCase):
             self.assertTrue(m.sintetizar_wav("Hola").startswith(b"RIFF"))
             with self.assertRaises(ValueError): m.sintetizar("")
 
+    def test_piper_aumenta_la_duracion_cuando_se_pide_repetir_despacio(self):
+        def voz_wav(texto, wav, **opciones):
+            wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            wav.writeframes(np.full(160, 1000, dtype="<i2").tobytes())
+
+        piper = types.ModuleType("piper")
+        piper.SynthesisConfig = types.SimpleNamespace
+        voz = types.SimpleNamespace(synthesize_wav=Mock(side_effect=voz_wav))
+        with patch.dict(sys.modules, {"piper": piper}):
+            mv.piper_sintetizar(voz, "Hola", despacio=True)
+            mv.piper_sintetizar(voz, "Hola")
+        lenta, normal = voz.synthesize_wav.call_args_list
+        self.assertGreater(lenta.kwargs["syn_config"].length_scale, 1)
+        self.assertEqual(normal.kwargs, {})
+
     def test_metricas(self):
         self.assertEqual(distancia(["a","b"],["a","c"]),1)
         self.assertEqual(acierto_criticos("prueba@example.invalid",[["prueba arroba example punto invalid"]]),(1,1))

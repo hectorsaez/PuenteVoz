@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+from .categorias import InterpretadorCategorias
 from .gestor import (ABRIR_FORMULARIO, ACCION_NO_DISPONIBLE, CONSULTAR_CAMPOS, PETICION_AMBIGUA,
                      Prediccion, Propuesta, ResultadoBusqueda, ResultadoLocalizacion, normalizar_respuesta)
 
@@ -252,13 +253,15 @@ class RecomendadorE5:
     disponible. Esta política integrada requiere una evaluación independiente.
     """
 
-    def __init__(self, motor: Any, calibracion: Calibracion, *, reloj: Callable[[], date] = date.today):
+    def __init__(self, motor: Any, calibracion: Calibracion, *, reloj: Callable[[], date] = date.today,
+                 categorias: InterpretadorCategorias | None = None):
         if motor.backend != "e5":
             raise ValueError("El orquestador espera el modelo seleccionado E5-small.")
         self.motor = motor
         self.calibracion = calibracion
         self.reloj = reloj
         self.reglas = _cargar_motor_local()
+        self.categorias = categorias
 
     @classmethod
     def desde_catalogo(cls, ruta: str | Path, calibracion: Calibracion, *,
@@ -267,7 +270,16 @@ class RecomendadorE5:
         reglas = _cargar_motor_local()
         motor = reglas.Recomendador(reglas.cargar_catalogo(ruta), backend="e5",
                                      modelo_e5_local=modelo_e5_local)
-        return cls(motor, calibracion, reloj=reloj)
+        return cls(motor, calibracion, reloj=reloj, categorias=InterpretadorCategorias(motor.modelo.encode))
+
+    def interpretar_categoria(self, peticion: str) -> str | None:
+        if self.categorias is None or tipos_cmapm(self.motor.actividades, peticion):
+            return None
+        literal = normalizar_respuesta(peticion)
+        if any(literal == normalizar_respuesta(alias)
+               for actividad in self.motor.actividades for alias in actividad.get("peticiones_directas", ())):
+            return None
+        return self.categorias.interpretar(peticion)
 
     def _fuente_permitida(self, a: dict[str, Any]) -> bool:
         url = urlparse(a.get("url_fuente") or "")
@@ -492,6 +504,10 @@ class RecomendadorCompuesto:
     def preferencias(self, peticion, filtros):
         consultar = getattr(self.catalogo, "preferencias", None)
         return consultar(peticion, filtros) if consultar else ()
+
+    def interpretar_categoria(self, peticion: str) -> str | None:
+        interpretar = getattr(self.catalogo, "interpretar_categoria", None)
+        return interpretar(peticion) if interpretar else None
 
     def buscar(self, peticion, filtros, tipos_rechazados):
         local = self.catalogo.buscar(peticion, filtros, tipos_rechazados)

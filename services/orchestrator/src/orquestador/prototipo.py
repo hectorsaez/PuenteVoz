@@ -31,9 +31,11 @@ def crear_orquestador_prototipo(checkpoint: Path, catalogo: Path, calibracion: C
                                 modelo_e5_local: Path | None = None,
                                 web: bool = True) -> Orquestador:
     from extractor import Extractor
+    from .detalles_actividad import InterpretadorDetalles
 
     recomendador = RecomendadorE5.desde_catalogo(catalogo, calibracion, reloj=fecha_valencia,
                                                  modelo_e5_local=modelo_e5_local)
+    detalles = InterpretadorDetalles(recomendador.motor.modelo.encode)
     localizador = LocalizadorCatalogo()
     if web:
         recomendador = RecomendadorCompuesto(
@@ -42,4 +44,5 @@ def crear_orquestador_prototipo(checkpoint: Path, catalogo: Path, calibracion: C
     return Orquestador(
         ClasificadorBETO(checkpoint, dispositivo_beto), recomendador,
         extractor=Extractor(), localizador=localizador, reloj=fecha_valencia, recoger_datos=True,
+        interpretar_detalle=detalles.interpretar,
     )

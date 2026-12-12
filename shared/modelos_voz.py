@@ -232,10 +232,14 @@ def cargar_piper(permitir_descarga=True):
     return PiperVoice.load(ruta,config_path=cfg),Path(ruta).stat().st_size/2**20
 
 
-def piper_sintetizar(voice,texto):
+def piper_sintetizar(voice, texto, *, despacio=False):
+    opciones = {}
+    if despacio:
+        from piper import SynthesisConfig
+        opciones["syn_config"] = SynthesisConfig(length_scale=1.3)
     buffer=io.BytesIO()
     with wave.open(buffer,"wb") as w:
-        voice.synthesize_wav(texto,w)
+        voice.synthesize_wav(texto, w, **opciones)
     x,rate=leer_audio(buffer.getvalue())
     return audio_mono(x,rate,rate),rate
 
@@ -278,11 +282,13 @@ class TTS:
             self.modelo=VitsModel.from_pretrained(MMS_REPO,trust_remote_code=False).to(self.dispositivo).eval()
             self.parametros_mib=sum(p.numel()*p.element_size() for p in self.modelo.parameters())/2**20
 
-    def sintetizar(self,texto,semilla=42):
+    def sintetizar(self, texto, semilla=42, *, despacio=False):
         if not isinstance(texto,str) or not texto.strip():
             raise ValueError("El texto está vacío.")
         if self.nombre=="piper":
-            return piper_sintetizar(self.modelo,texto)
+            return piper_sintetizar(self.modelo, texto, despacio=despacio)
+        if despacio:
+            raise ValueError("La voz pausada requiere Piper.")
         if self.nombre=="kokoro":
             import torch
             torch.manual_seed(semilla)
@@ -300,6 +306,6 @@ class TTS:
             out=self.modelo(**inputs).waveform
         return out.detach().cpu().numpy().reshape(-1).astype(np.float32),int(self.modelo.config.sampling_rate)
 
-    def sintetizar_wav(self,texto,semilla=42):
-        x,sr=self.sintetizar(texto,semilla)
+    def sintetizar_wav(self, texto, semilla=42, *, despacio=False):
+        x,sr=self.sintetizar(texto, semilla, despacio=despacio)
         return audio_a_wav(x,sr)

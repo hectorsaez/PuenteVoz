@@ -59,6 +59,10 @@ después amplía la búsqueda. Para ese respaldo web hacen falta `ANTHROPIC_API_
 `TAVILY_API_KEY` en `.env`. Si falta una de ellas, se conserva el resultado local.
 
 El asistente entiende la categoría y el lugar juntos, por ejemplo «cultura en Benimaclet».
+Usa E5-small para interpretar categorías en la petición inicial y al responder una
+pregunta sobre el tipo de actividad. Contrasta las categorías con peticiones de actividades
+concretas y con otros tipos de respuesta. Si la elección es ambigua, conserva la búsqueda
+y pregunta qué te apetece.
 Reconoce los barrios y distritos de València con sus nombres habituales, como
 «Ruzafa», «la Zaidía» o «el Ensanche». Si un nombre identifica tanto a un barrio
 como a un distrito, puedes especificar «distrito de Campanar» para buscar en toda esa área.
@@ -66,6 +70,10 @@ Si hay varias sedes abiertas compatibles, puede preguntar qué zona, centro o c�
 te viene mejor. Puedes decir «mejor en Ruzafa» o «cualquier zona» para volver a buscar
 la misma actividad. En una visita, se distinguen el destino y el centro asociado.
 Las propuestas indican horario o fecha, precio y plazo cuando la ficha los publica.
+El asistente conserva la búsqueda al preguntar dónde es la actividad, cambiar un
+requisito o volver un paso. Puedes pedir que repita la última respuesta más despacio
+cuando la voz del servidor está activada. La [prueba con personas mayores](../../docs/evaluacion-dialogo-usuarios.md)
+recoge tareas para comprobar estas conductas por voz.
 
 Al arrancar imprime una URL del tipo `http://localhost:8000/#t=<token>`. El token va
 en el fragmento (`#t=`), que el navegador no envía al servidor ni queda en sus logs;

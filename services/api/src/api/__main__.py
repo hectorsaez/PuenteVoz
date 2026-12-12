@@ -13,6 +13,7 @@ import argparse
 import logging
 import os
 import secrets
+from functools import partial
 from pathlib import Path
 
 PRESENTACION = "{url}/#t={token}"
@@ -84,11 +85,13 @@ def main():
         gestor.clasificador = ClasificadorRegistrado(gestor.clasificador)
         transcriptor = transcriptor_registrado(transcriptor)
     token = None if args.sin_token else (os.environ.get("PUENTEVOZ_TOKEN") or secrets.token_urlsafe(16))
-    sintetizador = None
+    sintetizador = sintetizador_lento = None
     if not args.sin_voz:
         tts = TTS("piper")  # voz local, sin enviar texto a servicios externos
         sintetizador = tts.sintetizar_wav
-    app = crear_app(transcriptor, gestor, token=token, sintetizador=sintetizador)
+        sintetizador_lento = partial(sintetizador, despacio=True)
+    app = crear_app(transcriptor, gestor, token=token, sintetizador=sintetizador,
+                    sintetizador_lento=sintetizador_lento)
 
     esquema = "https" if args.ssl_certfile else "http"
     host = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host

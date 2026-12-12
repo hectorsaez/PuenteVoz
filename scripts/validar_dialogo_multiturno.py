@@ -40,6 +40,9 @@ class BuscadorObservado:
     def vigente(self, *args):
         return self.real.vigente(*args)
 
+    def interpretar_categoria(self, peticion):
+        return self.real.interpretar_categoria(peticion)
+
 
 class PortalSimulado:
     visitas = 0
