@@ -47,6 +47,13 @@ la app lo guarda en `sessionStorage` y lo borra de la barra de direcciones.
 **El micrófono solo funciona en páginas HTTPS** (o en `localhost`), así que abrir
 `http://<ip-del-portátil>:8000` en el móvil no sirve. Dos formas de resolverlo:
 
+0. **Tailscale (recomendado para el equipo).** Con Tailscale instalado y la sesión iniciada
+   en el portátil y en el móvil (misma tailnet), y con MagicDNS y HTTPS Certificates activados
+   en el panel de Tailscale, ejecuta `./scripts/tailscale_https.sh`: publica el puerto en
+   `https://<equipo>.<tailnet>.ts.net` con un certificado válido, solo dentro de la tailnet.
+   Abre en el móvil `https://<equipo>.<tailnet>.ts.net/#t=<token>`; en la app Android pon esa
+   URL `https://…` en `ConfigServidor.HOST`. Con `PUENTEVOZ_HOST=127.0.0.1` en `.env` el
+   servidor deja de estar expuesto en la red local. `./scripts/tailscale_https.sh apagar` lo retira.
 1. **Túnel HTTPS (lo más simple).** Con el servidor escuchando en `127.0.0.1`,
    crea un túnel (por ejemplo `cloudflared tunnel --url http://localhost:8000` o
    Tailscale con `tailscale serve`) y abre en el móvil la URL HTTPS que te dé,

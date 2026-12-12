@@ -50,6 +50,17 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# Si Tailscale publica este puerto por HTTPS (scripts/tailscale_https.sh), muestra la URL.
+if command -v tailscale >/dev/null && tailscale serve status 2>/dev/null | grep -q "127.0.0.1:$PUERTO"; then
+  dominio="$(tailscale status --json 2>/dev/null \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)"
+  if [[ -n "$dominio" ]]; then
+    echo
+    echo "HTTPS por Tailscale: https://$dominio/#t=$PUENTEVOZ_TOKEN"
+    echo "Android (ConfigServidor.HOST): https://$dominio"
+  fi
+fi
+
 PYTHONPATH=services/api/src:services/asr/src:services/intent/src:services/orchestrator/src:services/tts/src:shared \
 uv run --with-requirements datasets/voz/requirements_stt.txt \
        --with-requirements datasets/recomendacion/requirements.txt \
