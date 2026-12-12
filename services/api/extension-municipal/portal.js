@@ -9,6 +9,14 @@ function coincide(nombre, texto) {
   const claves = palabras(nombre), presentes = palabras(texto);
   return claves.size > 0 && [...claves].filter(p => presentes.has(p)).length >= Math.min(2, claves.size);
 }
+function coincideFicha(nombre, centro, texto) {
+  const clave = valor => normalizar(valor).replace(/[^a-z0-9]+/g, " ").trim();
+  if (!coincide(nombre, texto)) return false;
+  if (!centro) return true;
+  const sede = clave(centro);
+  return texto.split(/[\r\n|–—]|\s+-\s+/).map(clave).some(parte =>
+    parte === sede || parte.replace(/^(?:centro(?: municipal)?(?: de mayores)?|sede|lugar) /, "") === sede);
+}
 function esVisible(el) {
   return el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible";
 }
@@ -36,16 +44,16 @@ function etiquetaDeCampo(el) {
   return etiqueta;
 }
 
-function camposDeSolicitud(nombre) {
+function camposDeSolicitud(nombre, centro) {
   const titulos = [...document.querySelectorAll("h1,h2,h3,h4,legend,.ui-panel-title,.ui-fieldset-legend,.ui-dialog-title,[role=heading],[id$='_title'],strong,b")]
     .filter(el => esVisible(el) && /^(?:solicitud avanzada de inscripcion|sollicitud avancada d.inscripcio)\b/.test(
       normalizar(el.innerText.trim())));
   const tituloDocumento = /^(?:solicitud avanzada de inscripcion|sollicitud avancada d.inscripcio)\b/.test(
     normalizar((document.title || "").trim()));
   if (!titulos.length && !tituloDocumento) return [];
-  const actividadEnResumen = [...document.querySelectorAll("tr")].some(el => esVisible(el) && coincide(nombre, el.innerText));
+  const actividadEnResumen = [...document.querySelectorAll("tr")].some(el => esVisible(el) && coincideFicha(nombre, centro, el.innerText));
   const actividadEnEncabezado = [...document.querySelectorAll("h1,h2,h3,h4,legend,.ui-panel-title,.ui-fieldset-legend,[role=heading]")]
-    .some(el => esVisible(el) && coincide(nombre, el.innerText));
+    .some(el => esVisible(el) && coincideFicha(nombre, centro, el.innerText));
   const ligados = new Set(titulos.map(t => t.closest?.("form")).filter(Boolean));
   const paneles = new Set(titulos.map(t => t.closest?.(
     "section,fieldset,[role=dialog],.ui-dialog,.ui-panel,.ui-fieldset")).filter(Boolean));
@@ -54,9 +62,9 @@ function camposDeSolicitud(nombre) {
     // Algunos portales dejan el nombre de la actividad junto al título, fuera de <form>.
     const relacionados = [...paneles].filter(panel => panel.contains(form) && esVisible(panel));
     if (paneles.size && !ligados.has(form) && !relacionados.length) return false;
-    const actividadEnPanel = relacionados.some(panel => coincide(nombre, panel.innerText || ""));
+    const actividadEnPanel = relacionados.some(panel => coincideFicha(nombre, centro, panel.innerText || ""));
     if (!actividadEnResumen && !actividadEnEncabezado && !actividadEnPanel &&
-        !coincide(nombre, form.innerText || "")) return false;
+        !coincideFicha(nombre, centro, form.innerText || "")) return false;
     if (form.querySelector && [...form.querySelectorAll("input[type=password]")].some(esVisible)) return false;
     return true;
   }).map(form => [...form.querySelectorAll("input,select,textarea")].filter(el => {
@@ -70,13 +78,13 @@ function camposDeSolicitud(nombre) {
   return candidatos.length === 1 ? [...new Set(candidatos[0])].slice(0, 40) : [];
 }
 
-function enlaceDeSolicitud(nombre) {
+function enlaceDeSolicitud(nombre, centro) {
   const opciones = [...document.querySelectorAll("a[href]")].filter(enlace => {
     if (!esVisible(enlace) || !/^(?:abrir (?:el )?formulario|(?:ir al )?formulario de inscripcion|solicitud avanzada de inscripcion)$/.test(normalizar(enlace.innerText.trim()))) return false;
     const url = new URL(enlace.href);
     const ficha = enlace.closest("tr,article,.ui-panel-content");
     return url.origin === location.origin && url.pathname.startsWith("/apuntate-online/") &&
-      !url.hash && url.href !== location.href && ficha && coincide(nombre, ficha.innerText);
+      !url.hash && url.href !== location.href && ficha && coincideFicha(nombre, centro, ficha.innerText);
   });
   return opciones.length === 1 ? opciones[0].href : null;
 }
@@ -152,7 +160,7 @@ function bloqueoVisible() {
 async function abrirActividad() {
   const trabajo = await extensionMunicipal.runtime.sendMessage({tipo: "actividad"});
   if (!trabajo) return;
-  const {nombre} = trabajo;
+  const {nombre, centro} = trabajo;
   let enviada = trabajo.enviada, continuada = trabajo.continuada, categoriaPulsada = false;
   let terminada = false, avisoEnviado = null, temporizador;
   let ofrecido = null, aplicado = false;
@@ -188,7 +196,7 @@ async function abrirActividad() {
         // Si el Ayuntamiento ya renderizó la ficha validada, un aviso meramente
         // informativo no obliga a pulsar nada. No leemos valores ni inputs del aviso.
         if (bloqueo.informativo) {
-          const campos = camposDeSolicitud(nombre);
+          const campos = camposDeSolicitud(nombre, centro);
           if (campos.length) {
             await terminar(campos);
             return;
@@ -207,11 +215,11 @@ async function abrirActividad() {
       }
       ofrecido = null;
       avisoEnviado = null;
-      const campos = camposDeSolicitud(nombre);
+      const campos = camposDeSolicitud(nombre, centro);
       if (campos.length) {
         await terminar(campos);
       } else if (!continuada) {
-        const enlace = enlaceDeSolicitud(nombre);
+        const enlace = enlaceDeSolicitud(nombre, centro);
         if (enlace) {
           continuada = true;
           if (await extensionMunicipal.runtime.sendMessage({tipo: "continuar"}) && !terminada) location.assign(enlace);
@@ -221,7 +229,7 @@ async function abrirActividad() {
     }
     const fichas = [...document.querySelectorAll("#carruseles button,#listaCursos button,#carruseles a,#listaCursos a")].filter(b =>
       esVisible(b) && !b.disabled && /^(?:inscribirse|inscriure's)$/.test(normalizar(b.textContent.trim())) &&
-      coincide(nombre, textoFicha(b)) &&
+      coincideFicha(nombre, centro, textoFicha(b)) &&
       (!b.href || b.getAttribute("href") === "#" || new URL(b.href).origin === location.origin));
     if (fichas.length === 1) {
       enviada = true;

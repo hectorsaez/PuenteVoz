@@ -67,14 +67,18 @@ def decidir(el: Eleccion, resultados: list[dict], verificada: bool, plazo: Plazo
     return {**d, "plazo": plazo.model_dump()} if plazo else d
 
 
-def _resolver_resultados(ent, resultados, verificar_pagina, seguir_enlaces, comprobar_plazos):
+def _resolver_resultados(ent, resultados, verificar_pagina, seguir_enlaces, comprobar_plazos, *,
+                         exigir_ciudad=False):
     resultados = filtrar(resultados)
     if not resultados:
         return {"accion": "no_encontrado", "entidad": ent.model_dump()}
     el = elegir(ent, resultados)
     valido = el.indice is not None and 0 <= el.indice < len(resultados) and el.confianza >= UMBRAL_CONFIRMAR
     url = resultados[el.indice]["url"] if valido else None
-    ok = verificar(url, ent) if verificar_pagina and url else False
+    opciones_verificacion = {"exigir_ciudad": True} if exigir_ciudad else {}
+    ok = verificar(url, ent, **opciones_verificacion) if verificar_pagina and url else False
+    if exigir_ciudad and ent.tipo != "tramite_administrativo" and not ok:
+        return {"accion": "no_encontrado", "entidad": ent.model_dump(), "motivo": "municipio_no_verificado"}
     plazo = comprobar_plazo(url, ent) if comprobar_plazos and url else None
     d = decidir(el, resultados, ok, plazo)
     if seguir_enlaces and ent.tipo != "tramite_administrativo" and d["accion"] in ("enviar", "confirmar"):
@@ -86,13 +90,16 @@ def _resolver_resultados(ent, resultados, verificar_pagina, seguir_enlaces, comp
 
 def resolver_pagina(texto: str, ciudad_por_defecto: str | None = None, verificar_pagina: bool = True,
                     seguir_enlaces: bool = True, comprobar_plazos: bool = True, *,
-                    dominios_preferidos: frozenset[str] = frozenset()) -> dict:
+                    dominios_preferidos: frozenset[str] = frozenset(), restringir_municipio: bool = False) -> dict:
     """Consulta las fuentes seleccionadas antes de ampliar a la búsqueda general."""
     ent = extraer_entidad(texto)
-    ent.ciudad = ent.ciudad or ciudad_por_defecto or CIUDAD_POR_DEFECTO
+    exigir_ciudad = bool(restringir_municipio and ciudad_por_defecto and ent.tipo != "tramite_administrativo")
+    ent.ciudad = ciudad_por_defecto if exigir_ciudad else ent.ciudad or ciudad_por_defecto or CIUDAD_POR_DEFECTO
     opciones = verificar_pagina, seguir_enlaces, comprobar_plazos
+    exigir_ciudad = exigir_ciudad and verificar_pagina
     if dominios_preferidos and ent.tipo != "tramite_administrativo":
-        preferido = _resolver_resultados(ent, buscar(ent, dominios=dominios_preferidos), *opciones)
+        preferido = _resolver_resultados(ent, buscar(ent, dominios=dominios_preferidos), *opciones,
+                                         exigir_ciudad=exigir_ciudad)
         if preferido["accion"] != "no_encontrado":
             return preferido
-    return _resolver_resultados(ent, buscar(ent), *opciones)
+    return _resolver_resultados(ent, buscar(ent), *opciones, exigir_ciudad=exigir_ciudad)

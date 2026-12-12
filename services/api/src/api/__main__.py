@@ -15,11 +15,13 @@ import secrets
 from pathlib import Path
 
 PRESENTACION = "{url}/#t={token}"
-# Sesga a Whisper hacia el vocabulario esperado (eventos, trámites y verbos de petición).
-PROMPT_STT = ("Conversación en español de España con un asistente de voz para apuntarse a eventos y "
-              "actividades (maratón de Valencia, concierto, carrera popular, torneo, festival, feria, "
-              "taller, curso, excursión, entradas, inscripción) y para hacer trámites: renovar el DNI, "
-              "pasaporte, empadronamiento, certificado, NIE, cita previa, Seguridad Social.")
+# Sesga a Whisper hacia el vocabulario esperado en actividades, barrios y trámites.
+PROMPT_STT = ("Conversación en español de España sobre inscripciones: maratón de Valencia, concierto, carrera popular, "
+              "torneo, festival, feria, talleres, cursos, excursiones, entradas y centros de mayores. "
+              "Trámites: DNI, pasaporte, empadronamiento, certificado, NIE, cita previa y Seguridad Social. "
+              "Barrios y distritos de València: Benimaclet, Russafa, Ruzafa, el Cabanyal, "
+              "La Malva-rosa, l'Eixample, la Saïdia, Campanar, Patraix, Benicalap, Benimàmet, "
+              "Faitanar, Les Cases de Bàrcena, Massarrojos, Torrefiel, Nou Moles y Poblats Marítims.")
 
 
 def main():

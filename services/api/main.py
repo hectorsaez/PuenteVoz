@@ -68,6 +68,9 @@ class ActividadOut(BaseModel):
     tipo: str
     nombre: str
     centro: str | None = None
+    municipio: str | None = None
+    direccion: str | None = None
+    destino: str | None = None
     fecha_inicio: str | None = None
     url_fuente: str
     url_tramite: str | None = None
@@ -171,7 +174,8 @@ class RecomendadorTFIDFAdapter:
             if not math.isfinite(score):
                 continue
             return ResultadoBusqueda(propuesta_catalogo(act, tipo, round(score, 4)), "propuesta")
-        return ResultadoBusqueda(None, "sin_oferta_disponible")
+        motivo = "sin_oferta_categoria" if filtros.get("categoria_actividad") else "sin_oferta_disponible"
+        return ResultadoBusqueda(None, motivo)
 
     def vigente(self, propuesta: Propuesta, filtros: dict[str, Any]) -> bool:
         if set(filtros) - FILTROS_IMPLEMENTADOS:
@@ -283,11 +287,7 @@ def ejecutar_turno(
 ) -> RespuestaOut:
     sesion = obtener_o_crear_sesion(session_id)
 
-    # Extraer filtros estructurados (horario, centro, modalidad, precio...)
-    res_ext = extractor.extraer(texto, "solicitar_actividad")
-    filtros = res_ext.filtros if res_ext.estado == "extraido" else None
-
-    respuesta = gestor.procesar(sesion, texto, filtros=filtros)
+    respuesta = gestor.procesar(sesion, texto)
 
     prop_out = None
     if respuesta.propuesta is not None:
@@ -297,6 +297,9 @@ def ejecutar_turno(
             tipo=p.tipo,
             nombre=p.nombre,
             centro=p.centro,
+            municipio=p.municipio,
+            direccion=p.direccion,
+            destino=p.destino,
             fecha_inicio=p.fecha_inicio,
             url_fuente=p.url_fuente,
             url_tramite=p.url_tramite,

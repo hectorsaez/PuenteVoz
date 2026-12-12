@@ -196,8 +196,8 @@ def _cargar_motor_local():
 
 
 FILTROS_IMPLEMENTADOS = {
-    "municipio", "centro_id", "centro", "codigo_postal", "solo_cmapm", "fecha_actividad", "edad",
-    "precio_maximo", "modalidad", "horario", "accesibilidad",
+    "municipio", "zona", "distrito", "centro_id", "centro", "codigo_postal", "solo_cmapm", "fecha_actividad", "edad",
+    "precio_maximo", "modalidad", "horario", "accesibilidad", "categoria_actividad",
 }
 
 
@@ -212,19 +212,25 @@ def tipos_cmapm(actividades, peticion):
 
 def preferencias_cmapm(actividades, peticion, filtros, hoy: date) -> tuple[str, ...]:
     reglas = _cargar_motor_local()
-    tipos = tipos_cmapm(actividades, peticion)
-    ofertas = [a for a in actividades if a.get("sede_tipo") == "cmapm"
-               and (a.get("actividad_tipo_id") in tipos or (not tipos and filtros.get("solo_cmapm")))
-               and reglas.compatible_ubicacion(a, filtros)]
-    if not ofertas:
+    categoria = filtros.get("categoria_actividad")
+    tipos = tipos_cmapm(actividades, peticion) if not categoria else set()
+    if not (tipos or categoria or filtros.get("solo_cmapm")):
+        return ()
+    ofertas = [a for a in actividades if (not tipos or a.get("actividad_tipo_id") in tipos)
+               and reglas.compatible(a, filtros, fecha_referencia=hoy)]
+    if len(ofertas) < 2:
         return ()
     preferencia = []
-    if not any(filtros.get(k) is not None for k in ("centro_id", "centro", "codigo_postal")):
+    campos_sede = ("zona", "distrito", "centro_id", "centro", "codigo_postal")
+    sedes = {(a.get("municipio"), *(a.get(campo) for campo in campos_sede))
+             for a in ofertas if any(a.get(campo) is not None for campo in campos_sede)}
+    if len(sedes) > 1 and not any(filtros.get(k) is not None for k in campos_sede):
         preferencia.append("ubicacion")
-    if not filtros.get("horario") and any(
-        a.get("horarios") and reglas.compatible(a, filtros, fecha_referencia=hoy) for a in ofertas
-    ):
-        preferencia.append("horario")
+    if not filtros.get("horario"):
+        por_turno = {frozenset(a["id"] for a in ofertas if reglas.horario_compatible(a.get("horarios") or (), turno))
+                     for turno in ("mañana", "tarde", "noche")}
+        if len(por_turno - {frozenset()}) > 1:
+            preferencia.append("horario")
     return tuple(preferencia)
 
 
@@ -233,7 +239,8 @@ def propuesta_catalogo(a: dict[str, Any], tipo: str, score: float) -> Propuesta:
                      a.get("url_fuente") or "https://www.valencia.es", a.get("url_tramite"), score,
                      municipio=a.get("municipio"), direccion=a.get("direccion_sede"),
                      horarios=tuple(a.get("horarios") or ()), descripcion=a.get("descripcion") or None,
-                     precio_euros=a.get("precio_euros"), fecha_limite_inscripcion=a.get("fecha_limite_inscripcion"))
+                     precio_euros=a.get("precio_euros"), fecha_limite_inscripcion=a.get("fecha_limite_inscripcion"),
+                     destino=a.get("destino_actividad"))
 
 
 class RecomendadorE5:
@@ -284,10 +291,23 @@ class RecomendadorE5:
             if a.get("actividad_tipo_id") not in tipos_rechazados
             and self.reglas.compatible(a, filtros, permitir_pruebas=False, fecha_referencia=hoy)
         ]
+        categoria = filtros.get("categoria_actividad")
+        if categoria and not disponibles:
+            return ResultadoBusqueda(None, "sin_oferta_categoria")
         ids_disponibles = {a["id"] for a in disponibles}
         puntuaciones = self.motor.puntuar(peticion)
         if len(puntuaciones) != len(self.motor.actividades):
             return ResultadoBusqueda(None, "puntuaciones_invalidas")
+        if categoria:
+            # La categoría permite sugerir cualquier tipo compatible. E5 ordena las fichas abiertas.
+            opciones = [(float(score), a) for a, score in zip(self.motor.actividades, puntuaciones)
+                        if a["id"] in ids_disponibles and a.get("actividad_tipo_id") and self._fuente_permitida(a)]
+            if not opciones:
+                return ResultadoBusqueda(None, "sin_oferta_categoria")
+            if not all(math.isfinite(score) for score, _ in opciones):
+                return ResultadoBusqueda(None, "puntuaciones_invalidas")
+            score, a = max(opciones, key=lambda par: par[0])
+            return ResultadoBusqueda(propuesta_catalogo(a, a["actividad_tipo_id"], score), "propuesta")
         tipos_identificados = tipos_cmapm([
             a for a in self.motor.actividades if self._fuente_permitida(a)
             and self.reglas.compatible_ubicacion(a, {"municipio": filtros.get("municipio")})
@@ -396,7 +416,8 @@ class LocalizadorCatalogo:
 
 def inspeccionar_propuesta(propuesta, url):
     from resolver_pagina.formulario import inspeccionar
-    destino, motivo, campos = inspeccionar(propuesta.nombre, url)
+    datos_sede = {"centro": propuesta.centro} if propuesta.centro else {}
+    destino, motivo, campos = inspeccionar(propuesta.nombre, url, **datos_sede)
     return ResultadoLocalizacion(destino, motivo, campos)
 
 
@@ -414,16 +435,20 @@ class RecomendadorWeb:
     def __init__(self, resolver=None, *, dominios_preferidos: frozenset[str] = frozenset()):
         if resolver is None:
             from resolver_pagina import resolver_pagina
-            resolver = partial(resolver_pagina, dominios_preferidos=dominios_preferidos)
+            resolver = partial(resolver_pagina, dominios_preferidos=dominios_preferidos, restringir_municipio=True)
         self.resolver = resolver
 
     def buscar(self, peticion: str, filtros: dict[str, Any],
                tipos_rechazados: set[str]) -> ResultadoBusqueda:
         if not peticion.strip():
             return ResultadoBusqueda(None, "peticion_vacia")
-        r = self.resolver(peticion, ciudad_por_defecto=filtros.get("municipio"))
+        municipio = filtros.get("municipio")
+        r = self.resolver(peticion, ciudad_por_defecto=municipio)
         accion, url = r.get("accion"), r.get("url")
         ent = r.get("entidad") or {}
+        if (municipio and ent.get("ciudad") and ent.get("tipo") != "tramite_administrativo"
+                and normalizar_respuesta(ent["ciudad"]) != normalizar_respuesta(municipio)):
+            return ResultadoBusqueda(None, "no_encontrado")
         if filtros.get("fecha_actividad") and ent.get("fecha") != filtros["fecha_actividad"]:
             return ResultadoBusqueda(None, "no_encontrado")
         if accion == "plazo_cerrado":

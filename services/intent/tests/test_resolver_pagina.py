@@ -72,6 +72,14 @@ def test_es_oficial(url, ciudad, esperado):
     assert web.es_oficial(url, ciudad) is esperado
 
 
+def test_verificacion_municipal_exige_la_ciudad_indicada(monkeypatch):
+    entidad = ENT.model_copy(update={"ciudad": "Alboraia"})
+    monkeypatch.setattr(web, "contenido_pagina", lambda _: "Inscripción para el maratón en València.")
+    assert not web.verificar(PAG, entidad, exigir_ciudad=True)
+    monkeypatch.setattr(web, "contenido_pagina", lambda _: "Inscripción para el maratón en Alboraya.")
+    assert web.verificar(PAG, entidad, exigir_ciudad=True)
+
+
 def test_consulta_segun_tipo():
     assert "Ayuntamiento" in web.PALABRAS_BUSQUEDA["actividad_municipal"]
     assert "entradas" not in web.PALABRAS_BUSQUEDA["actividad_municipal"]

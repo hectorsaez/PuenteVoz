@@ -32,22 +32,34 @@ python -m api --checkpoint-beto models/BETO --resumen-benchmark data/resumen_ben
 
 Opciones útiles: `--stt tiny|base|small|turbo|wav2vec2` (por defecto `small`),
 `--sin-web` (solo catálogo municipal, sin claves), `--sin-voz`, `--port`, `--dispositivo cuda|cpu`.
+
+Para probar el diálogo desde el Mac, ejecuta `bash scripts/servidor_pruebas_voz.sh` y abre
+`http://localhost:8765`. El script usa Whisper Base, el catálogo municipal y respuestas en texto.
+Si tienes Piper disponible, usa `bash scripts/servidor_pruebas_voz.sh --con-voz` para oír las respuestas.
+
 PuenteVoz consulta primero el catálogo de las fuentes municipales seleccionadas. Si falta
 cobertura y puede respetar las preferencias, consulta primero los dominios autorizados y
 después amplía la búsqueda. Para ese respaldo web hacen falta `ANTHROPIC_API_KEY` y
 `TAVILY_API_KEY` en `.env`. Si falta una de ellas, se conserva el resultado local.
 
-Para actividades de centros de mayores, el asistente pide el centro o código postal si
-queda por indicar. Pregunta por el turno cuando el catálogo contiene horarios para las
-ofertas compatibles. Se pueden omitir las preferencias diciendo «cualquier zona» o
-«cualquier horario». Las propuestas incluyen dirección, horario o fecha, precio y plazo
-cuando la ficha los publica.
+El asistente entiende la categoría y el lugar juntos, por ejemplo «cultura en Benimaclet».
+Reconoce los barrios y distritos de València con sus nombres habituales, como
+«Ruzafa», «la Zaidía» o «el Ensanche». Si un nombre identifica tanto a un barrio
+como a un distrito, puedes especificar «distrito de Campanar» para buscar en toda esa área.
+Si hay varias sedes abiertas compatibles, puede preguntar qué zona, centro o código postal
+te viene mejor. Puedes decir «mejor en Ruzafa» o «cualquier zona» para volver a buscar
+la misma actividad. En una visita, se distinguen el destino y el centro asociado.
+Las propuestas indican horario o fecha, precio y plazo cuando la ficha los publica.
 
 Al arrancar imprime una URL del tipo `http://localhost:8000/#t=<token>`. El token va
 en el fragmento (`#t=`), que el navegador no envía al servidor ni queda en sus logs;
 la app lo guarda en `sessionStorage` y lo borra de la barra de direcciones.
 
 ## Usarlo desde el móvil
+
+Para la app Android, `bash scripts/servidor_android.sh` arranca el mismo servidor y los mismos
+modelos en el puerto 8000. Usa el token `PUENTEVOZ_TOKEN` de `.env` o del entorno para configurar
+la conexión. El script admite opciones como `--stt base` o `--sin-web`.
 
 **El micrófono solo funciona en páginas HTTPS** (o en `localhost`), así que abrir
 `http://<ip-del-portátil>:8000` en el móvil no sirve. Dos formas de resolverlo:
@@ -105,9 +117,12 @@ los requisitos ni selecciona una casilla de condiciones.
 
 
 Si ya tenías una versión anterior, vuelve a cargar la carpeta de la extensión y recarga PuenteVoz.
-Comprueba que Safari muestra la versión **0.7.0**. El resultado correcto es que el borrador y sus
-campos aparezcan en PuenteVoz, no que la app te deje en un enlace. Si el portal pide iniciar sesión,
-no se leen ni se copian esos campos de acceso.
+Usa la versión **0.8.0** para actividades con un centro asignado. El circo también es compatible con
+la versión **0.7.0**. Si Safari tiene la extensión activada y PuenteVoz no la detecta, revisa el permiso
+para `localhost` y recarga la pestaña. El Ayuntamiento requiere su propio permiso para
+`www.valencia.es`. Si falla la lectura, el enlace **Abrir el portal del Ayuntamiento** permite
+consultar el listado directamente. Si el portal pide iniciar sesión, no se leen ni se copian esos
+campos de acceso.
 
 En Chrome, abre `chrome://extensions`, activa **Modo de desarrollador**, pulsa **Cargar descomprimida**
 y selecciona `services/api/extension-municipal`. Si ya tenías la extensión instalada, recárgala

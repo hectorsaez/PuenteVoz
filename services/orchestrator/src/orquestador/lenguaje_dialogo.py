@@ -21,28 +21,31 @@ PETICION_AYUDA_DATOS = re.compile(
 AFIRMACION_AYUDA = re.compile(
     r"(?:si(?: (?:claro|gracias|adelante|por favor))?|vale|de acuerdo|claro|por supuesto|adelante)"
 )
+SUFIJO_PREFERENCIA = r"(?: (?:en|por|cerca de|con|para) .+)?"
 PETICION_ABIERTA = re.compile(
     r"(?:por favor )?(?:recomiendame|sugiereme|proponme|(?:me )?(?:puedes|podrias) "
-    r"(?:recomendar|sugerir|proponer)(?:me)?|(?:quiero|busco) hacer) "
-    r"(?:una|alguna) actividad(?: (?:para (?:personas )?mayores|en un centro(?: municipal)? para (?:personas )?mayores))?"
-    r"(?: por favor)?"
+    r"(?:recomendar|sugerir|proponer)(?:me)?|(?:quiero|quisiera|me gustaria|busco)(?: hacer)?) "
+    r"(?:una|alguna) actividad" + SUFIJO_PREFERENCIA + r"(?: por favor)?"
 )
 CAMPOS_PREFERENCIA = {
-    "ubicacion": "¿Qué centro municipal o código postal te viene mejor? Puedes decir «cualquier zona».",
+    "ubicacion": "¿Qué barrio, distrito o centro te viene mejor? También puedes decir un código postal o «cualquier zona».",
     "horario": "¿Te viene mejor por la mañana o por la tarde? Puedes decir «cualquier horario».",
 }
 PREFERENCIA_LIBRE = re.compile(
-    r"(?:me da igual(?: el centro| la zona| el horario)?|indiferente|cualquiera|"
-    r"cualquier (?:zona|centro|horario)|sin preferencias?)(?: por favor)?"
+    r"(?:(?:me da igual (?:el |la )?|cualquier )(?P<campo>zona|barrio|distrito|centro|municipio|ciudad|horario)|"
+    r"me da igual|indiferente|cualquiera|sin preferencias?)(?: por favor)?"
 )
 PREFIJO_ACTIVIDAD = re.compile(
-    r"\b(?:quiero|quisiera|me gustaria|prefiero) "
-    r"(?:hacer|practicar|buscar|(?:ir|apuntarme|inscribirme) (?:a|al|de))\b"
+    r"^(?:busco|recomiendame|sugiereme|proponme)\b|\b(?:quiero|quisiera|me gustaria|prefiero) "
+    r"(?:un[ao]?|hacer|practicar|buscar|ver|visitar|asistir|participar|reservar|"
+    r"(?:ir|apuntarme|inscribirme) (?:a|al|de|en))\b"
 )
 PREGUNTA_LUGAR = re.compile(r"(?:dime )?(?:donde (?:es|se hace|se celebra)|(?:en )?que (?:centro|lugar)|cual es la direccion)")
 PREGUNTA_HORARIO = re.compile(r"(?:dime )?(?:a que hora(?: es| empieza)?|cuando (?:es|empieza)|que horario tiene)")
 CATEGORIA_ACTIVIDAD = re.compile(
-    r"(?:quiero |prefiero )?(?:algo de |un )?(?:deporte|cultura|taller(?:es)?)(?: por favor)?"
+    r"(?:quiero |quisiera |me gustaria |prefiero |busco |mejor )?(?:hacer )?"
+    r"(?:algo de |un |una actividad de )?(deporte|cultura|taller(?:es)?)"
+    + SUFIJO_PREFERENCIA + r"(?: por favor)?"
 )
 
 REPARACIONES = frozenset({

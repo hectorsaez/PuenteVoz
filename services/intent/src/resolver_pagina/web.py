@@ -151,9 +151,17 @@ def leer_pagina_autorizada(url: str, dominios: frozenset[str]) -> tuple[str, str
     return None
 
 
-def verificar(url: str, ent: Entidad) -> bool:
+def verificar(url: str, ent: Entidad, *, exigir_ciudad: bool = False) -> bool:
     h = contenido_pagina(url)
     palabras = [p for p in re.findall(r"\w{4,}", ent.evento.lower())]
+    if exigir_ciudad and ent.ciudad and ent.tipo != "tramite_administrativo":
+        from extractor import CIUDADES, clave
+
+        ciudad = clave(ent.ciudad)
+        variantes = {ciudad, *(alias for alias, canonica in CIUDADES.items() if clave(canonica) == ciudad)}
+        contenido = f" {clave(h)} "
+        if not any(f" {nombre} " in contenido for nombre in variantes):
+            return False
     return bool(PISTAS.search(h)) and (not palabras or any(p in h.lower() for p in palabras))
 
 

@@ -21,6 +21,7 @@
     "entidad": {"type": "string"},
     "municipio": {"type": "string"},
     "zona": {"type": ["string", "null"]},
+    "distrito": {"type": ["string", "null"]},
     "centro_id": {"type": ["integer", "null"], "minimum": 1},
     "centro_nombre": {"type": ["string", "null"]},
     "direccion_sede": {"type": ["string", "null"]},

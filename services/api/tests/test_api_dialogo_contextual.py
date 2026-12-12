@@ -93,7 +93,7 @@ def test_peticion_abierta_pide_un_tipo_y_usa_la_respuesta(dialogo):
     assert abierta["motivo"] == "pedir_tipo_actividad"
     assert "cultura" in abierta["texto"] and not peticiones
     assert di("Algo de cultura, por favor.")["estado"] == "espera_aceptacion"
-    assert peticiones == ["Algo de cultura, por favor."]
+    assert peticiones == ["cultura"]
 
 
 @pytest.mark.parametrize("frase", ["Muéstramelo.", "Enséñamela, por favor.", "¿Me lo puedes mostrar?"])

@@ -1,10 +1,10 @@
 const extensionMunicipal = globalThis.browser ?? globalThis.chrome;
-document.documentElement.dataset.puentevozMunicipal = "7";
+document.documentElement.dataset.puentevozMunicipal = "8";
 
 document.addEventListener("puentevoz-abrir", async event => {
-  const {apertura, nombre, url} = event.detail;
+  const {apertura, nombre, centro, url} = event.detail;
   try {
-    if (await extensionMunicipal.runtime.sendMessage({tipo: "abrir", apertura, nombre, url})) return;
+    if (await extensionMunicipal.runtime.sendMessage({tipo: "abrir", apertura, nombre, centro, url})) return;
   } catch (_) { /* la extensión puede perder el permiso de abrir pestañas */ }
   document.dispatchEvent(new CustomEvent("puentevoz-formulario", {detail: {apertura, campos: []}}));
 });

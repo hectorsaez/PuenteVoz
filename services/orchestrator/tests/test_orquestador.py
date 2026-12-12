@@ -130,7 +130,7 @@ class PruebasGestor(unittest.TestCase):
     def test_preferencia_actualiza_busqueda(self):
         self.proponer()
         self.turno("Cerca de Patraix", "proporcionar_preferencia", filtros={"centro": "Patraix"})
-        self.assertIn("Patraix", self.recomendador.llamadas[-1][0])
+        self.assertEqual(self.recomendador.llamadas[-1][0], "Quiero hacer ejercicio")
         self.assertEqual(self.recomendador.llamadas[-1][1], {"centro": "Patraix"})
 
     def test_respuesta_ambigua_no_acepta(self):

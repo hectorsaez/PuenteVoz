@@ -60,7 +60,8 @@ con preferencia sobre las direcciones del programa de mayo.
 
 | Archivo | Contenido |
 |---|---|
-| `cmapm_centros.csv` | 51 centros, identificadores, direcciones, códigos postales y teléfonos. |
+| `cmapm_centros.csv` | 51 centros con identificador, dirección, código postal, teléfono y barrio. |
+| `zonas_valencia.json` | 87 barrios y 19 distritos oficiales, con alias en castellano y formas habituales de dictado. |
 | `cmapm_programa_2026_2027.json` | Asociaciones de talleres/actividades físicas con sus sedes; sesiones de visitas culturales, requisitos y procedencia. |
 | `cmapm_convocatorias.json` | Convocatorias socioculturales verificadas individualmente. |
 | `construir_catalogo_cmapm.py` | Normalización, unión con el directorio, controles de integridad y construcción reproducible del catálogo. |
@@ -121,6 +122,7 @@ portal, sin iniciar sesión ni transmitir datos personales.
 | Accesibilidad física verificada | 0/182 |
 | Dirección de la sede o centro asociado | 181/182 |
 | Centro CMAPM identificado | 177/182 |
+| Barrio de la sede o centro asociado identificado | 177/182 |
 
 La fuente es adecuada por su carácter oficial, público objetivo y variedad de
 ofertas; en cambio, está limitada por la estacionalidad de las inscripciones,
@@ -130,6 +132,18 @@ la presentación en PDF de parte de sus datos. Los 182 registros **no son
 funciones de registro/acceso de usuarios y debe verificarse cuál es el
 formulario correspondiente a la actividad aceptada. La selección de la fuente
 no autoriza la presentación de ninguna solicitud.
+
+### Barrios y distritos
+
+El nomenclátor sigue los códigos y nombres del padrón municipal de 2026.
+El directorio de recursos municipales aporta el barrio del centro. Para Carpesa
+se ha comprobado la ficha del centro y, para la sede de Marxalenes, el barrio
+del parque donde se encuentra actualmente. La ficha del circo publica la
+dirección y el catálogo identifica el distrito de Campanar. [Padrón de València 2026](https://www.valencia.es/estadistica/Padron/2026/Padron2026Cast.pdf) · [Recursos públicos para personas mayores](https://www.valencia.es/documents/20142/640264/Recursos%2520P%25C3%25BAblicos%2520Personas%2520Mayores.pdf/0c316d69-57fb-8df1-0130-25de00c1b00d) · [Centro de Carpesa](https://www.valencia.es/es/-/infociudad-centro-municipal-de-actividades-para-personas-mayores-carpesa) · [Parque de Marxalenes](https://jardins.valencia.es/es/jardin/parque-de-marxalenes) · [Emplazamiento del circo en Campanar](https://vlcparticipa.valencia.es/budgets/8/investments/9166)
+
+«Barrio de Campanar» filtra por ese barrio. «Distrito de Campanar» incluye
+también Sant Pau, Les Tendetes y El Calvari. En las visitas culturales, el
+filtro geográfico se refiere al centro asociado y la ficha indica el destino.
 
 ## Construcción y actualización
 

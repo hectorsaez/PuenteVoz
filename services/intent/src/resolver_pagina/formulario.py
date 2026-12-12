@@ -5,6 +5,7 @@ import re
 from urllib.parse import urlparse
 
 from .catalogo import DOMINIOS, _palabras
+from extractor import clave
 from .web import PLATAFORMAS, SUFIJOS_ADMIN, url_autorizada
 
 GENERICAS = {"para", "mayores", "actividad", "actividades", "celebracion", "intergeneracional",
@@ -24,7 +25,16 @@ def permitido(url):
             and url_autorizada(url, frozenset({host})))
 
 
-def campos_visibles(pagina, nombre):
+def coincide_sede(centro, texto):
+    if not centro:
+        return True
+    sede = clave(centro)
+    partes = (clave(parte) for parte in re.split(r"[\r\n|–—]|\s+-\s+", texto))
+    return any(parte == sede or re.sub(r"^(?:centro(?: municipal)?(?: de mayores)?|sede|lugar) ", "", parte) == sede
+               for parte in partes)
+
+
+def campos_visibles(pagina, nombre, centro=None):
     candidatos = []
     for form in pagina.locator("form:visible").all():
         if form.locator("input[type=password]:visible").count():
@@ -34,7 +44,7 @@ def campos_visibles(pagina, nombre):
             continue
         if re.search(r"comprobar estado|iniciar sesi[oó]n|recuperar contrase[ñn]a", texto, re.I):
             continue
-        if not relacionado(nombre, texto):
+        if not relacionado(nombre, texto) or not coincide_sede(centro, texto):
             continue
         etiquetas = form.locator("input:visible:not([type=hidden]), select:visible, textarea:visible").evaluate_all(
             """els => els.filter(e => !e.disabled && !e.readOnly &&
@@ -46,7 +56,7 @@ def campos_visibles(pagina, nombre):
     return candidatos[0] if len(candidatos) == 1 else ()
 
 
-def inspeccionar(nombre, url):
+def inspeccionar(nombre, url, *, centro=None):
     """Devuelve el destino, el nivel alcanzado y las etiquetas visibles de la inscripción."""
     destino = urlparse(url)
     if (url_autorizada(url, DOMINIOS) and destino.path == "/apuntate-online/actividades.xhtml"):
@@ -76,13 +86,14 @@ def inspeccionar(nombre, url):
             for paso in range(2):
                 if not url_autorizada(pagina.url, frozenset({origen})):
                     return url, "solo_pagina", ()
-                campos = campos_visibles(pagina, nombre)
+                campos = campos_visibles(pagina, nombre, centro)
                 if campos:
                     return pagina.url, "formulario_verificado", campos
                 if pagina.locator("input[type=password]:visible").count():
                     return url, "requiere_identificacion", ()
                 enlaces = pagina.get_by_role("link", name=ABRIR)
-                if paso or enlaces.count() != 1 or not relacionado(nombre, pagina.locator("body").inner_text()):
+                texto = pagina.locator("body").inner_text()
+                if paso or enlaces.count() != 1 or not relacionado(nombre, texto) or not coincide_sede(centro, texto):
                     break
                 href = enlaces.evaluate("a => a.href")
                 if not url_autorizada(href, frozenset({origen})) or href == pagina.url:

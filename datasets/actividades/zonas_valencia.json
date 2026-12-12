@@ -1,0 +1,130 @@
+{
+  "fuente": "https://www.valencia.es/estadistica/Padron/2026/Padron2026Cast.pdf",
+  "distritos":  [
+    {"id": 1, "nombre": "Ciutat Vella", "alias": ["Centro histórico", "Casco antiguo", "Ciudad Vieja", "Centro de Valencia", "Centro de la ciudad", "El Centro", "Centro"], "barrios": [
+      {"codigo": "1.1", "nombre": "La Seu"},
+      {"codigo": "1.2", "nombre": "La Xerea", "alias": ["La Jerea"]},
+      {"codigo": "1.3", "nombre": "El Carme", "alias": ["El Carmen", "Carmen", "Barrio del Carmen"]},
+      {"codigo": "1.4", "nombre": "El Pilar", "alias": ["Velluters", "Buitres"]},
+      {"codigo": "1.5", "nombre": "El Mercat", "alias": ["Mercado Central", "El Mercado"]},
+      {"codigo": "1.6", "nombre": "Sant Francesc", "alias": ["San Francisco", "San Francesc"]}
+    ]},
+    {"id": 2, "nombre": "L'Eixample", "alias": ["Ensanche", "El Ensanche", "L Ensanche", "Ensanche de Valencia", "Eixampla"], "barrios":  [
+      {"codigo": "2.1", "nombre": "Russafa", "alias": ["Ruzafa", "Rusafa"]},
+      {"codigo": "2.2", "nombre": "El Pla del Remei", "alias": ["Pla del Remedio", "El Plan del Remedio", "Pla del Remey"]},
+      {"codigo": "2.3", "nombre": "La Gran Via", "alias": ["Gran Vía"]}
+    ]},
+    {"id": 3, "nombre": "Extramurs", "alias": ["Extramuros"], "barrios":  [
+      {"codigo": "3.1", "nombre": "El Botànic", "alias": ["El Botánico", "Botánico"]},
+      {"codigo": "3.2", "nombre": "La Roqueta"},
+      {"codigo": "3.3", "nombre": "La Petxina", "alias": ["La Pechina", "Pechina"]},
+      {"codigo": "3.4", "nombre": "Arrancapins", "alias": ["Arranca Pins", "Arrancapinos"]}
+    ]},
+    {"id": 4, "nombre": "Campanar", "alias": ["Nou Campanar", "Nuevo Campanar"], "barrios":  [
+      {"codigo": "4.1", "nombre": "Campanar"},
+      {"codigo": "4.2", "nombre": "Les Tendetes", "alias": ["Las Tendetes"]},
+      {"codigo": "4.3", "nombre": "El Calvari", "alias": ["El Calvario", "Calvario"]},
+      {"codigo": "4.4", "nombre": "Sant Pau", "alias": ["San Pablo", "San Pau"]}
+    ]},
+    {"id": 5, "nombre": "La Saïdia", "alias": ["La Zaidía", "La Saydía", "La Zaydia"], "barrios":  [
+      {"codigo": "5.1", "nombre": "Marxalenes", "alias": ["Marchalenes", "Marjalenas", "Marjalens"]},
+      {"codigo": "5.2", "nombre": "Morvedre", "alias": ["Murviedro"]},
+      {"codigo": "5.3", "nombre": "Trinitat", "alias": ["La Trinitat", "Trinidad", "La Trinidad"]},
+      {"codigo": "5.4", "nombre": "Tormos"},
+      {"codigo": "5.5", "nombre": "Sant Antoni", "alias": ["San Antonio"]}
+    ]},
+    {"id": 6, "nombre": "El Pla del Real", "alias": ["Pla del Rei", "Llano del Real"], "barrios":  [
+      {"codigo": "6.1", "nombre": "Exposició", "alias": ["Exposición"]},
+      {"codigo": "6.2", "nombre": "Mestalla"},
+      {"codigo": "6.3", "nombre": "Jaume Roig", "alias": ["Jaime Roig"]},
+      {"codigo": "6.4", "nombre": "Ciutat Universitària", "alias": ["Ciudad Universitaria"]}
+    ]},
+    {"id": 7, "nombre": "L'Olivereta", "alias": ["Olivereta", "La Olivereta"], "barrios":  [
+      {"codigo": "7.1", "nombre": "Nou Moles", "alias": ["Nou Molas"]},
+      {"codigo": "7.2", "nombre": "Soternes", "alias": ["Soternas"]},
+      {"codigo": "7.3", "nombre": "Tres Forques", "alias": ["Tres Forcas", "Tres Horcas"]},
+      {"codigo": "7.4", "nombre": "La Fontsanta", "alias": ["La Fuensanta", "Fuensanta"]},
+      {"codigo": "7.5", "nombre": "La Llum", "alias": ["La Luz"]}
+    ]},
+    {"id": 8, "nombre": "Patraix", "barrios":  [
+      {"codigo": "8.1", "nombre": "Patraix"},
+      {"codigo": "8.2", "nombre": "Sant Isidre", "alias": ["San Isidro"]},
+      {"codigo": "8.3", "nombre": "Vara de Quart", "alias": ["Vara de Cuart"]},
+      {"codigo": "8.4", "nombre": "El Safranar", "alias": ["Safranar", "El Safranal"]},
+      {"codigo": "8.5", "nombre": "Favara"}
+    ]},
+    {"id": 9, "nombre": "Jesús", "barrios":  [
+      {"codigo": "9.1", "nombre": "La Raiosa", "alias": ["La Rayosa"]},
+      {"codigo": "9.2", "nombre": "L'Hort de Senabre", "alias": ["Huerto de Senabre", "El Hort de Senabre"]},
+      {"codigo": "9.3", "nombre": "La Creu Coberta", "alias": ["La Cruz Cubierta", "Cruz Cubierta"]},
+      {"codigo": "9.4", "nombre": "Sant Marcel·lí", "alias": ["San Marcelino", "Sant Marcelino", "San Marcelí"]},
+      {"codigo": "9.5", "nombre": "Camí Real", "alias": ["Camino Real"]}
+    ]},
+    {"id": 10, "nombre": "Quatre Carreres", "alias": ["Cuatro Carreras"], "barrios":  [
+      {"codigo": "10.1", "nombre": "Mont-Olivet", "alias": ["Montolivet", "Monteolivete", "Monte Olivete"]},
+      {"codigo": "10.2", "nombre": "En Corts", "alias": ["Corts", "En Cortes"]},
+      {"codigo": "10.3", "nombre": "Malilla"},
+      {"codigo": "10.4", "nombre": "La Fonteta de Sant Lluís", "alias": ["La Fonteta", "Fonteta de Sant Lluis", "Fuente de San Luis", "Fonteta de San Luis"]},
+      {"codigo": "10.5", "nombre": "Na Rovella", "alias": ["Na Robella", "Narovella"]},
+      {"codigo": "10.6", "nombre": "La Punta"},
+      {"codigo": "10.7", "nombre": "Ciutat de les Arts i de les Ciències", "alias": ["Ciutat de les Arts i les Ciències", "Ciudad de las Artes y las Ciencias", "Ciudad de las Ciencias", "Ciutat de les Arts"]}
+    ]},
+    {"id": 11, "nombre": "Poblats Marítims", "alias": ["Poblados Marítimos", "Los Poblados Marítimos", "Marítim", "Marítimo"], "barrios":  [
+      {"codigo": "11.1", "nombre": "El Grau", "alias": ["Grao", "El Grao", "Grau-Port"]},
+      {"codigo": "11.2", "nombre": "El Cabanyal-el Canyamelar", "alias": ["El Cabanyal", "El Cabañal", "Cabañal", "Cabanyal", "Cabanyal-Canyamelar", "El Canyamelar", "Canyamelar"]},
+      {"codigo": "11.3", "nombre": "La Malva-rosa", "alias": ["La Malvarrosa", "Malvarrosa", "Malva Rosa"]},
+      {"codigo": "11.4", "nombre": "Beteró"},
+      {"codigo": "11.5", "nombre": "Natzaret", "alias": ["Nazaret"]}
+    ]},
+    {"id": 12, "nombre": "Camins al Grau", "alias": ["Camins del Grau", "Caminos al Grao", "Camins al Grao"], "barrios":  [
+      {"codigo": "12.1", "nombre": "Aiora", "alias": ["Ayora"]},
+      {"codigo": "12.2", "nombre": "Albors", "alias": ["Albors de Valencia"]},
+      {"codigo": "12.3", "nombre": "La Creu del Grau", "alias": ["La Cruz del Grao", "Cruz del Grao"]},
+      {"codigo": "12.4", "nombre": "Camí Fondo", "alias": ["Camino Hondo", "Cami Hondo"]},
+      {"codigo": "12.5", "nombre": "Penya-roja", "alias": ["Peñarroja", "Peña Roja"]}
+    ]},
+    {"id": 13, "nombre": "Algirós", "alias": ["Algirós de Valencia"], "barrios":  [
+      {"codigo": "13.1", "nombre": "L'Illa Perduda", "alias": ["Isla Perdida", "La Isla Perdida", "Illa Perduda"]},
+      {"codigo": "13.2", "nombre": "Ciutat Jardí", "alias": ["Ciudad Jardín"]},
+      {"codigo": "13.3", "nombre": "L'Amistat", "alias": ["La Amistad", "La Amistat", "Al Amistat"]},
+      {"codigo": "13.4", "nombre": "La Bega Baixa", "alias": ["La Vega Baja", "Vega Baja", "Bega Baja"]},
+      {"codigo": "13.5", "nombre": "La Carrasca"}
+    ]},
+    {"id": 14, "nombre": "Benimaclet", "barrios":  [
+      {"codigo": "14.1", "nombre": "Benimaclet", "alias": ["Beni Maclet", "Benimaclé", "Beni Maclé"]},
+      {"codigo": "14.2", "nombre": "Camí de Vera", "alias": ["Camino de Vera", "Camino Vera"]}
+    ]},
+    {"id": 15, "nombre": "Rascanya", "alias": ["Rascaña", "Rascaña Valencia"], "barrios":  [
+      {"codigo": "15.1", "nombre": "Orriols", "alias": ["Els Orriols", "Los Orriols", "Oriols"]},
+      {"codigo": "15.2", "nombre": "Torrefiel", "alias": ["Torre Fiel"]},
+      {"codigo": "15.3", "nombre": "Sant Llorenç", "alias": ["San Lorenzo", "San Llorenç", "Sant Llorens"]}
+    ]},
+    {"id": 16, "nombre": "Benicalap", "barrios":  [
+      {"codigo": "16.1", "nombre": "Benicalap", "alias": ["Beni Calap", "Benicalá", "Nou Benicalap"]},
+      {"codigo": "16.2", "nombre": "Ciutat Fallera", "alias": ["Ciudad Fallera"]}
+    ]},
+    {"id": 17, "nombre": "Pobles del Nord", "alias": ["Pobles del Norte", "Pueblos del Norte", "Poblados del Norte", "Poblats del Nord", "Pedanías del Norte"], "barrios":  [
+      {"codigo": "17.1", "nombre": "Benifaraig", "alias": ["Beni Faraig", "Benifaraix"]},
+      {"codigo": "17.2", "nombre": "Poble Nou", "alias": ["Pueblo Nuevo", "Poblenou"]},
+      {"codigo": "17.3", "nombre": "Carpesa"},
+      {"codigo": "17.4", "nombre": "Les Cases de Bàrcena", "alias": ["Casas de Bárcena", "Las Casas de Bárcena", "Cases de Bárcena"]},
+      {"codigo": "17.5", "nombre": "Mauella", "alias": ["Mahüella", "Mauela"]},
+      {"codigo": "17.6", "nombre": "Massarrojos", "alias": ["Masarojos", "Masarrochos", "Masa Rojos"]},
+      {"codigo": "17.7", "nombre": "Borbotó", "alias": ["Borboton"]}
+    ]},
+    {"id": 18, "nombre": "Pobles de l'Oest", "alias": ["Pueblos del Oeste", "Poblados del Oeste", "Poblats de l'Oest", "Pobles del Oeste", "Pedanías del Oeste"], "barrios":  [
+      {"codigo": "18.1", "nombre": "Benimàmet", "alias": ["Beni Mamet", "Benimamé"]},
+      {"codigo": "18.2", "nombre": "Beniferri", "alias": ["Beni Ferri"]}
+    ]},
+    {"id": 19, "nombre": "Pobles del Sud", "alias": ["Pueblos del Sur", "Poblados del Sur", "Poblats del Sud", "Pobles del Sur", "Pedanías del Sur"], "barrios":  [
+      {"codigo": "19.1", "nombre": "El Forn d'Alcedo", "alias": ["Horno de Alcedo", "El Horno de Alcedo", "Forn de Alcedo", "Horno Alcedo"]},
+      {"codigo": "19.2", "nombre": "Castellar-l'Oliveral", "alias": ["Castellar Oliveral", "Castellar", "L'Oliveral", "Castellar el Oliveral"]},
+      {"codigo": "19.3", "nombre": "Pinedo"},
+      {"codigo": "19.4", "nombre": "El Saler"},
+      {"codigo": "19.5", "nombre": "El Palmar"},
+      {"codigo": "19.6", "nombre": "El Perellonet", "alias": ["Perellonet"]},
+      {"codigo": "19.7", "nombre": "La Torre"},
+      {"codigo": "19.8", "nombre": "Faitanar", "alias": ["Faytanar", "Feitanar"]}
+    ]}
+  ]
+}
