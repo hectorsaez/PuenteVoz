@@ -1,27 +1,44 @@
 # PuenteVoz
 
-Asistente de voz para eventos. Proyecto de Samsung Innovation Campus.
+Asistente de voz para ayudar a personas mayores a encontrar actividades e
+iniciar su inscripción. Proyecto de Samsung Innovation Campus.
 
-Convierte lo que dice el usuario en una acción: transcribe el audio, detecta la
-intención y, si quiere apuntarse a un evento, busca en internet la página de
-inscripción más adecuada.
+## Probar por voz
 
-## Flujo
+Desde la raíz del repositorio, con Python 3.12, `uv` y los
+[artefactos de BETO y E5-small instalados](docs/artefactos_colab.md):
 
+```bash
+bash scripts/servidor_pruebas_voz.sh
 ```
-audio → ASR (STT) → clasificador de intenciones → orquestador → TTS → audio
-                          │
-                          ├─ signup    → resolver_pagina (búsqueda web + LLM)
-                          ├─ recommend → recomendación de eventos
-                          └─ otro      → respuesta genérica
-```
+
+Abre [PuenteVoz en localhost:8765](http://localhost:8765). El lanzador usa el
+catálogo municipal de València y muestra las respuestas en pantalla. Elige
+Whisper Turbo con MLX en Apple Silicon, Whisper Turbo con CUDA cuando PyTorch
+detecta una GPU compatible y Whisper Base en CPU. Para escuchar las respuestas,
+ejecuta `bash scripts/servidor_pruebas_voz.sh --con-voz` con Piper.
+
+La [guía del servidor](services/api/README.md) explica cómo usar la app Android,
+activar la búsqueda web y probar la extensión municipal.
+
+## Flujo del prototipo
+
+1. Whisper transcribe la petición. BETO identifica la intención y el orquestador
+   conserva el contexto entre turnos.
+2. E5-small interpreta la categoría desde la primera petición. El recomendador
+   consulta primero el catálogo municipal y comprueba el barrio o distrito, el
+   horario y el plazo de inscripción. Si la búsqueda web está habilitada,
+   Tavily y Claude ayudan a localizar páginas cuando el catálogo no cubre la petición.
+3. La persona puede cambiar preferencias sin perder la actividad, o preguntar
+   por la dirección, el horario, el precio y las plazas. Con Piper, PuenteVoz lee
+   propuestas más breves y puede repetirlas más despacio si se lo piden.
+4. Tras una confirmación explícita, PuenteVoz puede mostrar el portal y ayudar a
+   preparar los datos en la sesión. La inscripción se completa en el portal oficial.
 
 ## Estado
 
-Proyecto en fase de integración. El clasificador inicial de intenciones y
-`resolver_pagina` siguen disponibles en `services/intent/src`; `interprete` los une.
-Además, se han incorporado los modelos y experimentos del equipo para la
-clasificación contextual, recomendación, extracción, voz y orquestación.
+El prototipo por voz está integrado en `services/api`. Los módulos y notebooks
+de experimentación están disponibles para reproducir los resultados.
 
 | Pieza | Estado |
 |---|---|
@@ -30,22 +47,23 @@ clasificación contextual, recomendación, extracción, voz y orquestación.
 | `services/intent/src/resolver_pagina/` | Módulo `resolver_pagina` |
 | `services/intent/src/interprete/` | `interpretar(texto)`: une el clasificador con `resolver_pagina` |
 | `notebooks/resolver_pagina.ipynb` | Demo del módulo (necesita claves) |
-| `services/orchestrator/src/orquestador/` | Gestor de diálogo con BETO (13 intenciones) y E5-small; requiere checkpoint y calibración |
+| `services/orchestrator/src/orquestador/` | Gestor de diálogo con BETO (13 intenciones), interpretación semántica y memoria de sesión |
 | `services/intent/src/recomendar.py` | Recomendador E5-small y referencia TF-IDF |
 | `services/intent/src/extractor.py` | Extractor contextual mediante reglas; benchmark de NuExtract3 aparte |
 | `services/asr/src/asr/` y `services/tts/src/tts/` | Interfaces STT y TTS con adaptadores compartidos en `shared/modelos_voz.py` |
 | `datasets/` | Bancos de evaluación sintéticos, catálogo municipal y scripts de reproducibilidad |
 | `notebooks/PuenteVoz_benchmark_*.ipynb` | Seis notebooks de experimentación |
 
-El flujo conversacional nuevo no sustituye todavía a `interpretar(texto)`.
-Ya conecta BETO, extractor contextual, E5 y el localizador municipal tras una
-aceptación explícita. Devuelve un portal localizado, no una inscripción
-completada; no envía datos. La selección definitiva de voz, NuExtract3 como
-servicio y las pruebas con pesos reales quedan pendientes. Consulte la
-[guía de modelos integrados](docs/modelos.md) para ejecutar las pruebas,
-preparar los pesos y conocer los resultados anteriores.
+Las pruebas del diálogo incluyen ejecuciones con pesos reales de BETO y E5-small.
+Consulta la [guía de modelos integrados](docs/modelos.md) y los
+[resultados de las pruebas de diálogo](docs/evaluacion-dialogo-usuarios.md).
 
-### Intenciones
+## Módulos iniciales
+
+`interpretar(texto)` conserva la interfaz del primer clasificador de intenciones
+y del buscador web. El prototipo por voz usa el orquestador conversacional.
+
+### Intenciones del clasificador inicial
 
 - `signup`: quiere inscribirse en un evento.
 - `recommend`: pide recomendaciones o planes.
@@ -74,7 +92,7 @@ interpretar("inscribeme en el maraton de valencia", ciudad_por_defecto=None)
 ```
 
 - `signup`: añade `pagina`, el dict de `resolver_pagina` (con su propia `accion` y `confianza`).
-- `recommend` y `otro`: solo `intencion` y `confianza` (la recomendación de eventos aún no existe).
+- `recommend` y `otro`: devuelven `intencion` y `confianza`.
 - Los errores de `resolver_pagina` (claves, red, API) no se capturan: decide el llamador.
 
 Prueba rápida con las claves del `.env`, desde la raíz:
@@ -165,6 +183,6 @@ uv run jupyter lab
 
 ## Siguientes pasos
 
-- Validar BETO y E5 con el checkpoint ajustado y la calibración original; decidir el punto de entrada común con `interprete`.
-- Sustituir los datos de ejemplo por transcripciones reales del ASR.
-- Conectar el orquestador a voz, extracción contextual y al localizador de formularios sin enviar inscripciones.
+- Validar por voz con personas mayores la comprensión de las respuestas y la
+  recuperación cuando hay dudas.
+- Evaluar NuExtract3 y las reglas contextuales con el mismo conjunto de pruebas.
