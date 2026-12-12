@@ -26,6 +26,7 @@ NUMEROS = dict(zip("cero uno dos tres cuatro cinco seis siete ocho nueve".split(
 LETRAS_DNI = "TRWAGMYFPDXBNJZSQVHLCKE"
 IDIOMAS = ("ingles", "italiano", "frances", "aleman", "valenciano", "catalan",
            "castellano", "espanol", "portugues", "chino", "japones", "ruso")
+CENTROS_MAYORES = re.compile(r"\b(?:cmapm|centros?(?: municipales?)? (?:de|para) (?:personas )?mayores)\b")
 INCIERTO = re.compile(r"\b(?:no se|no recuerdo|no estoy seguro|no estoy segura|"
                       r"creo que|quizas|tal vez|no me acuerdo|puede que)\b")
 EXPRESION_EXCLUIDA = re.compile(r"\b(?:contrasena|iban|pin bancario|tarjeta bancaria|"
@@ -301,6 +302,14 @@ class Extractor:
         resto = re.sub(r"\bno mas de\b", "hasta", n)
         if re.search(r"\b(?:no|excepto|menos de|o)\b", resto):
             return aclaracion("negacion_o_alternativas")
+        if CENTROS_MAYORES.search(n):
+            filtros["solo_cmapm"] = True
+
+        codigo_postal = re.search(r"\b(?:codigo postal|c\s*p) (?:de |es )?(\d{5})\b", n)
+        if codigo_postal:
+            filtros["codigo_postal"] = codigo_postal[1]
+        elif campo == "ubicacion" and (cifras := _digitos(texto.strip(" .!?¿¡"))) and len(cifras) == 5:
+            filtros["codigo_postal"] = cifras
 
         # Preferir la coincidencia más larga (Nou Benicalap frente a Benicalap).
         encontrados = []
@@ -310,7 +319,7 @@ class Extractor:
                 if any(m.start() >= a and m.end() <= b for a, b in usado):
                     continue
                 prefijo = n[:m.start()]
-                if (campo == "centro" or n == alias or re.search(
+                if (campo == "centro" or n == alias or (campo == "ubicacion" and not prefijo) or re.search(
                     r"(?:\bcentro(?: municipal)?(?: de)?|\ben(?: el)?|\bcerca de)\s*$", prefijo
                 )):
                     encontrados.append(id_)
@@ -324,7 +333,7 @@ class Extractor:
 
         ciudad = re.search(r"\b(?:en|municipio de)\s+(valencia|madrid|alicante|castellon|"
                            r"barcelona|torrent|gandia)\b", n)
-        if ciudad is None and campo == "municipio":
+        if ciudad is None and campo in {"municipio", "ubicacion"}:
             ciudad = re.fullmatch(r"(valencia|madrid|alicante|castellon|barcelona|torrent|gandia)", n)
         if ciudad:
             filtros["municipio"] = "València" if ciudad[1] == "valencia" else ciudad[1].title()
@@ -335,7 +344,7 @@ class Extractor:
         for turno, patron in (("mañana", r"\b(?:por las? mananas?|de mananas?|matutino)\b"),
                               ("tarde", r"\b(?:por las? tardes?|de tardes?|vespertino)\b"),
                               ("noche", r"\b(?:por las? noches?|de noches?)\b")):
-            if re.search(patron, n) or (campo == "horario" and n == clave(turno)):
+            if re.search(patron, n) or (campo in {"horario", "ubicacion"} and n == clave(turno)):
                 turnos.append(turno)
         if len(turnos) > 1:
             return aclaracion("varios_horarios")
@@ -387,7 +396,7 @@ class Extractor:
             r"\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|"
             r"\d{1,2} de (?:" + "|".join(MESES) + r") de \d{4})\b", crudo)
         sin_turno = re.sub(r"\b(?:por las? mananas?|de mananas?)\b", "", n)
-        if campo == "horario" and n == "manana":
+        if turnos and n == "manana":
             sin_turno = ""
         relativa = re.search(r"\b(pasado manana|manana|hoy)\b", sin_turno)
         if len(fechas) > 1 or (fechas and relativa):

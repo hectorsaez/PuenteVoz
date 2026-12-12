@@ -35,7 +35,11 @@ from orquestador.adaptadores import (  # noqa: E402
     LocalizadorCompuesto,
     LocalizadorWeb,
     RecomendadorE5,
+    preferencias_cmapm,
+    propuesta_catalogo,
+    tipos_cmapm,
 )
+from orquestador.prototipo import fecha_valencia  # noqa: E402
 from orquestador.gestor import (  # noqa: E402
     AFIRMATIVAS,
     CANCELACIONES,
@@ -139,6 +143,9 @@ class RecomendadorTFIDFAdapter:
         acts = cargar_catalogo(ruta_catalogo) + cargar_catalogo(RAIZ / "datasets/recomendacion/catalogo_pruebas.json")
         self.motor = MotorRecomendador(acts, backend="tfidf")
 
+    def preferencias(self, peticion, filtros):
+        return preferencias_cmapm(self.motor.actividades, peticion, filtros, fecha_valencia())
+
     def buscar(
         self,
         peticion: str,
@@ -152,29 +159,18 @@ class RecomendadorTFIDFAdapter:
 
         puntuaciones = self.motor.puntuar(peticion)
         orden = np.argsort(-puntuaciones, kind="stable")
+        tipos = tipos_cmapm(self.motor.actividades, peticion)
         for idx in orden:
             act = self.motor.actividades[int(idx)]
             tipo = act.get("actividad_tipo_id") or act.get("categoria") or act["id"]
-            if not tipo or tipo in tipos_rechazados:
+            if not tipo or tipo in tipos_rechazados or (tipos and tipo not in tipos):
                 continue
             if not compatible(act, filtros, permitir_pruebas=True):
                 continue
             score = float(puntuaciones[int(idx)])
             if not math.isfinite(score):
                 continue
-            return ResultadoBusqueda(
-                Propuesta(
-                    id=act["id"],
-                    tipo=tipo,
-                    nombre=act["nombre"],
-                    centro=act.get("centro_nombre"),
-                    fecha_inicio=act.get("fecha_inicio"),
-                    url_fuente=act.get("url_fuente") or "https://www.valencia.es",
-                    url_tramite=act.get("url_tramite"),
-                    similitud=round(score, 4),
-                ),
-                "propuesta",
-            )
+            return ResultadoBusqueda(propuesta_catalogo(act, tipo, round(score, 4)), "propuesta")
         return ResultadoBusqueda(None, "sin_oferta_disponible")
 
     def vigente(self, propuesta: Propuesta, filtros: dict[str, Any]) -> bool:
@@ -222,7 +218,7 @@ else:
 extractor = Extractor()
 
 try:
-    localizador = LocalizadorCompuesto(LocalizadorWeb(), LocalizadorCatalogo(CATALOGO_PATH))
+    localizador = LocalizadorCompuesto(LocalizadorWeb(), LocalizadorCatalogo())
 except Exception:
     localizador = None
 

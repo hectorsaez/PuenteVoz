@@ -39,14 +39,17 @@ from orquestador.adaptadores import (
     LocalizadorCatalogo,
     LocalizadorCompuesto,
     LocalizadorWeb,
+    preferencias_cmapm,
+    propuesta_catalogo,
+    tipos_cmapm,
 )
+from orquestador.prototipo import fecha_valencia
 from orquestador.gestor import (
     AFIRMATIVAS,
     CANCELACIONES,
     NEGATIVAS,
     Orquestador,
     Prediccion,
-    Propuesta,
     ResultadoBusqueda,
     normalizar_respuesta,
 )
@@ -71,14 +74,17 @@ class Rec:
     def __init__(self):
         acts = cargar_catalogo(Path("datasets/actividades/catalogo_cmapm.json"))
         self.m = MotorRec(acts, backend="tfidf")
+    def preferencias(self, peticion, filtros):
+        return preferencias_cmapm(self.m.actividades, peticion, filtros, fecha_valencia())
     def buscar(self, peticion, filtros, rechazados):
         if set(filtros) - FILTROS_IMPLEMENTADOS: return ResultadoBusqueda(None, "restriccion_no_soportada")
         p = self.m.puntuar(peticion)
+        tipos = tipos_cmapm(self.m.actividades, peticion)
         for i in np.argsort(-p, kind="stable"):
             a = self.m.actividades[int(i)]
             t = a.get("actividad_tipo_id") or a.get("categoria") or a["id"]
-            if t not in rechazados and compatible(a, filtros, permitir_pruebas=True):
-                return ResultadoBusqueda(Propuesta(a["id"], t, a["nombre"], a.get("centro_nombre"), a.get("fecha_inicio"), a.get("url_fuente") or "https://www.valencia.es", a.get("url_tramite"), round(float(p[int(i)]), 4)), "propuesta")
+            if t not in rechazados and (not tipos or t in tipos) and compatible(a, filtros, permitir_pruebas=True):
+                return ResultadoBusqueda(propuesta_catalogo(a, t, round(float(p[int(i)]), 4)), "propuesta")
         return ResultadoBusqueda(None, "sin_oferta_disponible")
     def vigente(self, prop, filtros):
         return any(a["id"] == prop.id and compatible(a, filtros, permitir_pruebas=True) for a in self.m.actividades)

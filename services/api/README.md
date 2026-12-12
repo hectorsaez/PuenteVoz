@@ -32,7 +32,16 @@ python -m api --checkpoint-beto models/BETO --resumen-benchmark data/resumen_ben
 
 Opciones útiles: `--stt tiny|base|small|turbo|wav2vec2` (por defecto `small`),
 `--sin-web` (solo catálogo municipal, sin claves), `--sin-voz`, `--port`, `--dispositivo cuda|cpu`.
-Para la búsqueda en internet hacen falta `ANTHROPIC_API_KEY` y `TAVILY_API_KEY` en `.env`.
+PuenteVoz consulta primero el catálogo de las fuentes municipales seleccionadas. Si falta
+cobertura y puede respetar las preferencias, consulta primero los dominios autorizados y
+después amplía la búsqueda. Para ese respaldo web hacen falta `ANTHROPIC_API_KEY` y
+`TAVILY_API_KEY` en `.env`. Si falta una de ellas, se conserva el resultado local.
+
+Para actividades de centros de mayores, el asistente pide el centro o código postal si
+queda por indicar. Pregunta por el turno cuando el catálogo contiene horarios para las
+ofertas compatibles. Se pueden omitir las preferencias diciendo «cualquier zona» o
+«cualquier horario». Las propuestas incluyen dirección, horario o fecha, precio y plazo
+cuando la ficha los publica.
 
 Al arrancar imprime una URL del tipo `http://localhost:8000/#t=<token>`. El token va
 en el fragmento (`#t=`), que el navegador no envía al servidor ni queda en sus logs;

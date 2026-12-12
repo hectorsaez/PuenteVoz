@@ -243,3 +243,33 @@ def test_resolver_ciudad_por_defecto(flujo, monkeypatch):
     monkeypatch.setattr(rs, "buscar", lambda e: vista.update(c=e.ciudad) or [{"title": "T", "url": PAG, "content": "c"}])
     rs.resolver_pagina("x", ciudad_por_defecto="Madrid")
     assert vista["c"] == "Madrid"
+
+
+@pytest.mark.parametrize("hay_ficha", [True, False])
+def test_consulta_primero_dominio_configurado_y_amplia_si_no_encuentra(flujo, monkeypatch, hay_ficha):
+    consultas = []
+
+    def buscar(ent, *, dominios=None):
+        consultas.append(dominios)
+        if dominios and not hay_ficha:
+            return []
+        return [{"title": "T", "url": PAG, "content": "c"}]
+
+    monkeypatch.setattr(rs, "buscar", buscar)
+    preferidos = frozenset({"www.valencia.es"})
+    assert rs.resolver_pagina("circo", dominios_preferidos=preferidos)["accion"] == "confirmar"
+    assert consultas == ([preferidos] if hay_ficha else [preferidos, None])
+
+
+def test_busqueda_restringida_descarta_resultados_fuera_del_dominio(monkeypatch):
+    consultas = []
+
+    class Tavily:
+        def search(self, **kw):
+            consultas.append(kw)
+            return {"results": [{"url": "https://www.valencia.es/apuntate"}, {"url": "https://ejemplo.invalid/circo"}]}
+
+    monkeypatch.setattr(web, "tavily", Tavily)
+    datos = web.buscar(ENT, dominios=frozenset({"www.valencia.es"}))
+    assert consultas[0]["include_domains"] == ["www.valencia.es"]
+    assert datos == [{"url": "https://www.valencia.es/apuntate"}]

@@ -24,8 +24,23 @@ AFIRMACION_AYUDA = re.compile(
 PETICION_ABIERTA = re.compile(
     r"(?:por favor )?(?:recomiendame|sugiereme|proponme|(?:me )?(?:puedes|podrias) "
     r"(?:recomendar|sugerir|proponer)(?:me)?|(?:quiero|busco) hacer) "
-    r"(?:una|alguna) actividad(?: por favor)?"
+    r"(?:una|alguna) actividad(?: (?:para (?:personas )?mayores|en un centro(?: municipal)? para (?:personas )?mayores))?"
+    r"(?: por favor)?"
 )
+CAMPOS_PREFERENCIA = {
+    "ubicacion": "¿Qué centro municipal o código postal te viene mejor? Puedes decir «cualquier zona».",
+    "horario": "¿Te viene mejor por la mañana o por la tarde? Puedes decir «cualquier horario».",
+}
+PREFERENCIA_LIBRE = re.compile(
+    r"(?:me da igual(?: el centro| la zona| el horario)?|indiferente|cualquiera|"
+    r"cualquier (?:zona|centro|horario)|sin preferencias?)(?: por favor)?"
+)
+PREFIJO_ACTIVIDAD = re.compile(
+    r"\b(?:quiero|quisiera|me gustaria|prefiero) "
+    r"(?:hacer|practicar|buscar|(?:ir|apuntarme|inscribirme) (?:a|al|de))\b"
+)
+PREGUNTA_LUGAR = re.compile(r"(?:dime )?(?:donde (?:es|se hace|se celebra)|(?:en )?que (?:centro|lugar)|cual es la direccion)")
+PREGUNTA_HORARIO = re.compile(r"(?:dime )?(?:a que hora(?: es| empieza)?|cuando (?:es|empieza)|que horario tiene)")
 CATEGORIA_ACTIVIDAD = re.compile(
     r"(?:quiero |prefiero )?(?:algo de |un )?(?:deporte|cultura|taller(?:es)?)(?: por favor)?"
 )

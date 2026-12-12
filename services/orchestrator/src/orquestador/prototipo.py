@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from .adaptadores import (Calibracion, ClasificadorBETO, LocalizadorCatalogo, LocalizadorCompuesto,
                           LocalizadorWeb, RecomendadorCompuesto, RecomendadorE5, RecomendadorWeb)
 from .gestor import Orquestador
+
+FUENTES_CANDIDATAS = Path(__file__).resolve().parents[4] / "datasets/actividades/fuentes_candidatas.json"
+
+
+def dominios_seleccionados(ruta: Path = FUENTES_CANDIDATAS) -> frozenset[str]:
+    fuentes = json.loads(ruta.read_text(encoding="utf-8"))
+    urls = (urlparse(fuente["url"]) for fuente in fuentes
+            if fuente.get("estado_revision_equipo") == "seleccionada_prototipo")
+    return frozenset(url.hostname for url in urls if url.scheme == "https" and url.hostname)
 
 
 def fecha_valencia():
@@ -24,8 +35,9 @@ def crear_orquestador_prototipo(checkpoint: Path, catalogo: Path, calibracion: C
     recomendador = RecomendadorE5.desde_catalogo(catalogo, calibracion, reloj=fecha_valencia,
                                                  modelo_e5_local=modelo_e5_local)
     localizador = LocalizadorCatalogo()
-    if web:  # vía principal: búsqueda en internet; el catálogo queda como respaldo
-        recomendador = RecomendadorCompuesto(RecomendadorWeb(), recomendador)
+    if web:
+        recomendador = RecomendadorCompuesto(
+            recomendador, RecomendadorWeb(dominios_preferidos=dominios_seleccionados()))
         localizador = LocalizadorCompuesto(LocalizadorWeb(), localizador)
     return Orquestador(
         ClasificadorBETO(checkpoint, dispositivo_beto), recomendador,

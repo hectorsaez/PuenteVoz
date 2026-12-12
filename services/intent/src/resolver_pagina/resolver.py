@@ -67,12 +67,8 @@ def decidir(el: Eleccion, resultados: list[dict], verificada: bool, plazo: Plazo
     return {**d, "plazo": plazo.model_dump()} if plazo else d
 
 
-def resolver_pagina(texto: str, ciudad_por_defecto: str | None = None, verificar_pagina: bool = True,
-                    seguir_enlaces: bool = True, comprobar_plazos: bool = True) -> dict:
-    """Devuelve siempre un dict con `accion`: enviar | confirmar | plazo_cerrado | no_encontrado."""
-    ent = extraer_entidad(texto)
-    ent.ciudad = ent.ciudad or ciudad_por_defecto or CIUDAD_POR_DEFECTO
-    resultados = filtrar(buscar(ent))
+def _resolver_resultados(ent, resultados, verificar_pagina, seguir_enlaces, comprobar_plazos):
+    resultados = filtrar(resultados)
     if not resultados:
         return {"accion": "no_encontrado", "entidad": ent.model_dump()}
     el = elegir(ent, resultados)
@@ -86,3 +82,17 @@ def resolver_pagina(texto: str, ciudad_por_defecto: str | None = None, verificar
         if form:
             d["url_inscripcion"] = form
     return {**d, "entidad": ent.model_dump(), "motivo": el.motivo}
+
+
+def resolver_pagina(texto: str, ciudad_por_defecto: str | None = None, verificar_pagina: bool = True,
+                    seguir_enlaces: bool = True, comprobar_plazos: bool = True, *,
+                    dominios_preferidos: frozenset[str] = frozenset()) -> dict:
+    """Consulta las fuentes seleccionadas antes de ampliar a la búsqueda general."""
+    ent = extraer_entidad(texto)
+    ent.ciudad = ent.ciudad or ciudad_por_defecto or CIUDAD_POR_DEFECTO
+    opciones = verificar_pagina, seguir_enlaces, comprobar_plazos
+    if dominios_preferidos and ent.tipo != "tramite_administrativo":
+        preferido = _resolver_resultados(ent, buscar(ent, dominios=dominios_preferidos), *opciones)
+        if preferido["accion"] != "no_encontrado":
+            return preferido
+    return _resolver_resultados(ent, buscar(ent), *opciones)
