@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import csv
 import re
-import unicodedata
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 import math
 
+from geografia_valencia import (BARRIOS_POR_ALIAS, DISTRITOS_POR_ALIAS, DISTRITOS_POR_BARRIO,
+                                DISTRITOS_POR_CODIGO, TOPONIMOS, clave, normalizar)
+
 
 INTENCIONES_ACTIVIDAD = {"solicitar_actividad", "proporcionar_preferencia"}
 INTENCIONES_DATOS = {"proporcionar_dato", "corregir_dato"}
 DATOS_ADMITIDOS = {
-    "nombre", "apellidos", "nombre_completo", "dni", "fecha_nacimiento", "edad",
+    "nombre", "apellidos", "nombre_completo", "dni", "documento", "fecha_nacimiento", "edad",
     "telefono", "email", "direccion", "codigo_postal", "localidad", "provincia",
     "numero_plazas", "preferencia_contacto",
 }
@@ -26,19 +28,65 @@ NUMEROS = dict(zip("cero uno dos tres cuatro cinco seis siete ocho nueve".split(
 LETRAS_DNI = "TRWAGMYFPDXBNJZSQVHLCKE"
 IDIOMAS = ("ingles", "italiano", "frances", "aleman", "valenciano", "catalan",
            "castellano", "espanol", "portugues", "chino", "japones", "ruso")
+CENTROS_MAYORES = re.compile(r"\b(?:cmapm|centros?(?: municipal(?:es)?)? (?:de|para) (?:personas )?mayores)\b")
+ALIAS_CENTROS = {
+    "Benimaclet": ("Beni Maclet", "Benimaclé", "Beni Maclé"),
+    "Benimàmet": ("Beni Mamet",),
+    "El Cabanyal-El Canyamelar": ("El Cabanyal", "Cabanyal", "El Cabañal", "Cabañal", "El Canyamelar", "Canyamelar"),
+    "El Carme": ("El Carmen",),
+    "Els Orriols": ("Orriols", "Los Orriols"),
+    "La Malva-Rosa": ("La Malvarrosa", "Malvarrosa", "Malva Rosa"),
+    "Marxalenes": ("Marchalenes",),
+    "Natzaret": ("Nazaret",),
+    "Russafa": ("Ruzafa", "Rusafa"),
+}
+PREFIJO_CENTRO = re.compile(
+    r"\bcentro(?: municipal)?(?: del?)?"
+    r"(?: (?:la|el|los|las))?\s*$"
+)
+PREFIJO_ZONA = re.compile(
+    r"\b(?:(?:(?:en|por) (?:el |la )?)?(?P<clase>barrio|distrito|zona)(?: del?)?"
+    r"|en|por|cerca del?)(?: (?:la|el|los|las|les|els))?\s*$"
+)
+RESPUESTA_ZONA = re.compile(r"(?:(?:mejor|prefiero|a ser posible|a poder ser|si puede ser|si es posible|"
+                           r"me (?:va|viene) mejor|"
+                           r"me (?:pilla|queda) mas cerca) )?")
+DISTRITOS_DICTADOS = {nombre: str(n) for n, nombre in enumerate(
+    "uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince "
+    "dieciseis diecisiete dieciocho diecinueve".split(), start=1,
+)}
+NUMERO_DISTRITO = re.compile(
+    r"\b(?:(?:en|por) (?:el )?)?distrito (?:numero )?(\d{1,2}|" + "|".join(DISTRITOS_DICTADOS) + r")\b"
+)
+CIUDADES = {
+    "valencia": "València", "madrid": "Madrid", "alicante": "Alicante", "castellon": "Castellón",
+    "barcelona": "Barcelona", "torrent": "Torrent", "gandia": "Gandía",
+    "alboraya": "Alboraia", "alboraia": "Alboraia",
+}
+PREFIJO_CP = r"(?:en (?:el )?)?(?:codigo postal|c\s*p) (?:de |es )?"
+DIGITO_DICTADO = r"(?:" + "|".join(NUMEROS) + r")"
+CODIGO_POSTAL = re.compile(
+    rf"\b(?:{PREFIJO_CP}|en )(?P<cifras>\d{{5}})\b|\b{PREFIJO_CP}(?P<dictado>{DIGITO_DICTADO}(?: {DIGITO_DICTADO}){{4}})\b"
+)
+LUGAR_EXPLICITO = re.compile(
+    r"\b(?:en|cerca de(?:l)?|(?:barrio|zona|distrito) de(?:l)?) (?P<lugar>.+?)"
+    r"(?= (?:en|por la(?:s)?|por el|de (?:manana|tarde|noche)|hoy|manana|y en|gratis|"
+    r"gratuit[oa]s?|presencial|online|por favor)\b|$)"
+)
+COMPLEMENTO_NO_GEOGRAFICO = re.compile(
+    r"^(?:(?:el |la |los |las |un |una )?(?:centros?(?: municipal(?:es)?)? (?:de|para) (?:personas )?mayores|"
+    r"cualquier (?:sede|zona|sitio|lugar)|mi (?:barrio|zona)|familia|grupo|pareja|equipo|linea|persona|"
+    r"silla de ruedas|directo|casa|turno|internet|comisaria|oficina|sede electronica|pagina web|"
+    r"verano|invierno|primavera|otono|navidad|"
+    + "|".join((*MESES, *IDIOMAS)) + r"|\d{1,4})\b)"
+)
+VERBO_CON_EN = re.compile(
+    r"\b(?:apuntar(?:me|nos|se)|inscribir(?:me|nos|se)|participar|matricular(?:me|nos|se))\s*$"
+)
 INCIERTO = re.compile(r"\b(?:no se|no recuerdo|no estoy seguro|no estoy segura|"
                       r"creo que|quizas|tal vez|no me acuerdo|puede que)\b")
 EXPRESION_EXCLUIDA = re.compile(r"\b(?:contrasena|iban|pin bancario|tarjeta bancaria|"
                                 r"clave bancaria|diagnostico|medicacion)\b")
-
-
-def normalizar(texto: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFKD", texto.casefold())
-                   if not unicodedata.combining(c))
-
-
-def clave(texto: str) -> str:
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", normalizar(texto)).split())
 
 
 @dataclass(frozen=True)
@@ -48,9 +96,11 @@ class Resultado:
     datos: dict[str, Any] = field(default_factory=dict)
     motivos: tuple[str, ...] = ()
     requiere_confirmacion: bool = False
+    consulta: str | None = None
 
     def como_dict(self) -> dict[str, Any]:
         r = asdict(self)
+        r.pop("consulta")
         r["motivos"] = list(self.motivos)
         return r
 
@@ -80,9 +130,9 @@ def _fecha_literal(texto: str) -> date | None:
 
 def _quitar_prefijo(texto: str) -> str:
     return re.sub(
-        r"^(?:no\s*[,.:]\s*)?(?:(?:mis?\s+(?:nombre completo|nombre|apellidos|documento|dni|nie|"
+        r"^(?:no\s*[,.:]\s*)?(?:(?:mis?\s+(?:nombre completo|nombre|apellidos|documento|numero de (?:telefono|documento)|dni|nie|"
         r"fecha de nacimiento|telefono|movil|correo electronico|correo|email|direccion|"
-        r"codigo postal|localidad|provincia|edad)|el correcto|la correcta|el nuevo|la nueva)"
+        r"codigo postal|c\s*\.?\s*p\.?|localidad|provincia|edad)|el correcto|la correcta|el nuevo|la nueva)"
         r"\s+(?:es|son)\s+|me llamo\s+|naci el\s+|vivo en\s+|tengo\s+|"
         r"es\s+|son\s+)",
         "", texto, count=1, flags=re.IGNORECASE,
@@ -117,7 +167,7 @@ def _letra_dni(numero: str) -> str:
     return LETRAS_DNI[int(numero) % 23]
 
 
-def _documento(texto: str) -> str | None:
+def _documento(texto: str, *, exigir_letra: bool = False) -> str | None:
     """DNI/NIE dictado: acepta cifras con espacios, comas o puntos, cifras y letra dichas con palabras
     («uno dos… zeta»), y un documento sin letra (se calcula; el usuario lo confirma al oírlo).
     Una letra presente que no cuadra con las cifras se rechaza: es la comprobación contra errores de oído."""
@@ -150,6 +200,8 @@ def _documento(texto: str) -> str | None:
     if not m:
         return None
     numero, letra = m.groups()
+    if exigir_letra and not letra:
+        return None
     cifras = str("XYZ".index(numero[0])) + numero[1:] if numero[0] in "XYZ" else numero
     esperada = _letra_dni(cifras)
     return numero + esperada if letra in ("", esperada) else None
@@ -197,8 +249,10 @@ class Extractor:
             with ruta.open(encoding="utf-8", newline="") as f:
                 centros = {int(r["centro_id"]): r["nombre"] for r in csv.DictReader(f)}
         self.centros = centros
-        self.alias_centros = sorted(((clave(nombre), id_) for id_, nombre in centros.items()),
-                                   key=lambda p: -len(p[0]))
+        self.alias_centros = sorted(
+            ((clave(alias), id_) for id_, nombre in centros.items() for alias in (nombre, *ALIAS_CENTROS.get(nombre, ()))),
+            key=lambda p: -len(p[0]),
+        )
 
     def extraer(self, texto: str, intencion: str, *,
                 campo_esperado: str | None = None, contexto: str = "",
@@ -241,7 +295,7 @@ class Extractor:
         rubro = clave(original)
         # «o», «no»… delatan una respuesta ambigua en texto libre; en un documento o un correo
         # deletreado son letras sueltas («m o n i c a»), así que ahí no se aplica.
-        deletreable = campo in {"dni", "email"}
+        deletreable = campo in {"dni", "documento", "email"}
         if (not rubro or (not deletreable and re.search(r"\b(?:no|o|antes|anterior|otro|otra|"
                                                          r"prefiero no|no quiero)\b", rubro))
                 or rubro in {"si", "vale", "de acuerdo", "gracias", "correcto"}):
@@ -257,8 +311,8 @@ class Extractor:
                     and all(re.fullmatch(r"[^\W\d_]+(?:[-’'][^\W\d_]+)*", p, re.UNICODE)
                             for p in palabras)):
                 valor = " ".join(palabras).strip()
-        elif campo == "dni":
-            valor = _documento(original)
+        elif campo in {"dni", "documento"}:
+            valor = _documento(original, exigir_letra=campo == "documento")
         elif campo == "telefono":
             sin_prefijo = re.sub(r"^\+34\s*|^0034\s*", "", original)
             numero = _digitos(sin_prefijo)
@@ -299,42 +353,32 @@ class Extractor:
         resto = re.sub(r"\bno mas de\b", "hasta", n)
         if re.search(r"\b(?:no|excepto|menos de|o)\b", resto):
             return aclaracion("negacion_o_alternativas")
+        if CENTROS_MAYORES.search(n):
+            filtros["solo_cmapm"] = True
 
-        # Preferir la coincidencia más larga (Nou Benicalap frente a Benicalap).
-        encontrados = []
-        usado: list[tuple[int, int]] = []
-        for alias, id_ in self.alias_centros:
-            for m in re.finditer(r"\b" + re.escape(alias) + r"\b", n):
-                if any(m.start() >= a and m.end() <= b for a, b in usado):
-                    continue
-                prefijo = n[:m.start()]
-                if (campo == "centro" or n == alias or re.search(
-                    r"(?:\bcentro(?: municipal)?(?: de)?|\ben(?: el)?|\bcerca de)\s*$", prefijo
-                )):
-                    encontrados.append(id_)
-                    usado.append((m.start(), m.end()))
-        if len(set(encontrados)) > 1:
-            return aclaracion("varios_centros")
-        if encontrados:
-            filtros["centro_id"] = encontrados[0]
-        elif re.search(r"\b(?:centro(?: municipal)? de|en el centro)\b", n) or campo == "centro":
-            return aclaracion("centro_no_identificado")
+        codigos_postales = list(CODIGO_POSTAL.finditer(n))
+        valores_postales = {m["cifras"] or _digitos(m["dictado"]) for m in codigos_postales}
+        if len(valores_postales) > 1:
+            return aclaracion("varios_codigos_postales")
+        if valores_postales:
+            filtros["codigo_postal"] = valores_postales.pop()
+        elif campo == "ubicacion" and (cifras := _digitos(texto.strip(" .!?¿¡"))) and len(cifras) == 5:
+            filtros["codigo_postal"] = cifras
 
-        ciudad = re.search(r"\b(?:en|municipio de)\s+(valencia|madrid|alicante|castellon|"
-                           r"barcelona|torrent|gandia)\b", n)
-        if ciudad is None and campo == "municipio":
-            ciudad = re.fullmatch(r"(valencia|madrid|alicante|castellon|barcelona|torrent|gandia)", n)
-        if ciudad:
-            filtros["municipio"] = "València" if ciudad[1] == "valencia" else ciudad[1].title()
-        elif re.search(r"\bmunicipio de\b", n):
-            return aclaracion("municipio_no_identificado")
+        tramos_postales = {m.span() for m in codigos_postales}
+        ubicacion, tramos, motivo = self._ubicacion(n, campo, tramos_postales)
+        if motivo:
+            return aclaracion(motivo)
+        filtros.update(ubicacion)
 
         turnos = []
         for turno, patron in (("mañana", r"\b(?:por las? mananas?|de mananas?|matutino)\b"),
                               ("tarde", r"\b(?:por las? tardes?|de tardes?|vespertino)\b"),
                               ("noche", r"\b(?:por las? noches?|de noches?)\b")):
-            if re.search(patron, n) or (campo == "horario" and n == clave(turno)):
+            marcas = list(re.finditer(patron, n))
+            if marcas or (campo in {"horario", "ubicacion"} and n == clave(turno)):
                 turnos.append(turno)
+                tramos.update(m.span() for m in marcas)
         if len(turnos) > 1:
             return aclaracion("varios_horarios")
         if turnos:
@@ -385,7 +429,7 @@ class Extractor:
             r"\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|"
             r"\d{1,2} de (?:" + "|".join(MESES) + r") de \d{4})\b", crudo)
         sin_turno = re.sub(r"\b(?:por las? mananas?|de mananas?)\b", "", n)
-        if campo == "horario" and n == "manana":
+        if turnos and n == "manana":
             sin_turno = ""
         relativa = re.search(r"\b(pasado manana|manana|hoy)\b", sin_turno)
         if len(fechas) > 1 or (fechas and relativa):
@@ -409,4 +453,109 @@ class Extractor:
             esperado = "centro_id" if campo == "centro" else campo
             if esperado not in filtros:
                 return aclaracion("preferencia_no_identificada")
-        return Resultado("extraido", filtros=filtros) if filtros else Resultado("sin_datos")
+        consulta = self._sin_preferencias(n, tramos) if tramos else None
+        return Resultado("extraido", filtros=filtros, consulta=consulta) if filtros else Resultado("sin_datos")
+
+    def _ubicacion(self, n: str, campo: str | None, tramos_postales: set[tuple[int, int]]
+                   ) -> tuple[dict[str, Any], set[tuple[int, int]], str | None]:
+        tramos = set(tramos_postales)
+        ubicaciones: dict[str, set] = {}
+        self._menciones_centros(n, campo, ubicaciones, tramos)
+        if campo == "centro" and "centro_id" not in ubicaciones:
+            return {}, set(), "centro_no_identificado"
+        for m in NUMERO_DISTRITO.finditer(n):
+            distrito = DISTRITOS_POR_CODIGO.get(DISTRITOS_DICTADOS.get(m[1], m[1].lstrip("0")))
+            if not distrito:
+                return {}, set(), "distrito_no_identificado"
+            ubicaciones.setdefault("distrito", set()).add(distrito)
+            tramos.add(m.span())
+        if self._menciones_barrios(n, campo, ubicaciones, tramos):
+            return {}, set(), "tipo_de_zona_no_coincide"
+        ciudades = "|".join(CIUDADES)
+        patron = rf"\b(?:en|municipio de|en mi ciudad) (?P<ciudad>{ciudades})\b"
+        for m in re.finditer(patron, n):
+            if any(m.start() >= a and m.end() <= b for a, b in tramos):
+                continue
+            ubicaciones.setdefault("municipio", set()).add(CIUDADES[m["ciudad"]])
+            tramos.add(m.span())
+        suelta = re.fullmatch(rf"(?:mejor |prefiero )?(?P<ciudad>{ciudades})", n)
+        if suelta and campo in {"municipio", "ubicacion"}:
+            ubicaciones.setdefault("municipio", set()).add(CIUDADES[suelta["ciudad"]])
+            tramos.add(suelta.span())
+        for m in LUGAR_EXPLICITO.finditer(n):
+            lugar = m["lugar"]
+            if (any(m.start() < b and m.end() > a for a, b in tramos)
+                    or VERBO_CON_EN.search(n[:m.start()]) or COMPLEMENTO_NO_GEOGRAFICO.search(lugar)):
+                continue
+            ubicaciones.setdefault("zona", set()).add(re.sub(r"^(?:el |la |los |las )", "", lugar))
+            tramos.add(m.span())
+        if not ubicaciones and re.search(r"\bcentro(?: municipal)? de\b", n) and not CENTROS_MAYORES.search(n):
+            return {}, set(), "centro_no_identificado"
+        if any(len(valores) > 1 for valores in ubicaciones.values()):
+            return {}, set(), "varias_ubicaciones"
+        filtros = {k: next(iter(v)) for k, v in ubicaciones.items()}
+        distrito_de_zona = DISTRITOS_POR_BARRIO.get(filtros.get("zona"))
+        if distrito_de_zona and filtros.get("distrito", distrito_de_zona) != distrito_de_zona:
+            return {}, set(), "barrios_y_distritos_incompatibles"
+        return filtros, tramos, None
+
+    def _menciones_centros(self, n, campo, ubicaciones, tramos):
+        for alias, id_ in self.alias_centros:  # primero los nombres más largos
+            for m in re.finditer(r"\b" + re.escape(alias) + r"\b", n):
+                if any(m.start() >= a and m.end() <= b for a, b in tramos):
+                    continue
+                prefijo = n[:m.start()]
+                centro = PREFIJO_CENTRO.search(prefijo)
+                zona = PREFIJO_ZONA.search(prefijo)
+                es_toponimo = alias in BARRIOS_POR_ALIAS or alias in DISTRITOS_POR_ALIAS
+                respuesta_breve = campo == "ubicacion" and RESPUESTA_ZONA.fullmatch(prefijo)
+                centro_sin_barrio = not es_toponimo and (zona or n == alias or respuesta_breve)
+                if not (centro or campo == "centro" or centro_sin_barrio):
+                    continue
+                inicio = (centro or zona).start() if centro or zona else m.start()
+                if centro and (en_centro := re.search(r"\ben (?:el )?$", n[:inicio])):
+                    inicio = en_centro.start()
+                tramos.add((inicio, m.end()))
+                ubicaciones.setdefault("centro_id", set()).add(id_)
+
+    @staticmethod
+    def _menciones_barrios(n, campo, ubicaciones, tramos):
+        for m in TOPONIMOS.finditer(n):
+            inicio, fin = m.span(1)
+            if any(inicio < b and fin > a for a, b in tramos):
+                continue
+            prefijo = n[:inicio]
+            zona = PREFIJO_ZONA.search(prefijo)
+            if not (zona or (inicio == 0 and fin == len(n))
+                    or (campo == "ubicacion" and RESPUESTA_ZONA.fullmatch(prefijo))):
+                continue
+            if zona and zona.start() and VERBO_CON_EN.search(n[:zona.start()]):
+                continue
+            clase = zona["clase"] if zona else None
+            alias = m[1]
+            if alias in {"centro", "el centro"} and re.match(
+                r" (?:de|del|para|municipal|comercial|social|cultural)\b", n[fin:]
+            ):
+                continue
+            barrio = BARRIOS_POR_ALIAS.get(alias)
+            distrito = DISTRITOS_POR_ALIAS.get(alias)
+            if barrio and clase != "distrito":
+                ubicaciones.setdefault("zona", set()).add(barrio)
+            elif distrito and clase != "barrio":
+                ubicaciones.setdefault("distrito", set()).add(distrito)
+            else:
+                return True
+            tramos.add((zona.start() if zona else inicio, fin))
+        return False
+
+    @staticmethod
+    def _sin_preferencias(texto: str, tramos: set[tuple[int, int]]) -> str | None:
+        partes = []
+        cursor = 0
+        for inicio, fin in sorted(tramos):
+            if inicio > cursor:
+                partes.append(texto[cursor:inicio].strip())
+            cursor = max(cursor, fin)
+        partes.append(texto[cursor:].strip())
+        consulta = " ".join(p for p in partes if p)
+        return consulta or None

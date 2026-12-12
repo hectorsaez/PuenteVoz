@@ -7,13 +7,21 @@ const codigo = readFileSync(path.join(__dirname, "../src/api/web/app.js"), "utf8
 
 test("la app pinta un borrador real desde los campos recibidos y no repite la apertura", async () => {
   function nodo() {
+    const clases = new Set();
     return {children: [], append(...args) { this.children.push(...args); },
       appendChild(arg) { this.children.push(arg); }, replaceChildren() { this.children = []; },
-      classList: {}, addEventListener() {}};
+      classList: {
+        toggle(nombre, activada = !clases.has(nombre)) {
+          if (activada) clases.add(nombre);
+          else clases.delete(nombre);
+          return activada;
+        },
+        contains(nombre) { return clases.has(nombre); }
+      }, addEventListener() {}};
   }
   const nodos = new Map(), escuchas = new Map(), eventos = [], posts = [];
   const doc = {
-    documentElement: {dataset: {puentevozMunicipal: "7"}},
+    documentElement: {dataset: {puentevozMunicipal: "8"}},
     createElement: nodo,
     getElementById(id) { if (!nodos.has(id)) nodos.set(id, nodo()); return nodos.get(id); },
     addEventListener(nombre, fn) { escuchas.set(nombre, fn); },
@@ -34,6 +42,10 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
       }
       assert.equal(url, "/api/sesiones/sesion-test/formulario-municipal");
       posts.push(JSON.parse(opts.body));
+      if (!posts.at(-1).campos.length) {
+        return {motivo: "formulario_no_verificado", texto: "No he podido verificar el formulario.",
+          url_portal: "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4"};
+      }
       return {motivo: "formulario_verificado", texto: "Ya tienes el formulario del circo.",
         campos_formulario: posts.at(-1).campos, campos_confirmados: [], apertura_municipal: null};
     }})
@@ -73,4 +85,22 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
   assert.equal(nodos.get("chat").children.length, mensajes);
   assert.equal(nodos.get("borrador").hidden, true);
 
+  // El circo carece de centro asociado y sigue siendo compatible con la extensión 0.7.
+  doc.documentElement.dataset.puentevozMunicipal = "7";
+  vm.runInContext('mostrarRespuesta({...r, apertura_municipal: "circo-version-anterior"})', ctx);
+  assert.equal(eventos.filter(e => e.type === "puentevoz-abrir").length, 2);
+
+  // Con centro, una versión anterior no debe abrir una ficha sin poder distinguir su sede.
+  vm.runInContext(`mostrarRespuesta({...r, propuesta: {nombre: "Yoga", centro: "Benimaclet"},
+    apertura_municipal: "oferta-con-centro"})`, ctx);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(eventos.filter(e => e.type === "puentevoz-abrir").length, 2);
+  assert.equal(nodos.get("chat").children.at(-1).children.at(-1).textContent, "Abrir el portal del Ayuntamiento");
+
+  delete doc.documentElement.dataset.puentevozMunicipal;
+  vm.runInContext('mostrarRespuesta({...r, apertura_municipal: "pestana-sin-extension"})', ctx);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(eventos.filter(e => e.type === "puentevoz-abrir").length, 2);
+  assert.match(nodos.get("chat").children.at(-2).textContent, /permiso para localhost/);
+  assert.equal(nodos.get("chat").children.at(-1).children.at(-1).href, r.url_portal);
 });

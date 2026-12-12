@@ -30,6 +30,18 @@ def test_nie_dictado():
     assert valor("dni", "equis uno dos tres cuatro cinco seis siete ele") == "X1234567L"
 
 
+def test_documento_generico_requiere_letra_dictada_y_acepta_dni_y_nie():
+    assert valor("documento", "Mi número de documento es 12345678 Z") == "12345678Z"
+    assert valor("documento", "Mi NIE es equis uno dos tres cuatro cinco seis siete ele") == "X1234567L"
+    assert valor("documento", "12345678") is None
+    assert valor("documento", "12345678 A") is None
+    assert valor("documento", "ABC123456") is None
+
+
+def test_codigo_postal_dictado_con_sigla_y_cero_inicial():
+    assert valor("codigo_postal", "Mi C.P. es cero ocho cero cero uno") == "08001"
+
+
 @pytest.mark.parametrize("dicho,esperado", [
     ("prueba arroba gmail punto com", "prueba@gmail.com"),
     ("Mi correo es hector arroba g mail punto com", "hector@gmail.com"),

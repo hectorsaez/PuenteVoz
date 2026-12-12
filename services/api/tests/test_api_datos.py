@@ -108,8 +108,8 @@ def test_formulario_municipal_devuelve_campos_y_prepara_borrador_en_la_app():
     assert turno()["campos_confirmados"] == []
     assert turno()["campos_confirmados"] == ["Nombre*"]
     turno()
-    listo = turno()
-    assert listo["estado"] == "datos_listos"
-    assert listo["campos_confirmados"] == ["Nombre*", "Primer apellido*"]
-    assert "Ana" not in str(listo) and "García" not in str(listo)
+    borrador = turno()
+    assert borrador["estado"] == "borrador_incompleto" and "obligatorio «Nacionalidad»" in borrador["texto"]
+    assert borrador["campos_confirmados"] == ["Nombre*", "Primer apellido*"]
+    assert "Ana" not in str(borrador) and "García" not in str(borrador)
     assert turno()["campos_confirmados"] == []

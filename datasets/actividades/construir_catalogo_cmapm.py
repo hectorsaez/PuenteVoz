@@ -25,6 +25,8 @@ def comprobar_url(url):
 
 
 def cargar_centros():
+    zonas = {barrio["nombre"] for distrito in leer_json("zonas_valencia.json")["distritos"]
+             for barrio in distrito["barrios"]}
     with (BASE / "cmapm_centros.csv").open(encoding="utf-8", newline="") as archivo:
         filas = list(csv.DictReader(archivo))
     if len(filas) != 51:
@@ -39,6 +41,8 @@ def cargar_centros():
             raise ValueError(f"Código postal inválido en {centro_id}")
         if any(len(t) != 9 or not t.isdigit() for t in telefonos):
             raise ValueError(f"Teléfono inválido en {centro_id}")
+        if fila["zona"] not in zonas:
+            raise ValueError(f"Barrio no identificado en el centro {centro_id}.")
         centros[centro_id] = {**fila, "centro_id": centro_id, "telefonos": telefonos}
     if set(centros) != set(range(1, 52)):
         raise ValueError("Faltan o sobran identificadores de centros.")
@@ -66,6 +70,7 @@ def sede(identificador, centros, programa):
             "centro_nombre": centro["nombre"],
             "direccion_sede": centro["direccion"],
             "codigo_postal": centro["codigo_postal"],
+            "zona": centro["zona"],
             "sede_tipo": "cmapm",
             "url_directorio": programa["fuente_directorio"],
         }

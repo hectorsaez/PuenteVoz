@@ -12,7 +12,11 @@ from __future__ import annotations
 CAMPOS_SOLICITUD = (
     ("nombre_completo", "tu nombre completo", "¿Cuál es tu nombre completo?", "nombre"),
     ("dni", "tu DNI", "¿Cuál es tu DNI? Puedes decirlo con números y la letra.", "DNI"),
+    ("documento", "tu número de documento", "¿Cuál es tu número de documento? Puedes dictar un DNI o NIE con todas "
+     "sus cifras y letras. Si tienes otro tipo de documento, di «saltar».", "número de documento"),
     ("telefono", "tu teléfono", "¿Cuál es tu teléfono de contacto?", "teléfono"),
+    ("codigo_postal", "tu código postal", "¿Cuál es tu código postal? Puedes decir las cinco cifras por separado.",
+     "código postal"),
     ("email", "tu correo electrónico", "¿Cuál es tu correo electrónico? Puedes decir arroba y punto.", "correo"),
     ("nombre", "tu nombre", "¿Cuál es tu nombre de pila?", "nombre"),
     ("primer_apellido", "tu primer apellido", "¿Cuál es tu primer apellido?", "primer apellido"),
@@ -31,6 +35,8 @@ ES_CORRECTO = {
     "si", "si es correcto", "correcto", "es correcto", "si correcto", "exacto", "asi es", "eso es",
     "si es asi", "si es ese", "esta bien", "si esta bien", "vale", "de acuerdo", "si gracias", "si por favor",
 }
+CONFIRMA_NOMBRE_COMPUESTO = {"es un nombre compuesto", "si es un nombre compuesto", "es mi nombre de pila",
+                            "si es mi nombre de pila"}
 NO_CORRECTO = {"no", "no es correcto", "incorrecto", "no es asi", "no es ese", "esta mal", "no esta bien", "mal"}
 OMITIR = {
     "saltar", "salta", "saltalo", "omitir", "omite", "omitelo", "paso", "prefiero no decirlo",
@@ -51,11 +57,31 @@ def empieza_por_no(literal: str) -> bool:
     return literal.split()[:1] == ["no"]
 
 
+DIGITOS_EN_VOZ = dict(zip("0123456789", "cero uno dos tres cuatro cinco seis siete ocho nueve".split()))
+LETRAS_EN_VOZ = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                         ("a", "be", "ce", "de", "e", "efe", "ge", "hache", "i", "jota", "ka", "ele", "eme",
+                          "ene", "o", "pe", "cu", "erre", "ese", "te", "u", "uve", "doble uve", "equis", "ye", "zeta")))
+
+
+def _leer_grupo(cifras: str) -> str:
+    return " ".join(DIGITOS_EN_VOZ[cifra] for cifra in cifras)
+
+
 def leer_en_voz(campo: str, valor: object) -> str:
-    """Forma pronunciable de un valor para la confirmación (dígito a dígito, «arroba», «punto»)."""
+    """Da a los valores normalizados una lectura estable, con pausa entre grupos."""
     v = str(valor)
-    if campo in {"dni", "telefono"}:
-        return " ".join(v)
+    if campo == "telefono":
+        return ", ".join(_leer_grupo(v[i:i + 3]) for i in range(0, len(v), 3))
+    if campo == "codigo_postal":
+        return f"{_leer_grupo(v[:2])}, {_leer_grupo(v[2:])}"
+    if campo in {"dni", "documento"}:
+        grupos = []
+        if v[0] in "XYZ":
+            grupos.append(f"letra {LETRAS_EN_VOZ[v[0]]}")
+            v = v[1:]
+        cifras, letra = v[:-1], v[-1]
+        grupos.extend((_leer_grupo(cifras[:4]), _leer_grupo(cifras[4:]), f"letra {LETRAS_EN_VOZ[letra]}"))
+        return ", ".join(grupos)
     if campo == "email":
         for signo, palabra in (("@", " arroba "), (".", " punto "), ("_", " guion bajo "), ("-", " guion ")):
             v = v.replace(signo, palabra)

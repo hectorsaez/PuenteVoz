@@ -81,7 +81,7 @@ def test_peticion_directa_del_circo_con_similitud_baja():
 
     r = gestor.procesar(gestor.crear_sesion(), "Quiero ir al cine")
     assert not r.propuesta and r.motivo == "abstencion_semantica"
-    assert "Qué tipo de actividad" in r.texto
+    assert "nombre de la actividad" in r.texto and "repetirlo" in r.texto
 
 
 @pytest.mark.parametrize("dia,motivo", [(6, "plazo_no_abierto"), (18, "plazo_cerrado")])

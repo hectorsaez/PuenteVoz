@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import unicodedata
 from datetime import date
 from pathlib import Path
@@ -11,10 +12,19 @@ from typing import Any
 from urllib.parse import urlparse
 
 import numpy as np
+from extractor import ALIAS_CENTROS, clave
+from geografia_valencia import DISTRITOS_POR_BARRIO, barrio_oficial, distrito_oficial
 
 
 MODELO_E5 = "intfloat/multilingual-e5-small"
 DOMINIOS_PROTOTIPO = {"www.valencia.es"}
+ZONAS_CANONICAS = {clave(alias): clave(nombre)
+                  for nombre, aliases in ALIAS_CENTROS.items() for alias in aliases}
+
+
+def clave_zona(zona: str) -> str:
+    nombre = clave(barrio_oficial(zona) or zona)
+    return re.sub(r"^(?:el|la|los|las|els|les) ", "", ZONAS_CANONICAS.get(nombre, nombre))
 
 
 def normalizar(texto: str) -> str:
@@ -52,19 +62,61 @@ def texto_actividad(actividad: dict[str, Any]) -> str:
 
 
 def compatible_ubicacion(actividad: dict[str, Any], filtros: dict[str, Any]) -> bool:
+    if filtros.get("solo_cmapm") and actividad.get("sede_tipo") != "cmapm":
+        return False
     municipio = filtros.get("municipio")
     if municipio and normalizar(actividad["municipio"]) != normalizar(municipio):
         return False
+    zona = filtros.get("zona")
+    distrito = filtros.get("distrito")
+    publicada = actividad.get("zona") or actividad.get("centro_nombre") or ""
+    if zona:
+        if clave_zona(publicada) != clave_zona(zona):
+            return False
+    if distrito:
+        publicado = (actividad.get("distrito") or DISTRITOS_POR_BARRIO.get(barrio_oficial(publicada))
+                    or distrito_oficial(publicada))
+        if not publicado or (distrito_oficial(publicado) or publicado) != (distrito_oficial(distrito) or distrito):
+            return False
     centro_id = filtros.get("centro_id")
     if centro_id is not None and actividad.get("centro_id") != centro_id:
         return False
     centro = filtros.get("centro")
     if centro and normalizar(centro) != normalizar(actividad.get("centro_nombre") or ""):
         return False
+    codigo_postal = filtros.get("codigo_postal")
+    if codigo_postal and str(actividad.get("codigo_postal") or "") != str(codigo_postal):
+        return False
     fecha = filtros.get("fecha_actividad")
     if fecha and actividad.get("fecha_inicio") != fecha:
         return False
     return True
+
+
+def compatible_categoria(actividad: dict[str, Any], categoria: str | None) -> bool:
+    if categoria is None:
+        return True
+    oferta = actividad.get("tipo_oferta")
+    etiquetas = set(re.findall(r"[a-z]+", normalizar(actividad.get("categoria") or "")))
+    if categoria == "cultura":
+        return bool(etiquetas & {"cultura", "cultural", "arte", "artesania", "musica"})
+    if categoria == "deporte":
+        return oferta == "actividad_fisica" or bool(etiquetas & {"deporte", "deportes", "fisica"})
+    if categoria == "taller":
+        return oferta == "taller_curso" or bool(etiquetas & {"taller", "talleres"})
+    return False
+
+
+def horario_compatible(horarios: list[str], turno: str) -> bool:
+    for horario in horarios:
+        if normalizar(turno) in normalizar(horario):
+            return True
+        if h := re.search(r"\b([01]?\d|2[0-3]):[0-5]\d\b", horario):
+            hora = int(h[1])
+            turno_publicado = "mañana" if 6 <= hora < 14 else "tarde" if 14 <= hora < 21 else "noche"
+            if turno == turno_publicado:
+                return True
+    return False
 
 
 def compatible(
@@ -96,7 +148,7 @@ def compatible(
         if valor and condicion(date.fromisoformat(valor)):
             return False
 
-    if not compatible_ubicacion(actividad, filtros):
+    if not compatible_ubicacion(actividad, filtros) or not compatible_categoria(actividad, filtros.get("categoria_actividad")):
         return False
     edad = filtros.get("edad")
     if edad is not None:
@@ -113,7 +165,7 @@ def compatible(
     if modalidad and actividad.get("modalidad") != modalidad:
         return False
     horario = filtros.get("horario")
-    if horario and not any(normalizar(horario) in normalizar(h) for h in actividad.get("horarios", [])):
+    if horario and not horario_compatible(actividad.get("horarios", []), horario):
         return False
     acceso = filtros.get("accesibilidad")
     if acceso and normalizar(acceso) not in [normalizar(a) for a in actividad.get("accesibilidad", [])]:
@@ -217,6 +269,8 @@ def main() -> None:
     parser.add_argument("--peticion", required=True)
     parser.add_argument("--backend", choices=["e5", "tfidf"], default="e5")
     parser.add_argument("--municipio")
+    parser.add_argument("--zona")
+    parser.add_argument("--distrito")
     parser.add_argument("--centro-id", type=int)
     parser.add_argument("--centro")
     parser.add_argument("--fecha-actividad")
@@ -231,7 +285,8 @@ def main() -> None:
     args = parser.parse_args()
     filtros = {
         campo: getattr(args, campo) for campo in
-        ("municipio", "centro_id", "centro", "fecha_actividad", "edad", "precio_maximo", "modalidad", "horario", "accesibilidad")
+        ("municipio", "zona", "distrito", "centro_id", "centro", "fecha_actividad", "edad", "precio_maximo",
+         "modalidad", "horario", "accesibilidad")
         if getattr(args, campo) is not None
     }
     recomendador = Recomendador(cargar_catalogo(args.catalogo), args.backend)

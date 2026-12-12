@@ -63,7 +63,8 @@ def main():
             break
         respuesta = gestor.procesar(sesion, texto)
         print("PuenteVoz:", respuesta.texto)
-        if respuesta.estado in (Estado.CANCELADO, Estado.ACTIVIDAD_ACEPTADA, Estado.DATOS_LISTOS):
+        if respuesta.estado in (Estado.CANCELADO, Estado.ACTIVIDAD_ACEPTADA, Estado.DATOS_LISTOS,
+                                 Estado.BORRADOR_INCOMPLETO):
             print(json.dumps(respuesta.como_dict(), ensure_ascii=False, indent=2))
             break
 

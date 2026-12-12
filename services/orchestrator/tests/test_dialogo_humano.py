@@ -188,6 +188,31 @@ def test_un_si_anterior_a_la_pregunta_de_apertura_no_da_permiso():
     assert vigente.siguiente_modulo == "abrir_formulario_municipal"
 
 
+def test_repetir_la_pregunta_de_permiso_no_abre_y_respeta_la_revision():
+    g = sistema()
+    s = propuesta(g)
+    g.procesar(s, "Sí")
+    pregunta = g.procesar(s, "Abre el formulario")
+    s.revision_dialogo = 4
+    repetida = g.procesar(s, "¿Me lo repites?", revision_vista=4)
+    assert repetida.texto == pregunta.texto and repetida.siguiente_modulo is None
+    assert repetida.motivo == "repetir_respuesta" and repetida.apertura_municipal is None
+    assert repetida.url_portal is None
+    s.revision_dialogo = 5
+    assert g.procesar(s, "Sí", revision_vista=4).apertura_municipal is None
+    assert g.procesar(s, "Sí", revision_vista=5).siguiente_modulo == "abrir_formulario_municipal"
+
+
+def test_una_duda_al_recordar_no_solicita_repetir_la_respuesta():
+    g = sistema()
+    g.interpretar_detalle = lambda _: "repetir"
+    s = propuesta(g)
+    anterior = s.propuesta
+    r = g.procesar(s, "Lo de antes, esa cosa que no sé cómo decir.")
+    assert r.motivo != "repetir_respuesta"
+    assert r.propuesta == anterior and r.siguiente_modulo is None
+
+
 def test_repara_formato_de_transcripcion_sin_cambiar_las_palabras():
     from orquestador.gestor import clausula_nueva, variantes_transcripcion
 
@@ -195,6 +220,7 @@ def test_repara_formato_de_transcripcion_sin_cambiar_las_palabras():
         "Prefiero el taller de París.", "Prefiero el taller de París", "prefiero el taller de París."
     )
     assert clausula_nueva("No era eso: busco una sesión de danza.") == "busco una sesión de danza."
+    assert clausula_nueva("Mira, olvida lo del circo. Me apetece más yoga.") == "Me apetece más yoga."
     assert clausula_nueva("No abras la solicitud: espera.") is None
 
 

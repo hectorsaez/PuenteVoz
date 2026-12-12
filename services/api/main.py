@@ -35,7 +35,11 @@ from orquestador.adaptadores import (  # noqa: E402
     LocalizadorCompuesto,
     LocalizadorWeb,
     RecomendadorE5,
+    preferencias_cmapm,
+    propuesta_catalogo,
+    tipos_cmapm,
 )
+from orquestador.prototipo import fecha_valencia  # noqa: E402
 from orquestador.gestor import (  # noqa: E402
     AFIRMATIVAS,
     CANCELACIONES,
@@ -64,6 +68,9 @@ class ActividadOut(BaseModel):
     tipo: str
     nombre: str
     centro: str | None = None
+    municipio: str | None = None
+    direccion: str | None = None
+    destino: str | None = None
     fecha_inicio: str | None = None
     url_fuente: str
     url_tramite: str | None = None
@@ -139,6 +146,9 @@ class RecomendadorTFIDFAdapter:
         acts = cargar_catalogo(ruta_catalogo) + cargar_catalogo(RAIZ / "datasets/recomendacion/catalogo_pruebas.json")
         self.motor = MotorRecomendador(acts, backend="tfidf")
 
+    def preferencias(self, peticion, filtros):
+        return preferencias_cmapm(self.motor.actividades, peticion, filtros, fecha_valencia())
+
     def buscar(
         self,
         peticion: str,
@@ -152,30 +162,20 @@ class RecomendadorTFIDFAdapter:
 
         puntuaciones = self.motor.puntuar(peticion)
         orden = np.argsort(-puntuaciones, kind="stable")
+        tipos = tipos_cmapm(self.motor.actividades, peticion)
         for idx in orden:
             act = self.motor.actividades[int(idx)]
             tipo = act.get("actividad_tipo_id") or act.get("categoria") or act["id"]
-            if not tipo or tipo in tipos_rechazados:
+            if not tipo or tipo in tipos_rechazados or (tipos and tipo not in tipos):
                 continue
             if not compatible(act, filtros, permitir_pruebas=True):
                 continue
             score = float(puntuaciones[int(idx)])
             if not math.isfinite(score):
                 continue
-            return ResultadoBusqueda(
-                Propuesta(
-                    id=act["id"],
-                    tipo=tipo,
-                    nombre=act["nombre"],
-                    centro=act.get("centro_nombre"),
-                    fecha_inicio=act.get("fecha_inicio"),
-                    url_fuente=act.get("url_fuente") or "https://www.valencia.es",
-                    url_tramite=act.get("url_tramite"),
-                    similitud=round(score, 4),
-                ),
-                "propuesta",
-            )
-        return ResultadoBusqueda(None, "sin_oferta_disponible")
+            return ResultadoBusqueda(propuesta_catalogo(act, tipo, round(score, 4)), "propuesta")
+        motivo = "sin_oferta_categoria" if filtros.get("categoria_actividad") else "sin_oferta_disponible"
+        return ResultadoBusqueda(None, motivo)
 
     def vigente(self, propuesta: Propuesta, filtros: dict[str, Any]) -> bool:
         if set(filtros) - FILTROS_IMPLEMENTADOS:
@@ -222,7 +222,7 @@ else:
 extractor = Extractor()
 
 try:
-    localizador = LocalizadorCompuesto(LocalizadorWeb(), LocalizadorCatalogo(CATALOGO_PATH))
+    localizador = LocalizadorCompuesto(LocalizadorWeb(), LocalizadorCatalogo())
 except Exception:
     localizador = None
 
@@ -287,11 +287,7 @@ def ejecutar_turno(
 ) -> RespuestaOut:
     sesion = obtener_o_crear_sesion(session_id)
 
-    # Extraer filtros estructurados (horario, centro, modalidad, precio...)
-    res_ext = extractor.extraer(texto, "solicitar_actividad")
-    filtros = res_ext.filtros if res_ext.estado == "extraido" else None
-
-    respuesta = gestor.procesar(sesion, texto, filtros=filtros)
+    respuesta = gestor.procesar(sesion, texto)
 
     prop_out = None
     if respuesta.propuesta is not None:
@@ -301,6 +297,9 @@ def ejecutar_turno(
             tipo=p.tipo,
             nombre=p.nombre,
             centro=p.centro,
+            municipio=p.municipio,
+            direccion=p.direccion,
+            destino=p.destino,
             fecha_inicio=p.fecha_inicio,
             url_fuente=p.url_fuente,
             url_tramite=p.url_tramite,
