@@ -30,6 +30,12 @@ uv run --with-requirements datasets/voz/requirements_stt.txt \
 python -m api --checkpoint-beto models/BETO --resumen-benchmark data/resumen_benchmark.json
 ```
 
+`scripts/servidor_android.sh` hace lo mismo para la app Android y la web a la vez: lee
+`PUENTEVOZ_TOKEN` de `.env`, escucha en `0.0.0.0:8000` (cambiable con `PUENTEVOZ_HOST` y
+`PUENTEVOZ_PUERTO`) y pasa cualquier argumento extra a `python -m api`. La versión anterior,
+sin pesos (clasificador heurístico + TF-IDF y sin web), sigue en
+`scripts/servidor_android_heuristico.sh`.
+
 Opciones útiles: `--stt tiny|base|small|turbo|wav2vec2` (por defecto `small`),
 `--sin-web` (solo catálogo municipal, sin claves), `--sin-voz`, `--port`, `--dispositivo cuda|cpu`.
 Para la búsqueda en internet hacen falta `ANTHROPIC_API_KEY` y `TAVILY_API_KEY` en `.env`.

@@ -1,4 +1,17 @@
 #!/usr/bin/env bash
+# Servidor único de PuenteVoz para la app Android y la web (PWA).
+#
+# Usa la misma configuración que la versión web (`python -m api`): BETO + E5,
+# prompt de Whisper, voz Piper y la web servida en "/". Las dos apps hablan con
+# el mismo orquestador, en el mismo puerto y con el mismo token.
+#
+# Requisitos: .env con PUENTEVOZ_TOKEN, pesos en models/BETO (y models/E5-small)
+# y la calibración en data/resumen_benchmark.json (ver docs/artefactos_colab.md).
+# Sin pesos, usa scripts/servidor_android_heuristico.sh (versión anterior).
+#
+# Variables opcionales en .env: PUENTEVOZ_HOST (por defecto 0.0.0.0, para que el
+# móvil llegue por la red local) y PUENTEVOZ_PUERTO (por defecto 8000).
+# Cualquier argumento extra se pasa a `python -m api` (p. ej. --sin-web, --stt turbo).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,114 +31,34 @@ if [[ -z "${PUENTEVOZ_TOKEN:-}" ]]; then
   exit 1
 fi
 
-fuser -k 8000/tcp 2>/dev/null || true
+CHECKPOINT_BETO="models/BETO"
+RESUMEN_BENCHMARK="data/resumen_benchmark.json"
+for requisito in "$CHECKPOINT_BETO" "$RESUMEN_BENCHMARK"; do
+  if [[ ! -e "$requisito" ]]; then
+    echo "Error: falta $requisito (ver docs/artefactos_colab.md)." >&2
+    echo "Sin pesos puedes usar scripts/servidor_android_heuristico.sh." >&2
+    exit 1
+  fi
+done
+
+HOST="${PUENTEVOZ_HOST:-0.0.0.0}"
+PUERTO="${PUENTEVOZ_PUERTO:-8000}"
+
+fuser -k "$PUERTO/tcp" 2>/dev/null || true
 
 cleanup() {
   echo -e "\nDeteniendo servidor PuenteVoz y liberando recursos..."
-  fuser -k 8000/tcp 2>/dev/null || true
+  fuser -k "$PUERTO/tcp" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
 PYTHONPATH=services/api/src:services/asr/src:services/intent/src:services/orchestrator/src:services/tts/src:shared \
 uv run --with-requirements datasets/voz/requirements_stt.txt \
+       --with-requirements datasets/recomendacion/requirements.txt \
        --with "piper-tts>=1.3" --with huggingface_hub \
-python -c '
-import os, numpy as np, uvicorn
-from pathlib import Path
-from modelos_voz import STT, TTS, leer_audio
-from extractor import Extractor  # noqa: E402
-from orquestador.adaptadores import (
-    FILTROS_IMPLEMENTADOS,
-    LocalizadorCatalogo,
-    LocalizadorCompuesto,
-    LocalizadorWeb,
-)
-from orquestador.gestor import (
-    AFIRMATIVAS,
-    CANCELACIONES,
-    NEGATIVAS,
-    Orquestador,
-    Prediccion,
-    Propuesta,
-    ResultadoBusqueda,
-    normalizar_respuesta,
-)
-from recomendar import Recomendador as MotorRec, cargar_catalogo, compatible
-from api.app import crear_app
-from api.audio import transcriptor_de_stt
-
-class NLU:
-    SOL = {"quiero","busco","apuntarme","inscribirme","curso","taller","actividad","gimnasia","yoga","informatica","pintura","natacion","hacer"}
-    def clasificar(self, texto, contexto):
-        lit = normalizar_respuesta(texto)
-        if lit in CANCELACIONES: return Prediccion("cancelar_proceso", 0.98)
-        if "¿Te gustaría apuntarte?" in contexto or "¿Te interesa " in contexto:
-            if lit in AFIRMATIVAS: return Prediccion("aceptar_actividad", 0.95)
-            if lit in NEGATIVAS: return Prediccion("rechazar_actividad", 0.95)
-        if any(k in contexto.lower() for k in ("nombre y apellidos", "dni o nie", "teléfono", "telefono", "borrador")):
-            return Prediccion("proporcionar_datos", 0.92)
-        if set(lit.split()) & self.SOL: return Prediccion("solicitar_actividad", 0.92)
-        return Prediccion("intencion_desconocida", 0.45)
-
-class Rec:
-    def __init__(self):
-        acts = cargar_catalogo(Path("datasets/actividades/catalogo_cmapm.json"))
-        self.m = MotorRec(acts, backend="tfidf")
-    def buscar(self, peticion, filtros, rechazados):
-        if set(filtros) - FILTROS_IMPLEMENTADOS: return ResultadoBusqueda(None, "restriccion_no_soportada")
-        p = self.m.puntuar(peticion)
-        for i in np.argsort(-p, kind="stable"):
-            a = self.m.actividades[int(i)]
-            t = a.get("actividad_tipo_id") or a.get("categoria") or a["id"]
-            if t not in rechazados and compatible(a, filtros, permitir_pruebas=True):
-                return ResultadoBusqueda(Propuesta(a["id"], t, a["nombre"], a.get("centro_nombre"), a.get("fecha_inicio"), a.get("url_fuente") or "https://www.valencia.es", a.get("url_tramite"), round(float(p[int(i)]), 4)), "propuesta")
-        return ResultadoBusqueda(None, "sin_oferta_disponible")
-    def vigente(self, prop, filtros):
-        return any(a["id"] == prop.id and compatible(a, filtros, permitir_pruebas=True) for a in self.m.actividades)
-
-from resolver_pagina import resolver_actividad_catalogo
-from resolver_pagina.catalogo import DOMINIOS
-from resolver_pagina.web import url_autorizada
-
-def resolver_con_respaldo(nombre, url_fuente, url_tramite):
-    res = resolver_actividad_catalogo(nombre, url_fuente, url_tramite)
-    if res.get("accion") == "mostrar_portal":
-        return res
-    destino = url_tramite or url_fuente
-    if destino and url_autorizada(destino, DOMINIOS):
-        return {"accion": "mostrar_portal", "url": destino, "url_fuente": url_fuente}
-    return res
-
-try:
-    localizador = LocalizadorCompuesto(
-        LocalizadorWeb(),
-        LocalizadorCatalogo(resolver=resolver_con_respaldo),
-    )
-except Exception:
-    localizador = LocalizadorCatalogo(resolver=resolver_con_respaldo)
-
-gestor = Orquestador(
-    clasificador=NLU(),
-    recomendador=Rec(),
-    extractor=Extractor(),
-    localizador=localizador,
-)
-
-stt = STT("small", "auto")
-try:
-    sintetizador = TTS("piper").sintetizar_wav
-except Exception as e:
-    print("Aviso Piper TTS:", e)
-    sintetizador = None
-
-app = crear_app(
-    transcriptor_de_stt(stt, leer_audio),
-    gestor,
-    token=os.environ["PUENTEVOZ_TOKEN"],
-    sintetizador=sintetizador,
-    servir_web=False
-)
-print("\n[OK] API PuenteVoz blindada escuchando en http://fa507nur.local:8000")
-print("     Pulsa Ctrl+C o cierra esta tarea en VS Code para apagar y liberar recursos.\n")
-uvicorn.run(app, host="0.0.0.0", port=8000, log_level="warning", server_header=False)
-'
+python -m api \
+  --checkpoint-beto "$CHECKPOINT_BETO" \
+  --resumen-benchmark "$RESUMEN_BENCHMARK" \
+  --host "$HOST" \
+  --port "$PUERTO" \
+  "$@"
