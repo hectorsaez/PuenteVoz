@@ -7,7 +7,6 @@
 #
 # Requisitos: .env con PUENTEVOZ_TOKEN, pesos en models/BETO (y models/E5-small)
 # y la calibración en data/resumen_benchmark.json (ver docs/artefactos_colab.md).
-# Sin pesos, usa scripts/servidor_android_heuristico.sh (versión anterior).
 #
 # Variables opcionales en .env: PUENTEVOZ_HOST (por defecto 0.0.0.0, para que el
 # móvil llegue por la red local) y PUENTEVOZ_PUERTO (por defecto 8000).
@@ -36,7 +35,6 @@ RESUMEN_BENCHMARK="data/resumen_benchmark.json"
 for requisito in "$CHECKPOINT_BETO" "$RESUMEN_BENCHMARK"; do
   if [[ ! -e "$requisito" ]]; then
     echo "Error: falta $requisito (ver docs/artefactos_colab.md)." >&2
-    echo "Sin pesos puedes usar scripts/servidor_android_heuristico.sh." >&2
     exit 1
   fi
 done
