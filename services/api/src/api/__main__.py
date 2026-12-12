@@ -66,13 +66,27 @@ def main():
     p.add_argument("--sin-token", action="store_true", help="Desactiva la autenticación (solo en local).")
     p.add_argument("--url-movil", help="URL con la que el móvil llega al servidor (p. ej. la de Tailscale).")
     p.add_argument("--ip-movil", help="IP del equipo que se muestra como referencia al arrancar.")
+    p.add_argument("--modo-privado", action="store_true",
+                   help="No deja rastro de datos de usuarios (ver api/privacidad.py). "
+                        "También con PUENTEVOZ_MODO_PRIVADO=1.")
     args = p.parse_args()
+    from .privacidad import activado_por_entorno
+    args.modo_privado = args.modo_privado or activado_por_entorno()
+    if args.modo_privado and args.depurar:
+        p.error("--depurar escribe lo que dice el usuario en el log: no se permite en modo privado.")
     if bool(args.ssl_certfile) != bool(args.ssl_keyfile):
         p.error("--ssl-certfile y --ssl-keyfile van juntos.")
     if args.sin_token and args.host not in ("127.0.0.1", "localhost"):
         p.error("--sin-token solo se permite escuchando en 127.0.0.1.")
 
     import uvicorn
+
+    if args.modo_privado:
+        from .privacidad import configurar_logs_privados, desactivar_volcados_memoria
+        configurar_logs_privados()
+        desactivar_volcados_memoria()
+        # TEMPORAL: la búsqueda web (Anthropic y Tavily) sigue activa en modo privado.
+        # Lo recomendable es sustituirla por un LLM local para que el texto no salga del equipo.
     from modelos_voz import STT, TTS, leer_audio
     from orquestador.adaptadores import Calibracion
     from orquestador.prototipo import crear_orquestador_prototipo
@@ -100,14 +114,22 @@ def main():
     if not args.sin_voz:
         tts = TTS("piper")  # voz local, sin enviar texto a servicios externos
         sintetizador = tts.sintetizar_wav
-    app = crear_app(transcriptor, gestor, token=token, sintetizador=sintetizador)
+    extra = {}
+    if args.modo_privado:
+        from .privacidad import TTL_SESION_PRIVADA
+        extra = {"ttl": TTL_SESION_PRIVADA, "modo_privado": True}
+    app = crear_app(transcriptor, gestor, token=token, sintetizador=sintetizador, **extra)
 
     esquema = "https" if args.ssl_certfile else "http"
     host = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host
     url = f"{esquema}://{host}:{args.port}"
     print(mensaje_listo(url, args.url_movil, args.ip_movil, token), flush=True)
+    print("Modo privado: ACTIVADO (sin logs de usuario ni caché; la búsqueda web sigue activa, temporal)." if args.modo_privado
+          else "Modo privado: desactivado (modo de pruebas). Actívalo con PUENTEVOZ_MODO_PRIVADO=1 en .env.",
+          flush=True)
+    opciones_log = {"log_config": None} if args.modo_privado else {}
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning",
-                ssl_certfile=args.ssl_certfile, ssl_keyfile=args.ssl_keyfile)
+                ssl_certfile=args.ssl_certfile, ssl_keyfile=args.ssl_keyfile, **opciones_log)
 
 
 if __name__ == "__main__":

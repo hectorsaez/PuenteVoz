@@ -92,14 +92,23 @@ class _Almacen:
 def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None = None,
               sintetizador: Callable[[str], bytes] | None = None,
               max_bytes: int = 5 * 2**20, ttl: float = 1800, max_sesiones: int = 100,
-              servir_web: bool = True) -> FastAPI:
+              servir_web: bool = True, modo_privado: bool = False) -> FastAPI:
     """`transcriptor` recibe los bytes de un WAV y devuelve el texto; `gestor` es un Orquestador.
 
     `sintetizador` (opcional) recibe un texto y devuelve los bytes de un WAV; sin él no hay voz.
+    `modo_privado` impide que el navegador o un proxy guarden en caché las respuestas de la API.
     """
     cerrojo_voz = threading.Lock()  # los motores TTS no son reentrantes
     almacen = _Almacen(gestor, ttl, max_sesiones)
     app = FastAPI(title="PuenteVoz", docs_url=None, redoc_url=None, openapi_url=None)
+
+    if modo_privado:
+        @app.middleware("http")
+        async def sin_cache(request: Request, call_next):
+            respuesta = await call_next(request)
+            if request.url.path.startswith("/api/"):
+                respuesta.headers["Cache-Control"] = "no-store"
+            return respuesta
 
     def autorizar(request: Request):
         if token is None:
@@ -111,7 +120,8 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
 
     @app.get("/api/salud")
     def salud():
-        return {"ok": True, "autenticacion": token is not None, "voz": sintetizador is not None}
+        return {"ok": True, "autenticacion": token is not None, "voz": sintetizador is not None,
+                "modo_privado": modo_privado}
 
     @app.post("/api/sesiones", dependencies=[Depends(autorizar)])
     def crear_sesion():

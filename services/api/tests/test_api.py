@@ -56,7 +56,8 @@ def sesion(c):
 
 def test_salud_no_requiere_token():
     c, *_ = sistema()
-    assert c.get("/api/salud").json() == {"ok": True, "autenticacion": True, "voz": False}
+    assert c.get("/api/salud").json() == {"ok": True, "autenticacion": True, "voz": False,
+                                          "modo_privado": False}
 
 
 def test_rutas_exigen_token():

@@ -21,9 +21,12 @@ if [[ ! -f .env ]]; then
   exit 1
 fi
 
+# Si quien llama ya eligió el modo (p. ej. iniciar_servidor.sh), prevalece sobre .env.
+modo_elegido="${PUENTEVOZ_MODO_PRIVADO-}"
 set -a
 source .env
 set +a
+[[ -n "$modo_elegido" ]] && PUENTEVOZ_MODO_PRIVADO="$modo_elegido"
 
 if [[ -z "${PUENTEVOZ_TOKEN:-}" ]]; then
   echo "Error: PUENTEVOZ_TOKEN está vacío en .env." >&2
