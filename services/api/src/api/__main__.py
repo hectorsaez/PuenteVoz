@@ -22,6 +22,28 @@ PROMPT_STT = ("Conversación en español de España con un asistente de voz para
               "pasaporte, empadronamiento, certificado, NIE, cita previa, Seguridad Social.")
 
 
+def mensaje_listo(url_local, url_movil=None, ip=None, token=None):
+    """Texto de arranque: dirección del equipo, del móvil y un ejemplo de uso."""
+    enlace = lambda u: PRESENTACION.format(url=u.rstrip("/"), token=token) if token else u
+    lineas = ["", "PuenteVoz listo.", f"  En este equipo: {enlace(url_local)}"]
+    if url_movil:
+        lineas.append(f"  En el móvil:     {enlace(url_movil)}")
+        if url_movil.startswith("http://"):
+            lineas.append("                   (sin HTTPS el navegador del móvil no deja usar el micrófono)")
+    else:
+        lineas.append("  En el móvil:     no disponible (escucha solo en este equipo; ver scripts/tailscale_https.sh)")
+    if ip:
+        lineas.append(f"  IP del equipo:   {ip}")
+    if url_movil:
+        lineas += ["", "Ejemplo para abrir la web en el móvil:",
+                   "  1. Abre la app de Tailscale en el móvil y comprueba que está conectada."
+                   if "ts.net" in url_movil else "  1. Conecta el móvil a la misma red Wi-Fi que este equipo.",
+                   f"  2. En Chrome (o Safari), escribe: {enlace(url_movil)}",
+                   "  3. Permite el micrófono y, si quieres, «Añadir a pantalla de inicio».",
+                   f"App Android: en ConfigServidor.HOST pon {url_movil.rstrip('/')}"]
+    return "\n".join(lineas) + "\n"
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--checkpoint-beto", required=True, type=Path)
@@ -42,6 +64,8 @@ def main():
     p.add_argument("--ssl-keyfile", type=Path)
     p.add_argument("--sin-voz", action="store_true", help="No sintetiza las respuestas (no carga Piper).")
     p.add_argument("--sin-token", action="store_true", help="Desactiva la autenticación (solo en local).")
+    p.add_argument("--url-movil", help="URL con la que el móvil llega al servidor (p. ej. la de Tailscale).")
+    p.add_argument("--ip-movil", help="IP del equipo que se muestra como referencia al arrancar.")
     args = p.parse_args()
     if bool(args.ssl_certfile) != bool(args.ssl_keyfile):
         p.error("--ssl-certfile y --ssl-keyfile van juntos.")
@@ -81,8 +105,7 @@ def main():
     esquema = "https" if args.ssl_certfile else "http"
     host = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host
     url = f"{esquema}://{host}:{args.port}"
-    print(f"\nPuenteVoz listo. Abre en el móvil: {PRESENTACION.format(url=url, token=token) if token else url}\n"
-          "(en el móvil sustituye 'localhost' por la IP del portátil o la URL del túnel)\n")
+    print(mensaje_listo(url, args.url_movil, args.ip_movil, token), flush=True)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning",
                 ssl_certfile=args.ssl_certfile, ssl_keyfile=args.ssl_keyfile)
 

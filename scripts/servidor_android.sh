@@ -50,15 +50,25 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# Si Tailscale publica este puerto por HTTPS (scripts/tailscale_https.sh), muestra la URL.
+# Todos los pesos de voz se guardan dentro del proyecto (models/ no se versiona).
+export HF_HOME="$ROOT_DIR/models/huggingface"
+export PUENTEVOZ_MODELOS_WHISPER="$ROOT_DIR/models/whisper"
+# Si la voz de Piper ya está descargada, no se consulta Hugging Face al arrancar.
+if [[ -d "$HF_HOME/hub/models--rhasspy--piper-voices/snapshots" ]]; then
+  export HF_HUB_OFFLINE=1
+fi
+
+# Dirección con la que el móvil llega al servidor: Tailscale (HTTPS) o la red local (HTTP).
+movil=()
 if command -v tailscale >/dev/null && tailscale serve status 2>/dev/null | grep -q "127.0.0.1:$PUERTO"; then
   dominio="$(tailscale status --json 2>/dev/null \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)"
-  if [[ -n "$dominio" ]]; then
-    echo
-    echo "HTTPS por Tailscale: https://$dominio/#t=$PUENTEVOZ_TOKEN"
-    echo "Android (ConfigServidor.HOST): https://$dominio"
-  fi
+  ip="$(tailscale ip -4 2>/dev/null | head -1 || true)"
+  [[ -n "$dominio" ]] && movil+=(--url-movil "https://$dominio")
+  [[ -n "$ip" ]] && movil+=(--ip-movil "$ip (Tailscale)")
+elif [[ "$HOST" == "0.0.0.0" ]]; then
+  ip="$(ip route get 1.1.1.1 2>/dev/null | grep -oP 'src \K\S+' || true)"
+  [[ -n "$ip" ]] && movil+=(--url-movil "http://$ip:$PUERTO" --ip-movil "$ip (red local)")
 fi
 
 PYTHONPATH=services/api/src:services/asr/src:services/intent/src:services/orchestrator/src:services/tts/src:shared \
@@ -70,4 +80,5 @@ python -m api \
   --resumen-benchmark "$RESUMEN_BENCHMARK" \
   --host "$HOST" \
   --port "$PUERTO" \
+  "${movil[@]}" \
   "$@"

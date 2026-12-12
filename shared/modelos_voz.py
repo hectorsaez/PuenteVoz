@@ -6,6 +6,7 @@ ni grabaciones a servicios de inferencia.
 """
 
 import io
+import os
 import math
 import re
 import wave
@@ -107,7 +108,9 @@ class Whisper:
         cuda=dispositivo=="cuda"
         # En GPU se carga en CPU y se pasa a fp16 antes de subirlo: whisper lo sube en fp32
         # (turbo ocuparía ~3,2 GB y no cabe en una GPU de 4 GB). Las LayerNorm deben seguir en fp32.
-        self.modelo=whisper.load_model(nombre,device="cpu" if cuda else dispositivo)
+        # PUENTEVOZ_MODELOS_WHISPER permite guardar los pesos dentro del proyecto (por defecto, ~/.cache/whisper).
+        self.modelo=whisper.load_model(nombre,device="cpu" if cuda else dispositivo,
+                                       download_root=os.environ.get("PUENTEVOZ_MODELOS_WHISPER"))
         self.dispositivo=dispositivo
         self.parametros_mib=sum(p.numel()*p.element_size() for p in self.modelo.parameters())/2**20
         if cuda:
