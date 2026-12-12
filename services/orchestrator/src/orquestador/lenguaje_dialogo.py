@@ -1,4 +1,34 @@
-"""Respuestas de voz breves. No cambia la intención, los permisos ni el estado de negocio."""
+"""Referencias breves ligadas al diálogo y redacción de las respuestas de voz."""
+
+import re
+
+
+REFERENCIA_FORMULARIO = re.compile(
+    r"(?:por favor )?(?:(?:muestra|ensena|abre|trae)(?:me)?l[ao]|"
+    r"(?:puedes|podrias|quiero) (?:mostrar|ensenar|abrir|traer|ver)(?:me)?l[ao]|"
+    r"(?:me )?l[ao] (?:puedes|podrias) (?:mostrar|ensenar|abrir|traer))(?: por favor)?"
+)
+PREGUNTA_CAMPOS = re.compile(
+    r"(?:(?:me puedes decir|dime) )?que (?:datos|campos|casillas|informacion) "
+    r"(?:pide|solicita|requiere|hay)(?: (?:el|la) (?:formulario|ficha|solicitud))?(?: por favor)?"
+)
+PETICION_AYUDA_DATOS = re.compile(
+    r"(?:(?:si|vale|claro|de acuerdo) )?(?:(?:(?:me )?(?:puedes|podrias) )?ayuda(?:r)?me|"
+    r"me (?:(?:puedes|podrias) ayudar|ayudas))"
+    r"(?: (?:a|para) (?:preparar|rellenar|poner) (?:mis datos|los datos|el borrador|el formulario))?"
+    r"(?: por favor)?"
+)
+AFIRMACION_AYUDA = re.compile(
+    r"(?:si(?: (?:claro|gracias|adelante|por favor))?|vale|de acuerdo|claro|por supuesto|adelante)"
+)
+PETICION_ABIERTA = re.compile(
+    r"(?:por favor )?(?:recomiendame|sugiereme|proponme|(?:me )?(?:puedes|podrias) "
+    r"(?:recomendar|sugerir|proponer)(?:me)?|(?:quiero|busco) hacer) "
+    r"(?:una|alguna) actividad(?: por favor)?"
+)
+CATEGORIA_ACTIVIDAD = re.compile(
+    r"(?:quiero |prefiero )?(?:algo de |un )?(?:deporte|cultura|taller(?:es)?)(?: por favor)?"
+)
 
 REPARACIONES = frozenset({
     "confianza_insuficiente", "respuesta_ambigua", "peticion_ambigua", "texto_vacio",
@@ -77,5 +107,5 @@ def para_voz(texto, motivo, siguiente, estado, intentos, *, pendiente=False, blo
             return "No me queda claro si quieres ver la ficha o buscar otra actividad. Si es la ficha, di «muéstrame el formulario»."
         return "El formulario no se ha enviado. Puedes pedirme que lo abra o decir «cancela»."
     if motivo == "formulario_disponible" and intentos >= 2 and not bloqueado:
-        return "La ficha sigue aquí. Puedo decirte qué datos pide o ayudarte a buscar otra actividad."
+        return "La ficha sigue aquí. Puedo leerte todos los campos."
     return texto

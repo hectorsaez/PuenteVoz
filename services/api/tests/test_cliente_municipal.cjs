@@ -7,9 +7,17 @@ const codigo = readFileSync(path.join(__dirname, "../src/api/web/app.js"), "utf8
 
 test("la app pinta un borrador real desde los campos recibidos y no repite la apertura", async () => {
   function nodo() {
+    const clases = new Set();
     return {children: [], append(...args) { this.children.push(...args); },
       appendChild(arg) { this.children.push(arg); }, replaceChildren() { this.children = []; },
-      classList: {}, addEventListener() {}};
+      classList: {
+        toggle(nombre, activada = !clases.has(nombre)) {
+          if (activada) clases.add(nombre);
+          else clases.delete(nombre);
+          return activada;
+        },
+        contains(nombre) { return clases.has(nombre); }
+      }, addEventListener() {}};
   }
   const nodos = new Map(), escuchas = new Map(), eventos = [], posts = [];
   const doc = {
