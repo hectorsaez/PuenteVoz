@@ -8,13 +8,42 @@ dependencias=(--with-requirements datasets/voz/requirements_stt.txt
 opciones=(--checkpoint-beto models/BETO
           --resumen-benchmark data/resumen_benchmark.json
           --modelo-e5-local models/E5-small
-          --stt base --host 127.0.0.1 --port 8765 --sin-token --sin-web)
+          --host 127.0.0.1 --port 8765 --sin-token --sin-web)
 
 if [[ ${1:-} == --con-voz ]]; then
   shift
   dependencias+=(--with "piper-tts>=1.3")
 else
   opciones+=(--sin-voz)
+fi
+
+argumentos=("$@")
+modelo_stt=
+dispositivo=auto
+haces=1
+for ((i = 0; i < $#; i++)); do
+  case ${argumentos[i]} in
+    --stt) modelo_stt=${argumentos[i + 1]:-}; i=$((i + 1)) ;;
+    --stt=*) modelo_stt=${argumentos[i]#--stt=} ;;
+    --dispositivo) dispositivo=${argumentos[i + 1]:-}; i=$((i + 1)) ;;
+    --dispositivo=*) dispositivo=${argumentos[i]#--dispositivo=} ;;
+    --haces) haces=${argumentos[i + 1]:-}; i=$((i + 1)) ;;
+    --haces=*) haces=${argumentos[i]#--haces=} ;;
+    --) break ;;
+  esac
+done
+
+if [[ -z $modelo_stt ]]; then
+  modelo_stt=auto
+  if [[ $dispositivo == auto && $haces == 1 && $(uname -s) == Darwin && $(uname -m) == arm64 ]]; then
+    modelo_stt=turbo-mlx
+  fi
+  opciones+=(--stt "$modelo_stt")
+fi
+if [[ $modelo_stt == turbo-mlx ]]; then
+  dependencias+=(--with 'mlx-whisper==0.4.3; sys_platform == "darwin" and platform_machine == "arm64"')
+elif [[ $dispositivo != cpu ]] && command -v nvidia-smi >/dev/null && nvidia-smi -L >/dev/null 2>&1; then
+  dependencias+=(--index https://download.pytorch.org/whl/cu128)
 fi
 
 export PYTHONPATH=services/api/src:services/asr/src:services/intent/src:services/orchestrator/src:services/tts/src:shared

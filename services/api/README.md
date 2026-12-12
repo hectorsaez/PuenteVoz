@@ -30,12 +30,28 @@ uv run --with-requirements datasets/voz/requirements_stt.txt \
 python -m api --checkpoint-beto models/BETO --resumen-benchmark data/resumen_benchmark.json
 ```
 
-Opciones útiles: `--stt tiny|base|small|turbo|wav2vec2` (por defecto `small`),
+Opciones útiles: `--stt tiny|base|small|turbo|turbo-mlx|wav2vec2|auto` (por defecto `small`),
 `--sin-web` (solo catálogo municipal, sin claves), `--sin-voz`, `--port`, `--dispositivo cuda|cpu`.
 
-Para probar el diálogo desde el Mac, ejecuta `bash scripts/servidor_pruebas_voz.sh` y abre
-`http://localhost:8765`. El script usa Whisper Base, el catálogo municipal y respuestas en texto.
+Para probar el diálogo, ejecuta `bash scripts/servidor_pruebas_voz.sh` y abre
+`http://localhost:8765`. El script usa el catálogo municipal y respuestas en texto. En Mac con
+Apple Silicon usa Whisper Turbo con MLX. En otros equipos usa Whisper Turbo si PyTorch detecta
+CUDA y Whisper Base si usa la CPU. Cuando `nvidia-smi` detecta una GPU NVIDIA, el script usa el
+índice de PyTorch para CUDA 12.8. Al arrancar, la línea `STT` muestra el modelo y el dispositivo.
+Puedes elegir otro modelo con `--stt` o forzar la CPU con `--dispositivo cpu`.
 Si tienes Piper disponible, usa `bash scripts/servidor_pruebas_voz.sh --con-voz` para oír las respuestas.
+
+En un Mac con Apple Silicon, puedes comparar Whisper Turbo en CPU y en la GPU con Metal.
+Arranca un servidor cada vez y repite las mismas frases después del primer turno.
+
+```bash
+bash scripts/servidor_pruebas_voz.sh --stt turbo --haces 1 --medir-stt
+bash scripts/servidor_pruebas_voz.sh --medir-stt
+```
+
+El modo `turbo-mlx` prepara en el primer arranque los pesos de Turbo cuantizados a 4 bits
+(464 MB). `--medir-stt` muestra en la terminal los milisegundos de transcripción de cada turno.
+Compara también si reconoce los nombres de barrios y actividades que usas habitualmente.
 
 PuenteVoz consulta primero el catálogo de las fuentes municipales seleccionadas. Si falta
 cobertura y puede respetar las preferencias, consulta primero los dominios autorizados y

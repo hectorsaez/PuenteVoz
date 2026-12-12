@@ -7,9 +7,11 @@ ni grabaciones a servicios de inferencia.
 
 import io
 import math
+import platform
 import re
 import wave
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 from scipy.signal import resample_poly
@@ -21,7 +23,9 @@ PIPER_RUTA = "es/es_ES/davefx/medium/" + PIPER_VOZ + ".onnx"
 WAV2VEC_REPO = "jonatasgrosman/wav2vec2-large-xlsr-53-spanish"
 KOKORO_REPO = "hexgrad/Kokoro-82M"
 MMS_REPO = "facebook/mms-tts-spa"
-MODELOS_STT = ("tiny", "base", "small", "turbo", "wav2vec2")
+TURBO_MLX_REPO = "mlx-community/whisper-large-v3-turbo-q4"
+MODELOS_WHISPER = ("tiny", "base", "small", "turbo")
+MODELOS_STT = (*MODELOS_WHISPER, "wav2vec2", "turbo-mlx", "auto")
 MODELOS_TTS = ("piper", "kokoro", "mms")
 
 
@@ -96,12 +100,21 @@ def es_eco_del_prompt(texto,prompt):
     return bool(prompt) and len(t)>=20 and p.startswith(t)
 
 
+def texto_whisper(resultado, prompt):
+    segmentos = resultado.get("segments") or []
+    if segmentos and all(s.get("no_speech_prob", 0) > .6 and s.get("avg_logprob", 0) < -1
+                         for s in segmentos):
+        return ""
+    texto = resultado["text"].strip()
+    return "" if es_eco_del_prompt(texto, prompt) else texto
+
+
 class Whisper:
     prompt=None      # vocabulario esperado; sesga la transcripción hacia esos términos
     beam_size=1      # 1 = voraz (el de los benchmarks); mayor = más preciso y algo más lento
 
     def __init__(self,nombre,dispositivo):
-        if nombre not in MODELOS_STT[:-1]:
+        if nombre not in MODELOS_WHISPER:
             raise ValueError("Variante Whisper no admitida.")
         import whisper
         cuda=dispositivo=="cuda"
@@ -120,12 +133,39 @@ class Whisper:
         r=self.modelo.transcribe(x,language="es",task="transcribe",fp16=self.dispositivo=="cuda",
                                  temperature=0,beam_size=self.beam_size,condition_on_previous_text=False,
                                  initial_prompt=self.prompt,verbose=None)
-        segmentos = r.get("segments") or []
-        if segmentos and all(s.get("no_speech_prob", 0) > .6 and s.get("avg_logprob", 0) < -1
-                             for s in segmentos):
-            return ""
-        texto=r["text"].strip()
-        return "" if es_eco_del_prompt(texto,self.prompt) else texto
+        return texto_whisper(r, self.prompt)
+
+
+class WhisperMLX:
+    dispositivo = "metal"
+    parametros_mib = None
+
+    def __init__(self, prompt):
+        if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
+            raise ValueError("turbo-mlx requiere macOS con Apple Silicon.")
+        try:
+            import mlx.core as mx
+            from mlx_whisper import transcribe
+        except ImportError as error:
+            raise RuntimeError("Instala mlx-whisper para usar turbo-mlx.") from error
+        if not mx.metal.is_available():
+            raise RuntimeError("turbo-mlx requiere acceso a la GPU mediante Metal.")
+
+        self.mx = mx
+        self.transcribe = transcribe
+        self.prompt = prompt
+        self.cerrojo = Lock()
+        # Carga los pesos en la caché del motor al arrancar, antes del primer turno.
+        self._transcribir(np.zeros(SR, dtype=np.float32), None)
+
+    def _transcribir(self, audio, prompt):
+        with self.cerrojo, self.mx.stream(self.mx.gpu):
+            return self.transcribe(audio, path_or_hf_repo=TURBO_MLX_REPO,
+                                   language="es", task="transcribe", temperature=0.0,
+                                   condition_on_previous_text=False, initial_prompt=prompt, verbose=None)
+
+    def transcribir(self, audio):
+        return texto_whisper(self._transcribir(audio, self.prompt), self.prompt)
 
 
 class Wav2Vec2:
@@ -153,12 +193,22 @@ class STT:
         if not isinstance(beam_size,int) or beam_size<1: raise ValueError("beam_size debe ser un entero positivo.")
         if max_segundos<=0: raise ValueError("Duración máxima inválida.")
         self.nombre=nombre
-        self.dispositivo=dispositivo_solicitado(dispositivo)
         self.max_segundos=max_segundos
-        self.modelo=Wav2Vec2(self.dispositivo) if nombre=="wav2vec2" else Whisper(nombre,self.dispositivo)
-        if nombre!="wav2vec2":  # solo Whisper admite prompt y búsqueda por haces
-            self.modelo.prompt=prompt
-            self.modelo.beam_size=beam_size
+        if nombre == "turbo-mlx":
+            if dispositivo != "auto" or beam_size != 1:
+                raise ValueError("turbo-mlx requiere dispositivo auto y un solo haz.")
+            self.modelo = WhisperMLX(prompt)
+            self.dispositivo = self.modelo.dispositivo
+        else:
+            self.dispositivo = dispositivo_solicitado(dispositivo)
+            if nombre == "auto":
+                self.nombre = "turbo" if self.dispositivo == "cuda" else "base"
+            if nombre == "wav2vec2":
+                self.modelo = Wav2Vec2(self.dispositivo)
+            else:
+                self.modelo = Whisper(self.nombre, self.dispositivo)
+                self.modelo.prompt = prompt
+                self.modelo.beam_size = beam_size
         self.parametros_mib=self.modelo.parametros_mib
 
     def transcribir(self,audio,frecuencia=SR):
