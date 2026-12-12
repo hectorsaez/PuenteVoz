@@ -10,6 +10,10 @@
 #
 # Variables opcionales en .env: PUENTEVOZ_HOST (por defecto 0.0.0.0, para que el
 # móvil llegue por la red local) y PUENTEVOZ_PUERTO (por defecto 8000).
+#
+# PUENTEVOZ_RED=lan (opción 1 de red en iniciar_servidor.sh) abre el puerto en la red local por HTTPS
+# (PUENTEVOZ_PUERTO_LAN, por defecto 8000) con el certificado de scripts/certificado_lan.sh
+# y solo acepta conexiones de la propia subred y de este equipo.
 # Cualquier argumento extra se pasa a `python -m api` (p. ej. --sin-web, --stt turbo).
 set -euo pipefail
 
@@ -44,6 +48,19 @@ done
 
 HOST="${PUENTEVOZ_HOST:-0.0.0.0}"
 PUERTO="${PUENTEVOZ_PUERTO:-8000}"
+red=()
+if [[ "${PUENTEVOZ_RED:-}" == "lan" ]]; then
+  ./scripts/certificado_lan.sh
+  HOST=0.0.0.0
+  PUERTO="${PUENTEVOZ_PUERTO_LAN:-8000}"
+  ip_lan="$(ip route get 1.1.1.1 | grep -oP 'src \K\S+')"
+  subred="$(ip -4 -o addr show | awk -v ip="$ip_lan" '{split($4, a, "/"); if (a[1] == ip) print $4}' | head -1)"
+  subred="$(python3 -c 'import ipaddress,sys; print(ipaddress.ip_interface(sys.argv[1]).network)' "$subred")"
+  red=(--ssl-certfile data/certs/lan.crt --ssl-keyfile data/certs/lan.key
+       --redes-permitidas "$subred,127.0.0.0/8"
+       --url-movil "https://$ip_lan:$PUERTO" --ip-movil "$ip_lan (red local $subred)")
+  echo "Red local: puerto $PUERTO abierto solo para $subred y este equipo."
+fi
 
 fuser -k "$PUERTO/tcp" 2>/dev/null || true
 
@@ -63,7 +80,9 @@ fi
 
 # Dirección con la que el móvil llega al servidor: Tailscale (HTTPS) o la red local (HTTP).
 movil=()
-if command -v tailscale >/dev/null && tailscale serve status 2>/dev/null | grep -q "127.0.0.1:$PUERTO"; then
+if [[ ${#red[@]} -gt 0 ]]; then
+  movil=("${red[@]}")
+elif command -v tailscale >/dev/null && tailscale serve status 2>/dev/null | grep -q "127.0.0.1:$PUERTO"; then
   dominio="$(tailscale status --json 2>/dev/null \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)"
   ip="$(tailscale ip -4 2>/dev/null | head -1 || true)"

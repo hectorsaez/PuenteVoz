@@ -1,0 +1,10 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+# Generado por scripts/certificado_lan.sh: contiene el token del servidor.
+/puentevoz.properties

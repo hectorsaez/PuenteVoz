@@ -71,6 +71,10 @@ va cifrado. La app Android guarda el último audio de respuesta en su caché
 **El micrófono solo funciona en páginas HTTPS** (o en `localhost`), así que abrir
 `http://<ip-del-portátil>:8000` en el móvil no sirve. Dos formas de resolverlo:
 
+- **Red local + app PuenteVoz (WebView).** En un entorno controlado donde todos usan la
+   misma Wi-Fi: `./iniciar_servidor.sh` con la red 1 (local) fija la IP y abre el puerto 8000 por HTTPS solo a la propia
+   subred, y la app de `android-webview/` abre la web sin navegador. Ver
+   [android-webview/README.md](../../android-webview/README.md).
 0. **Tailscale (recomendado para el equipo).** Con Tailscale instalado y la sesión iniciada
    en el portátil y en el móvil (misma tailnet), y con MagicDNS y HTTPS Certificates activados
    en el panel de Tailscale, ejecuta `./scripts/tailscale_https.sh`: publica el puerto en

@@ -8,6 +8,7 @@ disco ni se escriben en los logs. Si se configura un token, todas las rutas
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import threading
 import time
 from pathlib import Path
@@ -92,15 +93,37 @@ class _Almacen:
 def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None = None,
               sintetizador: Callable[[str], bytes] | None = None,
               max_bytes: int = 5 * 2**20, ttl: float = 1800, max_sesiones: int = 100,
-              servir_web: bool = True, modo_privado: bool = False) -> FastAPI:
+              servir_web: bool = True, modo_privado: bool = False,
+              redes_permitidas: list[str] | None = None) -> FastAPI:
     """`transcriptor` recibe los bytes de un WAV y devuelve el texto; `gestor` es un Orquestador.
 
     `sintetizador` (opcional) recibe un texto y devuelve los bytes de un WAV; sin él no hay voz.
     `modo_privado` impide que el navegador o un proxy guarden en caché las respuestas de la API.
+    `redes_permitidas` (p. ej. ["192.168.18.0/24", "127.0.0.0/8"]) rechaza con 403 cualquier
+    conexión que no venga de esas redes: sirve para abrir el puerto solo a la red local.
     """
     cerrojo_voz = threading.Lock()  # los motores TTS no son reentrantes
     almacen = _Almacen(gestor, ttl, max_sesiones)
     app = FastAPI(title="PuenteVoz", docs_url=None, redoc_url=None, openapi_url=None)
+
+    if redes_permitidas:
+        redes = [ipaddress.ip_network(r.strip(), strict=False) for r in redes_permitidas if r.strip()]
+
+        def permitida(host: str | None) -> bool:
+            try:
+                ip = ipaddress.ip_address(host or "")
+            except ValueError:
+                return False
+            if ip.version == 6 and ip.ipv4_mapped:
+                ip = ip.ipv4_mapped
+            return any(ip in red for red in redes)
+
+        @app.middleware("http")
+        async def solo_red_local(request: Request, call_next):
+            if not permitida(request.client.host if request.client else None):
+                return Response("Acceso permitido solo desde la red local.", status_code=403,
+                                media_type="text/plain; charset=utf-8")
+            return await call_next(request)
 
     if modo_privado:
         @app.middleware("http")

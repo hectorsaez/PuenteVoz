@@ -34,7 +34,12 @@ def mensaje_listo(url_local, url_movil=None, ip=None, token=None):
         lineas.append("  En el móvil:     no disponible (escucha solo en este equipo; ver scripts/tailscale_https.sh)")
     if ip:
         lineas.append(f"  IP del equipo:   {ip}")
-    if url_movil:
+    if url_movil and "ts.net" not in url_movil and url_movil.startswith("https://"):
+        lineas += ["", "En el móvil (conectado a la misma Wi-Fi que este equipo):",
+                   "  - App PuenteVoz (android-webview): ábrela y ya está; usa esta dirección y este certificado.",
+                   f"  - Navegador: {enlace(url_movil)}",
+                   "    (mostrará un aviso de certificado propio: es esperado en la red local)"]
+    elif url_movil:
         lineas += ["", "Ejemplo para abrir la web en el móvil:",
                    "  1. Abre la app de Tailscale en el móvil y comprueba que está conectada."
                    if "ts.net" in url_movil else "  1. Conecta el móvil a la misma red Wi-Fi que este equipo.",
@@ -66,6 +71,8 @@ def main():
     p.add_argument("--sin-token", action="store_true", help="Desactiva la autenticación (solo en local).")
     p.add_argument("--url-movil", help="URL con la que el móvil llega al servidor (p. ej. la de Tailscale).")
     p.add_argument("--ip-movil", help="IP del equipo que se muestra como referencia al arrancar.")
+    p.add_argument("--redes-permitidas",
+                   help="Redes que pueden conectarse, separadas por comas (p. ej. 192.168.18.0/24,127.0.0.0/8).")
     p.add_argument("--modo-privado", action="store_true",
                    help="No deja rastro de datos de usuarios (ver api/privacidad.py). "
                         "También con PUENTEVOZ_MODO_PRIVADO=1.")
@@ -118,6 +125,8 @@ def main():
     if args.modo_privado:
         from .privacidad import TTL_SESION_PRIVADA
         extra = {"ttl": TTL_SESION_PRIVADA, "modo_privado": True}
+    if args.redes_permitidas:
+        extra["redes_permitidas"] = args.redes_permitidas.split(",")
     app = crear_app(transcriptor, gestor, token=token, sintetizador=sintetizador, **extra)
 
     esquema = "https" if args.ssl_certfile else "http"
