@@ -73,7 +73,7 @@ def evaluar(paso, r, transcripcion, buscado, localizado, anterior):
         "cambio_privado": m == "cambio_desde_datos" and e == "inicio" and not buscado
                           and not r["campos_confirmados"] and not r["apertura_municipal"],
 
-        "sin_datos": e not in ("espera_dato", "espera_confirmacion_dato", "datos_listos")
+        "sin_datos": e not in ("espera_dato", "espera_confirmacion_dato", "datos_listos", "borrador_incompleto")
                      and not r["campos_confirmados"],
         "cancelado": e == "cancelado",
     }

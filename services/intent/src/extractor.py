@@ -15,7 +15,7 @@ import math
 INTENCIONES_ACTIVIDAD = {"solicitar_actividad", "proporcionar_preferencia"}
 INTENCIONES_DATOS = {"proporcionar_dato", "corregir_dato"}
 DATOS_ADMITIDOS = {
-    "nombre", "apellidos", "nombre_completo", "dni", "fecha_nacimiento", "edad",
+    "nombre", "apellidos", "nombre_completo", "dni", "documento", "fecha_nacimiento", "edad",
     "telefono", "email", "direccion", "codigo_postal", "localidad", "provincia",
     "numero_plazas", "preferencia_contacto",
 }
@@ -80,9 +80,9 @@ def _fecha_literal(texto: str) -> date | None:
 
 def _quitar_prefijo(texto: str) -> str:
     return re.sub(
-        r"^(?:no\s*[,.:]\s*)?(?:(?:mis?\s+(?:nombre completo|nombre|apellidos|documento|dni|nie|"
+        r"^(?:no\s*[,.:]\s*)?(?:(?:mis?\s+(?:nombre completo|nombre|apellidos|documento|numero de (?:telefono|documento)|dni|nie|"
         r"fecha de nacimiento|telefono|movil|correo electronico|correo|email|direccion|"
-        r"codigo postal|localidad|provincia|edad)|el correcto|la correcta|el nuevo|la nueva)"
+        r"codigo postal|c\s*\.?\s*p\.?|localidad|provincia|edad)|el correcto|la correcta|el nuevo|la nueva)"
         r"\s+(?:es|son)\s+|me llamo\s+|naci el\s+|vivo en\s+|tengo\s+|"
         r"es\s+|son\s+)",
         "", texto, count=1, flags=re.IGNORECASE,
@@ -117,7 +117,7 @@ def _letra_dni(numero: str) -> str:
     return LETRAS_DNI[int(numero) % 23]
 
 
-def _documento(texto: str) -> str | None:
+def _documento(texto: str, *, exigir_letra: bool = False) -> str | None:
     """DNI/NIE dictado: acepta cifras con espacios, comas o puntos, cifras y letra dichas con palabras
     («uno dos… zeta»), y un documento sin letra (se calcula; el usuario lo confirma al oírlo).
     Una letra presente que no cuadra con las cifras se rechaza: es la comprobación contra errores de oído."""
@@ -150,6 +150,8 @@ def _documento(texto: str) -> str | None:
     if not m:
         return None
     numero, letra = m.groups()
+    if exigir_letra and not letra:
+        return None
     cifras = str("XYZ".index(numero[0])) + numero[1:] if numero[0] in "XYZ" else numero
     esperada = _letra_dni(cifras)
     return numero + esperada if letra in ("", esperada) else None
@@ -241,7 +243,7 @@ class Extractor:
         rubro = clave(original)
         # «o», «no»… delatan una respuesta ambigua en texto libre; en un documento o un correo
         # deletreado son letras sueltas («m o n i c a»), así que ahí no se aplica.
-        deletreable = campo in {"dni", "email"}
+        deletreable = campo in {"dni", "documento", "email"}
         if (not rubro or (not deletreable and re.search(r"\b(?:no|o|antes|anterior|otro|otra|"
                                                          r"prefiero no|no quiero)\b", rubro))
                 or rubro in {"si", "vale", "de acuerdo", "gracias", "correcto"}):
@@ -257,8 +259,8 @@ class Extractor:
                     and all(re.fullmatch(r"[^\W\d_]+(?:[-’'][^\W\d_]+)*", p, re.UNICODE)
                             for p in palabras)):
                 valor = " ".join(palabras).strip()
-        elif campo == "dni":
-            valor = _documento(original)
+        elif campo in {"dni", "documento"}:
+            valor = _documento(original, exigir_letra=campo == "documento")
         elif campo == "telefono":
             sin_prefijo = re.sub(r"^\+34\s*|^0034\s*", "", original)
             numero = _digitos(sin_prefijo)

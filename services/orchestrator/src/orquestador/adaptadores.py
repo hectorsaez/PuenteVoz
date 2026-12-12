@@ -279,6 +279,8 @@ class RecomendadorE5:
                 siguiente is not None and mejor_score >= self.calibracion.umbral
                 and mejor_score - siguiente >= self.calibracion.margen
             )
+            if siguiente is not None and not tipo_identificado:
+                return ResultadoBusqueda(None, "abstencion_semantica")
             if tipo_identificado:
                 try:
                     if all(a.get("fecha_apertura_inscripcion") and hoy < date.fromisoformat(a["fecha_apertura_inscripcion"]) for _, a in ofertas_tipo):

@@ -265,6 +265,13 @@ class PruebasAdaptador(unittest.TestCase):
         a = [actividad("a", "yoga", "cerrada"), actividad("b", "taichi")]
         self.assertEqual(self.buscar(a, [.95, .88]).motivo, "mejor_tipo_no_disponible")
 
+    def test_puntuacion_debil_no_se_confunde_con_un_tipo_identificado_sin_oferta(self):
+        a = [actividad("a", "yoga", "cerrada"), actividad("b", "taichi")]
+        r = self.buscar(a, [.80, .76])
+        self.assertEqual(r.motivo, "abstencion_semantica")
+        self.assertIsNone(r.propuesta)
+        self.assertIsNone(r.candidata_aclaracion)
+
     def test_no_acepta_fuente_externa_ni_convocatoria_futura(self):
         a = [actividad("a", "yoga", "proxima"),
              actividad("b", "taichi", url="https://example.org/actividad")]

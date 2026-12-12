@@ -16,8 +16,8 @@ import unicodedata
 from .lenguaje_dialogo import (AFIRMACION_AYUDA, CATEGORIA_ACTIVIDAD, PETICION_ABIERTA, PETICION_AYUDA_DATOS,
                               PREGUNTA_CAMPOS, REFERENCIA_FORMULARIO, familia_de_respuesta, para_voz)
 
-from .datos import (AUTORIZO, BORRAR_DATOS, CAMPOS_SOLICITUD, ES_CORRECTO, NO_CORRECTO, OFERTA_NO, OMITIR,
-                    dice_no, empieza_por_no, leer_en_voz)
+from .datos import (AUTORIZO, BORRAR_DATOS, CAMPOS_SOLICITUD, CONFIRMA_NOMBRE_COMPUESTO, ES_CORRECTO,
+                    NO_CORRECTO, OFERTA_NO, OMITIR, dice_no, empieza_por_no, leer_en_voz)
 
 
 logger = logging.getLogger(__name__)
@@ -33,11 +33,13 @@ class Estado(str, Enum):
     ESPERA_DATO = "espera_dato"
     ESPERA_CONFIRMACION_DATO = "espera_confirmacion_dato"
     DATOS_LISTOS = "datos_listos"
+    BORRADOR_INCOMPLETO = "borrador_incompleto"
     CANCELADO = "cancelado"
 
 
 # Estados en los que el usuario dicta datos personales: el registro --depurar no escribe su texto.
 ESTADOS_DATOS = frozenset({Estado.ESPERA_AUTORIZACION_DATOS, Estado.ESPERA_DATO, Estado.ESPERA_CONFIRMACION_DATO})
+ESTADOS_BORRADOR_FINALIZADO = frozenset({Estado.DATOS_LISTOS, Estado.BORRADOR_INCOMPLETO})
 
 
 @dataclass(frozen=True)
@@ -416,6 +418,8 @@ class Orquestador:
             texto = f"{self._campo(s.campos_pendientes[0])[2]} También puedes decir «saltar» para omitirlo."
         elif s.estado == Estado.ESPERA_CONFIRMACION_DATO:
             texto = "¿Es correcto lo que he entendido? Puedes decir sí o no."
+        elif s.estado == Estado.BORRADOR_INCOMPLETO:
+            return self._resumir_borrador(s)
         elif s.estado == Estado.DATOS_LISTOS:
             texto = "Tus datos están preparados y no se ha enviado nada. Puedes decir «borra mis datos» o pedir otra cosa."
         else:
@@ -455,7 +459,7 @@ class Orquestador:
             elif resultado.motivo == "plazo_cerrado":
                 texto = "El plazo de inscripción de la actividad que buscas ya ha terminado. ¿Quieres buscar otra actividad?"
             elif resultado.motivo == "abstencion_semantica":
-                texto = "No he podido identificar la actividad. ¿Puedes decirme su nombre o en qué ciudad la buscas?"
+                texto = "No he entendido bien el nombre de la actividad. ¿Puedes repetirlo o describirme qué quieres hacer?"
             elif resultado.motivo == "restriccion_no_soportada":
                 texto = "No puedo verificar uno de los requisitos que has indicado. ¿Quieres buscar con otras preferencias?"
             if resultado.motivo == "abstencion_semantica" and resultado.candidata_aclaracion is not None:
@@ -673,17 +677,21 @@ class Orquestador:
     @staticmethod
     def _campo_por_etiqueta(etiqueta: str) -> str | None:
         alias = {"nombre completo": "nombre_completo", "nombre": "nombre", "primer apellido": "primer_apellido",
-                 "segundo apellido": "segundo_apellido", "dni": "dni", "nif": "dni", "nif nie cif": "dni",
+                 "segundo apellido": "segundo_apellido", "dni": "dni", "nif": "dni", "nif nie cif": "documento",
+                 "num documento": "documento", "num de documento": "documento", "numero documento": "documento",
+                 "numero de documento": "documento", "no documento": "documento", "no de documento": "documento",
                  "telefono": "telefono", "telefono de contacto": "telefono", "telefono movil": "telefono",
+                 "codigo postal": "codigo_postal", "cod postal": "codigo_postal", "c p": "codigo_postal", "cp": "codigo_postal",
                  "email": "email", "correo electronico": "email", "e mail": "email"}
         return alias.get(normalizar_respuesta(etiqueta))
 
-    def _campos_compatibles(self, s):
+    def _campos_por_preparar(self, s: Sesion) -> list[str]:
         return list(dict.fromkeys(campo for etiqueta in s.campos_formulario
-                                  if (campo := self._campo_por_etiqueta(etiqueta)) is not None))
+                                  if (campo := self._campo_por_etiqueta(etiqueta)) is not None and campo not in s.datos))
 
     def _puede_recoger_datos(self, s: Sesion) -> bool:
-        return self.recoger_datos and s.estado == Estado.PORTAL_LOCALIZADO and bool(self._campos_compatibles(s))
+        return (self.recoger_datos and s.estado in (Estado.PORTAL_LOCALIZADO, Estado.BORRADOR_INCOMPLETO)
+                and bool(self._campos_por_preparar(s)))
 
     @staticmethod
     def _campo(campo: str) -> tuple[str, str, str, str]:
@@ -691,14 +699,14 @@ class Orquestador:
 
     def _borrar_datos(self, s: Sesion) -> Respuesta:
         habia = s.olvidar_datos()
-        if s.estado in ESTADOS_DATOS or s.estado == Estado.DATOS_LISTOS:
+        if s.estado in ESTADOS_DATOS | ESTADOS_BORRADOR_FINALIZADO:
             s.estado = Estado.PORTAL_LOCALIZADO
         return self._responder(s, "He borrado tus datos." if habia else "No tenía ningún dato tuyo guardado.",
                                "datos_borrados")
 
     def _pedir_autorizacion(self, s: Sesion) -> Respuesta:
         s.estado = Estado.ESPERA_AUTORIZACION_DATOS
-        nombres = ", ".join(self._campo(c)[3] for c in self._campos_compatibles(s))
+        nombres = ", ".join(self._campo(c)[3] for c in self._campos_por_preparar(s))
         return self._responder(s, f"Para preparar la solicitud necesito tu {nombres}. Solo los usaré en esta "
                                   "conversación y los borraré al terminar. ¿Me autorizas a usarlos?")
 
@@ -706,6 +714,19 @@ class Orquestador:
         if s.campos_pendientes:
             s.estado, s.intentos_dato = Estado.ESPERA_DATO, 0
             return self._responder(s, prefijo + self._campo(s.campos_pendientes[0])[2])
+        return self._resumir_borrador(s)
+
+    def _resumir_borrador(self, s: Sesion) -> Respuesta:
+        obligatorios = [etiqueta.strip("* ") for etiqueta in s.campos_formulario
+                        if (etiqueta.startswith("*") or etiqueta.endswith("*"))
+                        and self._campo_por_etiqueta(etiqueta) not in s.datos]
+        if obligatorios:
+            s.estado = Estado.BORRADOR_INCOMPLETO
+            detalle = ", ".join(f"«{campo}»" for campo in obligatorios)
+            falta = "Falta el campo obligatorio" if len(obligatorios) == 1 else "Faltan los campos obligatorios"
+            return self._responder(s, f"{falta} {detalle}. Puedes revisar el borrador aquí. "
+                                   "No se ha enviado nada.", "borrador_incompleto",
+                                   ofrecer_datos=self._puede_recoger_datos(s))
         s.estado = Estado.DATOS_LISTOS
         recogidos = [c[3] for c in CAMPOS_SOLICITUD if c[0] in s.datos]
         resumen = "Ya tengo tu " + ", ".join(recogidos) if recogidos else "No tengo ningún dato tuyo"
@@ -725,6 +746,9 @@ class Orquestador:
     def _confirmar_dato(self, s: Sesion, campo: str, valor: Any) -> Respuesta:
         s.dato_pendiente = (campo, valor)
         s.estado = Estado.ESPERA_CONFIRMACION_DATO
+        if campo == "nombre" and " " in valor:
+            return self._responder(s, f"He entendido «{valor}». ¿Es todo tu nombre de pila? "
+                                   "Si incluye un apellido, dime solo tu nombre de pila.", "aclarar_nombre")
         return self._responder(s, f"He entendido {leer_en_voz(campo, valor)}. ¿Es correcto?")
 
     def _intencion_busqueda_neutra(self, texto: str, literal: str) -> Prediccion | None:
@@ -784,7 +808,7 @@ class Orquestador:
             if literal in AUTORIZO:
                 if revision_vista is not None and revision_vista != s.revision_dialogo:
                     return self._aclarar(s, "autorizacion_no_clara")
-                s.campos_pendientes = self._campos_compatibles(s)
+                s.campos_pendientes = self._campos_por_preparar(s)
                 s.omitidos.clear()
                 return self._siguiente_campo(s, "Gracias. ")
             if dice_no(literal):  # cualquier «no» es un rechazo; el permiso solo se concede con un sí claro
@@ -792,6 +816,16 @@ class Orquestador:
                 return self._responder(s, "De acuerdo, no usaré tus datos. Tienes la página por si la necesitas.",
                                        "datos_rechazados")
             return self._cambiar_desde_datos(s, texto, literal) or self._aclarar(s, "autorizacion_no_clara")
+        campo_pendiente, anterior = s.dato_pendiente or (None, None)
+        nombre_compuesto = campo_pendiente == "nombre" and " " in anterior
+        if s.estado == Estado.ESPERA_CONFIRMACION_DATO and (
+                literal in ES_CORRECTO or (nombre_compuesto and literal in CONFIRMA_NOMBRE_COMPUESTO)):
+            if revision_vista is not None and revision_vista != s.revision_dialogo:
+                return self._confirmar_dato(s, campo_pendiente, anterior)
+            s.datos[campo_pendiente] = anterior
+            s.dato_pendiente = None
+            s.campos_pendientes.remove(campo_pendiente)
+            return self._siguiente_campo(s, "Perfecto. ")
         # Una consulta de campos es de lectura. No confundirla con un valor de
         # la ficha, ni con una orden de búsqueda si el nombre no pasa el filtro.
         try:
@@ -807,19 +841,14 @@ class Orquestador:
         except Exception:
             pass
         if s.estado == Estado.ESPERA_CONFIRMACION_DATO:
-            campo, _ = s.dato_pendiente
-            if literal in ES_CORRECTO:
-                s.datos[campo] = s.dato_pendiente[1]
-                s.dato_pendiente = None
-                s.campos_pendientes.remove(campo)
-                return self._siguiente_campo(s, "Perfecto. ")
-            valor = None if literal in NO_CORRECTO else self._extraer_dato(s, campo, texto)  # corrige dictando
+            dato = re.sub(r"^\s*no\s*[,.:]\s*", "", texto, flags=re.I) if nombre_compuesto else texto
+            valor = None if literal in NO_CORRECTO else self._extraer_dato(s, campo_pendiente, dato)
             if valor is not None:
-                return self._confirmar_dato(s, campo, valor)
+                return self._confirmar_dato(s, campo_pendiente, valor)
             if literal in NO_CORRECTO or empieza_por_no(literal):
                 s.dato_pendiente = None
                 s.estado, s.intentos_dato = Estado.ESPERA_DATO, 0
-                return self._responder(s, "Vale, repítelo, por favor.")
+                return self._responder(s, self._campo(campo_pendiente)[2] if nombre_compuesto else "Vale, repítelo, por favor.")
             return self._cambiar_desde_datos(s, texto, literal) or self._aclarar(s, "confirmacion_no_clara")
         campo = s.campos_pendientes[0]  # ESPERA_DATO
         if literal in OMITIR:
@@ -959,8 +988,8 @@ class Orquestador:
                 return self._explicar_bloqueo(s)
         # Un cambio explícito tras una introducción no hereda la actividad.
         # Tras un aviso, una autorización o durante el dictado mandan sus controles.
-        if (s.estado in (Estado.ESPERA_PREFERENCIA, Estado.ESPERA_ACEPTACION,
-                         Estado.ACTIVIDAD_ACEPTADA, Estado.PORTAL_LOCALIZADO, Estado.DATOS_LISTOS)
+        if (s.estado in {Estado.ESPERA_PREFERENCIA, Estado.ESPERA_ACEPTACION,
+                         Estado.ACTIVIDAD_ACEPTADA, Estado.PORTAL_LOCALIZADO} | ESTADOS_BORRADOR_FINALIZADO
                 and not (s.bloqueo_municipal or s.apertura_municipal or esperaba_apertura)):
             nueva_clausula = clausula_nueva(texto)
             if nueva_clausula:
@@ -1062,8 +1091,8 @@ class Orquestador:
         # El contexto de una tarea en curso no puede bloquear indefinidamente
         # las peticiones nuevas. La segunda lectura no autoriza ni abre nada;
         # conserva las negativas, las consultas y las restricciones del primer pase.
-        fase_ocupada = s.estado in (Estado.ESPERA_ACEPTACION, Estado.ACTIVIDAD_ACEPTADA,
-                                    Estado.PORTAL_LOCALIZADO, Estado.DATOS_LISTOS)
+        fase_ocupada = s.estado in {Estado.ESPERA_ACEPTACION, Estado.ACTIVIDAD_ACEPTADA,
+                                    Estado.PORTAL_LOCALIZADO} | ESTADOS_BORRADOR_FINALIZADO
         hay_peticion = (pred.intencion == "solicitar_actividad" and
                         CONFIANZA_PETICION_NUEVA <= pred.confianza <= 1)
         # Una cláusula nueva y autónoma tras una transición discursiva no
@@ -1128,7 +1157,7 @@ class Orquestador:
         if not math.isfinite(pred.confianza) or not umbral <= pred.confianza <= 1:
             if s.estado == Estado.PORTAL_LOCALIZADO:
                 return self._siguiente_paso_portal(s)
-            if s.estado in (Estado.ESPERA_ACEPTACION, Estado.ACTIVIDAD_ACEPTADA, Estado.DATOS_LISTOS):
+            if fase_ocupada:
                 return self._aclarar(s, "confianza_insuficiente")
             return self._responder(s, "No estoy seguro de qué necesitas. ¿Puedes decirlo con otras palabras?", "confianza_insuficiente")
         if pred.intencion == ACCION_NO_DISPONIBLE:
@@ -1165,8 +1194,8 @@ class Orquestador:
         # Se exige confianza alta: tras el portal, un "gracias" suelto sale como petición con ~0,7.
         nueva_peticion = (pred.intencion == "solicitar_actividad" and pred.confianza >= CONFIANZA_PETICION_NUEVA
                           and literal not in AFIRMATIVAS and literal not in NEGATIVAS)
-        if s.estado == Estado.DATOS_LISTOS and not nueva_peticion:
-            return self._aclarar(s, "datos_listos")
+        if s.estado in ESTADOS_BORRADOR_FINALIZADO and not nueva_peticion:
+            return self._aclarar(s, s.estado.value)
         if s.estado == Estado.PORTAL_LOCALIZADO and not nueva_peticion:
             return self._siguiente_paso_portal(s)
         if s.estado == Estado.ACTIVIDAD_ACEPTADA and not nueva_peticion:

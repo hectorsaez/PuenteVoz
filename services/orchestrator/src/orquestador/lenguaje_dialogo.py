@@ -58,7 +58,7 @@ def para_voz(texto, motivo, siguiente, estado, intentos, *, pendiente=False, blo
     """Hace más útil una repetición sin modificar lo que realmente puede hacer el sistema."""
     if siguiente or motivo in {"confirmar_apertura", "confirmar_aviso_municipal"}:
         return texto
-    if motivo == "abstencion_semantica" and texto.startswith("¿Te refieres a "):
+    if motivo == "abstencion_semantica" and (texto.startswith("¿Te refieres a ") or intentos <= 1):
         return texto
     if motivo == "peticion_fuera_de_alcance":
         return "Con eso no puedo ayudarte. Puedo buscar actividades o guiarte para revisar un formulario."
@@ -75,8 +75,6 @@ def para_voz(texto, motivo, siguiente, estado, intentos, *, pendiente=False, blo
         return "Sigo sin oírte bien. Comprueba el micrófono o prueba con una frase corta."
     if motivo in REPARACIONES and estado in {"inicio", "espera_preferencia"}:
         if intentos <= 1:
-            if motivo == "abstencion_semantica":
-                return "No he encontrado una coincidencia segura. ¿Qué tipo de actividad buscas?"
             return "No he entendido qué buscas. ¿Me dices el nombre de la actividad o del trámite?"
         if intentos == 2:
             return "Vamos paso a paso. Dime solo qué quieres hacer; el lugar y la hora los vemos después."
@@ -95,7 +93,8 @@ def para_voz(texto, motivo, siguiente, estado, intentos, *, pendiente=False, blo
             return "La inscripción todavía no ha empezado. Si quieres, podemos buscar algo que esté abierto."
         if motivo == "restriccion_no_soportada":
             return "No puedo comprobar ese requisito. Si quieres, dime qué otra opción te serviría."
-        return "No he encontrado una opción que pueda comprobar. ¿Quieres cambiar el lugar, la hora o la actividad?"
+        return ("No he encontrado una opción que pueda comprobar. "
+                "¿Puedes repetir el nombre o describirme la actividad?")
     if motivo == "bloqueo_municipal" and intentos >= 2:
         if intentos == 2:
             return "El aviso sigue pendiente. Puedes pedirme que te lleve al portal para revisarlo."

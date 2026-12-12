@@ -117,6 +117,10 @@ El **Borrador de inscripción** aparece en PuenteVoz y el asistente anuncia sus 
 Di «dime qué datos pide el formulario» para oír la lista completa. Si aceptas la ayuda y autorizas
 el uso de datos, el asistente pide y confirma los campos
 compatibles uno a uno. Los valores confirmados se conservan en memoria en la sesión de PuenteVoz.
+Para confirmarlos, el asistente lee los dígitos por separado, con pausas entre los grupos
+del teléfono (3–3–3), del DNI (4–4 y letra), del NIE (letra, 4–3 y letra) y del código postal
+(2–3). «Núm. Documento» admite DNI o NIE con la letra dictada. El asistente avisa si queda
+algún campo marcado como obligatorio pendiente al terminar.
 El Ayuntamiento recibe únicamente la apertura de la ficha y la solicitud inicial del portal. El
 borrador no se copia al portal ni se envía como inscripción. Si el portal pide identificación o la
 solicitud es ambigua, PuenteVoz detiene la apertura.
