@@ -63,10 +63,15 @@ def _municipios() -> tuple[tuple[str, str], ...]:
 
 def _codigo_postal(texto: str) -> str | None:
     """Un código postal español dictado como «46015», «46 015» o «4 6 0 1 5»."""
-    m = re.search(r"(?<!\d)((?:\d\s?){5})(?!\s?\d)", texto)
+    # Whisper escribe «46.011», «46-011» o incluso «46-11» (se come el cero): en València,
+    # «46» + dos cifras se lee como 460XX.
+    m = re.search(r"(?<![\d.,-])46\s?[.,-]\s?(\d{2})(?![\d.,-]?\d)", texto)
+    if m:
+        return "460" + m[1]
+    m = re.search(r"(?<!\d)((?:\d[\s.,-]?){4}\d)(?![\s.,-]?\d)", texto)
     if not m:
         return None
-    cp = re.sub(r"\s", "", m[1])
+    cp = re.sub(r"[\s.,-]", "", m[1])
     return cp if 1 <= int(cp[:2]) <= 52 else None
 
 
@@ -108,20 +113,47 @@ def interpretar(texto: str, *, en_peticion: bool = False) -> dict[str, Any] | No
 RELLENO = {"en", "el", "la", "los", "las", "de", "del", "cerca", "por", "zona", "barrio", "mejor", "pues",
            "entonces", "y", "vivo", "soy", "estoy", "busca", "buscalo", "buscala", "buscar", "mira",
            "prueba", "a", "ver", "por favor", "favor", "codigo", "postal", "ciudad", "municipio", "mi", "es",
-           "vale", "ok", "si", "no", "allí", "alli", "aqui", "aquí"}
+           "vale", "ok", "si", "no", "con", "y", "pues", "bueno", "que", "sea", "ahi", "quiero",
+           "buscame", "puscame", "buscamelo", "busquese", "busqueme", "busque", "buscalo", "buscala",
+           "intenta", "intentalo", "pruebalo", "allí", "alli", "aqui", "aquí"}
+
+
+def aproximado(texto: str) -> dict[str, Any] | None:
+    """Barrio o municipio mal transcrito («Benímarcab» → Benimaclet), si la frase no dice otra cosa."""
+    import difflib
+    resto = " ".join(p for p in clave(texto).split() if p not in RELLENO)
+    if len(resto) < 5 or len(resto.split()) > 3:
+        return None
+    candidatos = [(b, {"municipio": VALENCIA, "barrio": n, **({"codigo_postal": cp} if cp else {})})
+                  for b, n, cp in _barrios()] + [(m, {"municipio": n}) for m, n in _municipios()]
+    notas = sorted(((difflib.SequenceMatcher(None, resto, c).ratio(), r) for c, r in candidatos),
+                   key=lambda t: -t[0])
+    # Parecido claro y sin empate con el segundo, para no adivinar entre dos barrios.
+    if notas and notas[0][0] >= .7 and (len(notas) < 2 or notas[0][0] - notas[1][0] >= .05):
+        return notas[0][1]
+    return None
 
 
 def solo_lugar(texto: str) -> dict[str, Any] | None:
     """Lugar, si la frase no dice nada más («en Valencia», «mejor en Benimaclet», «46020»)."""
     lugar = interpretar(texto)
     if not lugar:
-        return None
+        return aproximado(texto)
     resto = clave(texto)
     for nombre in (lugar.get("barrio"), lugar.get("municipio"), lugar.get("codigo_postal")):
         if nombre:
             resto = re.sub(r"\b" + re.escape(clave(nombre)) + r"\b", " ", resto)
     resto = re.sub(r"\d", " ", resto)
     return lugar if all(p in RELLENO for p in resto.split()) else None
+
+
+TRAMITES = re.compile(r"\b(dni|nie|pasaporte|empadronamiento|empadronarme|padron|certificado|cita previa|"
+                      r"seguridad social|tramite|tramites|renovar|carnet|licencia|ayuda|subvencion)\b")
+
+
+def es_tramite(texto: str) -> bool:
+    """Los trámites no dependen del barrio: no se pregunta la ubicación."""
+    return bool(TRAMITES.search(clave(texto)))
 
 
 def sin_preferencia(texto: str) -> bool:

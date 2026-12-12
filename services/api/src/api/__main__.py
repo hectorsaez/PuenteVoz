@@ -22,6 +22,23 @@ PROMPT_STT = ("Conversación en español de España con un asistente de voz para
               "pasaporte, empadronamiento, certificado, NIE, cita previa, Seguridad Social.")
 
 
+def prompt_con_catalogo(prompt, catalogo):
+    """Añade al prompt de Whisper los nombres de las actividades y el formato del código postal.
+
+    Así transcribe «acuarela» o «ajedrez» en vez de «acolera» o «ajegles». Whisper solo usa
+    los últimos ~220 tokens del prompt, por eso la lista va recortada y sin repetidos.
+    """
+    import json
+    try:
+        nombres = {a["nombre"] for a in json.loads(Path(catalogo).read_text(encoding="utf-8"))
+                   if len(a.get("nombre", "")) <= 30}
+    except (OSError, ValueError, KeyError, TypeError):
+        return prompt
+    lista = ", ".join(sorted(nombres, key=str.casefold))[:600]
+    # Sin frases de ejemplo al final: Whisper las repite tal cual ante silencio.
+    return f"{prompt} Actividades: {lista}."
+
+
 def mensaje_listo(url_local, url_movil=None, ip=None, token=None):
     """Texto de arranque: dirección del equipo, del móvil y un ejemplo de uso."""
     enlace = lambda u: PRESENTACION.format(url=u.rstrip("/"), token=token) if token else u
@@ -108,7 +125,7 @@ def main():
         args.checkpoint_beto, args.catalogo, Calibracion.desde_benchmark(args.resumen_benchmark),
         "cuda" if args.dispositivo == "cuda" else "cpu", modelo_e5_local=ruta_e5, web=not args.sin_web,
         preguntar_ubicacion=True)
-    stt = STT(args.stt, args.dispositivo, prompt=args.stt_prompt or None, beam_size=args.haces)
+    stt = STT(args.stt, args.dispositivo, prompt=prompt_con_catalogo(args.stt_prompt, args.catalogo) if args.stt_prompt else None, beam_size=args.haces)
     transcriptor = transcriptor_de_stt(stt, leer_audio)
     if args.depurar:
         import logging

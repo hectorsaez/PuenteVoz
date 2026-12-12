@@ -174,3 +174,66 @@ class PruebasCambioDeLugar(unittest.TestCase):
         self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
         self.assertEqual(recomendador.llamadas[-1][0], "Quiero hacer ejercicio")
         self.assertEqual(recomendador.llamadas[-1][1], {"municipio": "València"})
+
+
+class PruebasPruebaTablet(unittest.TestCase):
+    """Casos de la prueba real en tablet (13/12/2026)."""
+
+    def test_codigos_postales_como_los_escribe_whisper(self):
+        for t in ("46-11", "46.011", "46 011", "Con 46.011", "46-0-11"):
+            self.assertEqual(interpretar(t)["codigo_postal"], "46011", t)
+        self.assertIsNone(interpretar("1.500 euros"))
+
+    def test_otro_barrio_mientras_propone(self):
+        recomendador = RecomendadorDoble()
+        gestor = Orquestador(ClasificadorDoble(), recomendador, preguntar_ubicacion=True)
+        s = gestor.crear_sesion()
+        gestor.procesar(s, "Quiero hacer ejercicio")
+        gestor.procesar(s, "me da igual")
+        r = gestor.procesar(s, "Y en Campanar.")
+        self.assertEqual(recomendador.llamadas[-1][1]["barrio"], "Campanar")
+        # El doble propone en Patraix: debe decir que en Campanar no hay.
+        self.assertEqual(r.texto, "No hay Yoga en Campanar. La más cercana es en Patraix. ¿Te interesa?")
+
+    def test_si_tras_plazo_pide_otra_actividad(self):
+        gestor = Orquestador(ClasificadorDoble(), RecomendadorPlazo())
+        s = gestor.crear_sesion()
+        gestor.procesar(s, "Taller de memoria")
+        r = gestor.procesar(s, "Sí, por favor.")
+        self.assertEqual(r.motivo, "pedir_otra_actividad")
+
+
+class PruebasNombreLiteral(unittest.TestCase):
+    def test_nombra_actividad(self):
+        a = [taller("m", "movil", "Aprende a usar el móvil", "46007", estado="abierta", limite="2026-12-20"),
+             taller("c", "coro", "Coro", "46007", estado="abierta", limite="2026-12-20")]
+        r = RecomendadorE5(MotorDoble(a, [.9, .8]), Calibracion(.8377, .0145), reloj=lambda: HOY)
+        self.assertEqual(r.nombra_actividad("Aprender a usar el móvil."), "Aprende a usar el móvil")
+        self.assertEqual(r.nombra_actividad("coro"), "Coro")
+        self.assertIsNone(r.nombra_actividad("Quiero usar el ordenador"))
+        self.assertIsNone(r.nombra_actividad("Sí, por favor"))
+
+
+class PruebasTramites(unittest.TestCase):
+    def test_tramite_no_pregunta_ubicacion(self):
+        gestor = Orquestador(ClasificadorDoble(), RecomendadorDoble(), preguntar_ubicacion=True)
+        s = gestor.crear_sesion()
+        self.assertNotEqual(gestor.procesar(s, "Quiero renovar el DNI").estado, Estado.ESPERA_UBICACION)
+
+
+class PruebasSegundaPruebaTablet(unittest.TestCase):
+    """Casos de la segunda prueba en tablet (13/12/2026)."""
+
+    def test_buscame_en_valencia(self):
+        from orquestador.ubicacion import solo_lugar
+        for t in ("Búscame en Valencia.", "Púscame en Valencia."):
+            self.assertEqual(solo_lugar(t), {"municipio": "València"}, t)
+
+    def test_barrio_mal_transcrito(self):
+        from orquestador.ubicacion import solo_lugar
+        self.assertEqual(solo_lugar("en Campana")["barrio"], "Campanar")
+        self.assertEqual(solo_lugar("Malia")["barrio"], "Malilla")
+        # Empate entre Benimaclet y Benifaraig: no adivina.
+        self.assertIsNone(solo_lugar("Y en Benímarcab."))
+        for t in ("Informática.", "Senderismo", "Sí.", "pues no sé qué decirte"):
+            self.assertIsNone(solo_lugar(t), t)

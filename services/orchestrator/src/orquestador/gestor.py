@@ -136,6 +136,7 @@ class Sesion:
     ubicacion: dict[str, Any] = field(default_factory=dict, repr=False)
     ubicacion_preguntada: bool = False
     intentos_ubicacion: int = 0
+    motivo_previo: str | None = None  # motivo de la última respuesta
 
     @property
     def recogiendo_datos(self) -> bool:
@@ -174,6 +175,8 @@ class Respuesta:
         return dato
 
 
+# Respuestas que terminan en «¿Quieres buscar otra actividad?».
+OFRECE_OTRA = frozenset({"plazo_cerrado", "plazo_no_abierto", "fuera_de_cobertura"})
 LUGAR = frozenset({"municipio", "centro_id", "centro", "codigo_postal", "barrio"})
 MESES_TEXTO = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
                "septiembre", "octubre", "noviembre", "diciembre")
@@ -373,6 +376,7 @@ class Orquestador:
                     siguiente: str | None = None, aviso_autorizado: str | None = None,
                     *, texto_usuario: str | None = None, detallado: bool = False) -> Respuesta:
         s.contexto_modelo = texto
+        s.motivo_previo = motivo
         familia = familia_de_respuesta(motivo, siguiente, s.estado.value)
         s.intentos_dialogo = (s.intentos_dialogo + 1 if familia == s.familia_respuesta else 1) if familia else 0
         s.familia_respuesta = familia
@@ -459,7 +463,7 @@ class Orquestador:
             if encontrada:
                 s.ubicacion, s.ubicacion_preguntada = encontrada, True
         if (self.preguntar_ubicacion and not s.ubicacion_preguntada and not s.ubicacion
-                and not (LUGAR & s.filtros.keys())):
+                and not (LUGAR & s.filtros.keys()) and not ubicacion.es_tramite(s.peticion)):
             return self._preguntar_ubicacion(s)
         s.estado = Estado.ESPERA_PREFERENCIA
         # Lo dicho en la petición («en Malilla») manda sobre la ubicación general.
@@ -528,7 +532,7 @@ class Orquestador:
         if ubicacion.sin_preferencia(texto):
             s.ubicacion = {}
             return self._buscar(s)
-        encontrada = ubicacion.interpretar(texto)
+        encontrada = ubicacion.interpretar(texto) or ubicacion.aproximado(texto)
         if encontrada:
             s.ubicacion = encontrada
             return self._buscar(s)
@@ -549,6 +553,12 @@ class Orquestador:
         s.propuesta = p
         s.estado = Estado.ESPERA_ACEPTACION
         lugar = f" en {p.centro}" if p.centro else ""
+        pedido = s.ubicacion.get("barrio") or s.filtros.get("centro")
+        if pedido and p.centro and ubicacion.clave(pedido) != ubicacion.clave(p.centro) and not p.tramite:
+            # Pidió un barrio concreto y no hay esa actividad allí: decirlo antes de proponer otro centro.
+            return self._responder(s, f"Te propongo {p.nombre}{lugar}. ¿Te gustaría apuntarte?",
+                                   texto_usuario=f"No hay {p.nombre} en {pedido}. La más cercana es en "
+                                                 f"{p.centro}. ¿Te interesa?", detallado=True)
         if p.tramite:
             return self._responder(s, f"He encontrado la página oficial de {p.nombre}. ¿Quieres que te la muestre?")
         return self._responder(s, f"Te propongo {p.nombre}{lugar}. ¿Te gustaría apuntarte?",
@@ -914,8 +924,8 @@ class Orquestador:
             return self._borrar_datos(s)
         if s.estado == Estado.ESPERA_UBICACION:
             return self._recibir_ubicacion(s, texto)
-        if (self.preguntar_ubicacion and s.estado == Estado.ESPERA_PREFERENCIA and s.peticion
-                and s.candidata_aclaracion is None):
+        if (self.preguntar_ubicacion and s.peticion and s.candidata_aclaracion is None
+                and s.estado in (Estado.ESPERA_PREFERENCIA, Estado.ESPERA_ACEPTACION)):
             lugar = ubicacion.solo_lugar(texto)
             if lugar:
                 # «en Valencia» tras una búsqueda: misma petición en otro lugar.
@@ -923,6 +933,11 @@ class Orquestador:
                 for clave_lugar in LUGAR:
                     s.filtros.pop(clave_lugar, None)
                 return self._buscar(s)
+        if (s.estado == Estado.ESPERA_PREFERENCIA and s.candidata_aclaracion is None and s.motivo_previo in OFRECE_OTRA
+                and normalizar_respuesta(texto) in AFIRMATIVAS | {"vale", "claro", "venga", "bueno", "si vale", "vale si"}):
+            # «Sí» a «¿Quieres buscar otra actividad?»: falta saber cuál.
+            return self._responder(s, "Vale. ¿Qué otra actividad te gustaría hacer? Por ejemplo: ajedrez, "
+                                      "informática o taichí.", "pedir_otra_actividad")
         if s.estado == Estado.ESPERA_PREFERENCIA and s.candidata_aclaracion is not None:
             candidata = s.candidata_aclaracion
             if (literal in AFIRMATIVAS | NEGATIVAS and revision_vista is not None
@@ -1101,6 +1116,14 @@ class Orquestador:
                     pred = self.clasificador.clasificar(texto, contexto)
         except Exception:
             return self._responder(s, "Ahora mismo no he podido interpretar la petición. ¿Lo intentamos otra vez?", "error_clasificador")
+        if (s.estado in (Estado.INICIO, Estado.ESPERA_PREFERENCIA, Estado.ESPERA_ACEPTACION)
+                and s.candidata_aclaracion is None
+                and not (pred.intencion == "solicitar_actividad" and pred.confianza >= self.confianza_minima)
+                and pred.intencion not in ("cancelar_proceso", CONSULTAR_CAMPOS, ABRIR_FORMULARIO)):
+            nombra = getattr(self.recomendador, "nombra_actividad", None)
+            if nombra and nombra(texto):
+                # La frase es el nombre de una actividad del catálogo: es una petición.
+                return self._iniciar_peticion(s, texto, Prediccion("solicitar_actividad", self.confianza_minima), filtros)
         if s.estado == Estado.INICIO and pred.intencion == "intencion_desconocida" and clasificar_contextual:
             # La transcripción de una petición inicial puede empezar en minúscula.
             # Solo recuperamos búsquedas fiables: nunca confirmaciones ni acciones.

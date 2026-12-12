@@ -339,6 +339,21 @@ class RecomendadorE5:
             return ResultadoBusqueda(None, "abstencion_semantica", propuesta if comunes else None)
         return ResultadoBusqueda(propuesta, "propuesta")
 
+    def nombra_actividad(self, texto: str) -> str | None:
+        """Nombre del catálogo si la frase es, casi literalmente, ese nombre («Aprender a usar el móvil»).
+
+        Sirve de red cuando BETO no reconoce como petición una frase sin verbo de petición.
+        """
+        dichas = palabras_distintivas(texto)
+        if not dichas or len(normalizar_respuesta(texto).split()) > 8:
+            return None
+        for a in self.motor.actividades:
+            propias = palabras_distintivas(a.get("nombre", ""))
+            # Raíces de 5 letras: «aprender» ≈ «aprende», «móvil» = «movil».
+            if propias and {p[:5] for p in propias} <= {p[:5] for p in dichas}:
+                return a["nombre"]
+        return None
+
     @staticmethod
     def _plazo_comun(actividades: list[dict[str, Any]], hoy: date) -> ResultadoBusqueda | None:
         """plazo_cerrado / plazo_no_abierto si todas las ofertas relacionadas lo están."""
@@ -459,6 +474,10 @@ class RecomendadorCompuesto:
 
     def __init__(self, principal, respaldo):
         self.principal, self.respaldo = principal, respaldo
+
+    def nombra_actividad(self, texto):
+        nombra = getattr(self.respaldo, "nombra_actividad", None)
+        return nombra(texto) if nombra else None
 
     @staticmethod
     def _url_municipal(url):

@@ -91,10 +91,13 @@ def dispositivo_solicitado(modo="auto"):
 
 
 def es_eco_del_prompt(texto,prompt):
-    """Whisper, con prompt inicial, a veces «transcribe» el propio prompt ante silencio o ruido."""
+    """Whisper, con prompt inicial, a veces «transcribe» el propio prompt ante silencio o ruido.
+
+    Puede repetir cualquier trozo (el principio o el final), no solo el comienzo.
+    """
     t=re.sub(r"[\s.,;:¡!¿?]+"," ",texto.casefold()).strip()
     p=re.sub(r"[\s.,;:¡!¿?]+"," ",(prompt or "").casefold()).strip()
-    return bool(prompt) and len(t)>=20 and p.startswith(t)
+    return bool(prompt) and len(t)>=20 and t in p
 
 
 class Whisper:

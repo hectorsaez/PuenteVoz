@@ -93,6 +93,17 @@ elif [[ "$HOST" == "0.0.0.0" ]]; then
   [[ -n "$ip" ]] && movil+=(--url-movil "http://$ip:$PUERTO" --ip-movil "$ip (red local)")
 fi
 
+# #evento de prueba: en modo pruebas se añaden al catálogo los eventos inventados de
+# datasets/actividades/eventos_prueba.json (nunca en modo privado). Eliminar al terminar las pruebas.
+catalogo=(--catalogo datasets/actividades/catalogo_cmapm.json)
+if [[ "${PUENTEVOZ_MODO_PRIVADO:-0}" != "1" && -f datasets/actividades/eventos_prueba.json ]]; then
+  mkdir -p data
+  python3 -c 'import json,sys; json.dump(json.load(open(sys.argv[1]))+json.load(open(sys.argv[2])), open(sys.argv[3],"w"), ensure_ascii=False)' \
+    datasets/actividades/catalogo_cmapm.json datasets/actividades/eventos_prueba.json data/catalogo_con_pruebas.json
+  catalogo=(--catalogo data/catalogo_con_pruebas.json)
+  echo "Modo pruebas: catálogo con $(python3 -c 'import json; print(len(json.load(open("datasets/actividades/eventos_prueba.json"))))') eventos de prueba."
+fi
+
 PYTHONPATH=services/api/src:services/asr/src:services/intent/src:services/orchestrator/src:services/tts/src:shared \
 uv run --with-requirements datasets/voz/requirements_stt.txt \
        --with-requirements datasets/recomendacion/requirements.txt \
@@ -100,6 +111,7 @@ uv run --with-requirements datasets/voz/requirements_stt.txt \
 python -m api \
   --checkpoint-beto "$CHECKPOINT_BETO" \
   --resumen-benchmark "$RESUMEN_BENCHMARK" \
+  "${catalogo[@]}" \
   --host "$HOST" \
   --port "$PUERTO" \
   "${movil[@]}" \
