@@ -24,9 +24,14 @@ def familia_de_respuesta(motivo, siguiente, estado):
     return None
 
 
-def para_voz(texto, motivo, siguiente, estado, intentos, *, pendiente=False, bloqueado=False):
-    """Hace más útil una repetición sin modificar lo que realmente puede hacer el sistema."""
-    if siguiente or motivo in {"confirmar_apertura", "confirmar_aviso_municipal"}:
+def para_voz(texto, motivo, siguiente, estado, intentos, *, pendiente=False, bloqueado=False,
+             detallado=False):
+    """Hace más útil una repetición sin modificar lo que realmente puede hacer el sistema.
+
+    `detallado`: el texto ya explica el caso concreto (p. ej. el plazo con su fecha) y no se
+    sustituye por una fórmula genérica.
+    """
+    if siguiente or detallado or motivo in {"confirmar_apertura", "confirmar_aviso_municipal"}:
         return texto
     if motivo == "abstencion_semantica" and texto.startswith("¿Te refieres a "):
         return texto

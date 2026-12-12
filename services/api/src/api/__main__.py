@@ -106,7 +106,8 @@ def main():
         ruta_e5 = Path("models/E5-small")
     gestor = crear_orquestador_prototipo(
         args.checkpoint_beto, args.catalogo, Calibracion.desde_benchmark(args.resumen_benchmark),
-        "cuda" if args.dispositivo == "cuda" else "cpu", modelo_e5_local=ruta_e5, web=not args.sin_web)
+        "cuda" if args.dispositivo == "cuda" else "cpu", modelo_e5_local=ruta_e5, web=not args.sin_web,
+        preguntar_ubicacion=True)
     stt = STT(args.stt, args.dispositivo, prompt=args.stt_prompt or None, beam_size=args.haces)
     transcriptor = transcriptor_de_stt(stt, leer_audio)
     if args.depurar:

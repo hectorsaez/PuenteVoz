@@ -18,7 +18,7 @@ def fecha_valencia():
 def crear_orquestador_prototipo(checkpoint: Path, catalogo: Path, calibracion: Calibracion,
                                 dispositivo_beto: str = "cpu", *,
                                 modelo_e5_local: Path | None = None,
-                                web: bool = True) -> Orquestador:
+                                web: bool = True, preguntar_ubicacion: bool = False) -> Orquestador:
     from extractor import Extractor
 
     recomendador = RecomendadorE5.desde_catalogo(catalogo, calibracion, reloj=fecha_valencia,
@@ -30,4 +30,5 @@ def crear_orquestador_prototipo(checkpoint: Path, catalogo: Path, calibracion: C
     return Orquestador(
         ClasificadorBETO(checkpoint, dispositivo_beto), recomendador,
         extractor=Extractor(), localizador=localizador, reloj=fecha_valencia, recoger_datos=True,
+        preguntar_ubicacion=preguntar_ubicacion,
     )

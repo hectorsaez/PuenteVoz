@@ -13,6 +13,7 @@ import re
 import time
 import unicodedata
 
+from . import ubicacion
 from .lenguaje_dialogo import familia_de_respuesta, para_voz
 
 from .datos import (AUTORIZO, BORRAR_DATOS, CAMPOS_SOLICITUD, ES_CORRECTO, NO_CORRECTO, OFERTA_NO, OMITIR,
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 class Estado(str, Enum):
     INICIO = "inicio"
+    ESPERA_UBICACION = "espera_ubicacion"
     ESPERA_PREFERENCIA = "espera_preferencia"
     ESPERA_ACEPTACION = "espera_aceptacion"
     ACTIVIDAD_ACEPTADA = "actividad_aceptada"
@@ -63,6 +65,8 @@ class ResultadoBusqueda:
     propuesta: Propuesta | None
     motivo: str
     candidata_aclaracion: Propuesta | None = None
+    # Para plazo_cerrado / plazo_no_abierto: {"nombres": [...], "fecha": "AAAA-MM-DD"}.
+    detalle: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -127,6 +131,11 @@ class Sesion:
     campos_pendientes: list[str] = field(default_factory=list)
     omitidos: list[str] = field(default_factory=list)
     intentos_dato: int = 0
+    # Dónde busca el usuario (municipio, código postal, barrio). Se conserva entre búsquedas
+    # de la misma sesión para no volver a preguntarlo; vive solo en memoria.
+    ubicacion: dict[str, Any] = field(default_factory=dict, repr=False)
+    ubicacion_preguntada: bool = False
+    intentos_ubicacion: int = 0
 
     @property
     def recogiendo_datos(self) -> bool:
@@ -163,6 +172,15 @@ class Respuesta:
         dato = asdict(self)
         dato["estado"] = self.estado.value
         return dato
+
+
+LUGAR = frozenset({"municipio", "centro_id", "centro", "codigo_postal", "barrio"})
+MESES_TEXTO = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+               "septiembre", "octubre", "noviembre", "diciembre")
+
+
+def fecha_en_texto(d: date) -> str:
+    return f"{d.day} de {MESES_TEXTO[d.month - 1]} de {d.year}"
 
 
 # En búsqueda abierta, la intención no debe cambiar por la redacción del último error.
@@ -329,7 +347,8 @@ class Orquestador:
                  extractor: ExtractorContextual | None = None,
                  localizador: Localizador | None = None,
                  reloj: Callable[[], date] = date.today,
-                 recoger_datos: bool = False):
+                 recoger_datos: bool = False,
+                 preguntar_ubicacion: bool = False):
         if not math.isfinite(confianza_minima) or not 0 <= confianza_minima <= 1:
             raise ValueError("La confianza mínima debe estar entre 0 y 1.")
         self.clasificador = clasificador
@@ -338,6 +357,8 @@ class Orquestador:
             raise ValueError("Recoger datos exige un extractor.")
         self.extractor = extractor
         self.recoger_datos = recoger_datos
+        # Antes de la primera búsqueda, pregunta dónde está el usuario para proponer lo más cercano.
+        self.preguntar_ubicacion = preguntar_ubicacion
         self.localizador = localizador
         self.reloj = reloj
         # Barrera operativa provisional, no umbral calibrado de BETO.
@@ -350,14 +371,15 @@ class Orquestador:
     @staticmethod
     def _responder(s: Sesion, texto: str, motivo: str | None = None,
                     siguiente: str | None = None, aviso_autorizado: str | None = None,
-                    *, texto_usuario: str | None = None) -> Respuesta:
+                    *, texto_usuario: str | None = None, detallado: bool = False) -> Respuesta:
         s.contexto_modelo = texto
         familia = familia_de_respuesta(motivo, siguiente, s.estado.value)
         s.intentos_dialogo = (s.intentos_dialogo + 1 if familia == s.familia_respuesta else 1) if familia else 0
         s.familia_respuesta = familia
         texto = para_voz(texto_usuario if texto_usuario is not None else texto,
                          motivo, siguiente, s.estado.value, s.intentos_dialogo,
-                         pendiente=bool(s.apertura_municipal), bloqueado=bool(s.bloqueo_municipal))
+                         pendiente=bool(s.apertura_municipal), bloqueado=bool(s.bloqueo_municipal),
+                         detallado=detallado)
         s.pregunta = texto
         confirmados = tuple(etiqueta for etiqueta in s.campos_formulario
                             if Orquestador._campo_por_etiqueta(etiqueta) in s.datos)
@@ -432,10 +454,19 @@ class Orquestador:
 
     def _buscar(self, s: Sesion) -> Respuesta:
         self._desvincular_propuesta(s)
+        if self.preguntar_ubicacion and not s.ubicacion and not (LUGAR & s.filtros.keys()):
+            encontrada = ubicacion.interpretar(s.peticion, en_peticion=True)
+            if encontrada:
+                s.ubicacion, s.ubicacion_preguntada = encontrada, True
+        if (self.preguntar_ubicacion and not s.ubicacion_preguntada and not s.ubicacion
+                and not (LUGAR & s.filtros.keys())):
+            return self._preguntar_ubicacion(s)
         s.estado = Estado.ESPERA_PREFERENCIA
+        # Lo dicho en la petición («en Malilla») manda sobre la ubicación general.
+        filtros = dict(s.filtros) if LUGAR & s.filtros.keys() else {**s.ubicacion, **s.filtros}
         try:
             resultado = self.recomendador.buscar(
-                s.peticion, dict(s.filtros), set(s.tipos_rechazados)
+                s.peticion, filtros, set(s.tipos_rechazados)
             )
         except Exception:
             logger.exception("Error en el recomendador (sesión %s)", s.id)
@@ -456,8 +487,58 @@ class Orquestador:
                 candidata = resultado.candidata_aclaracion
                 s.candidata_aclaracion = candidata
                 return self._preguntar_candidata(s, candidata)
+            if resultado.detalle and resultado.motivo in ("plazo_cerrado", "plazo_no_abierto"):
+                return self._responder(s, texto, resultado.motivo,
+                                       texto_usuario=self._texto_plazo(resultado.motivo, resultado.detalle),
+                                       detallado=True)
+            municipio = filtros.get("municipio")
+            if (municipio and municipio != ubicacion.VALENCIA
+                    and resultado.motivo in ("sin_referencia", "sin_oferta_disponible", "mejor_tipo_no_disponible")):
+                return self._responder(s, texto, "fuera_de_cobertura", detallado=True, texto_usuario=(
+                    f"No he encontrado esa actividad en {municipio}. De momento solo tengo las actividades "
+                    "municipales de València. Si quieres que busque allí, di «en Valencia»."))
             return self._responder(s, texto, resultado.motivo)
         return self._ofrecer_propuesta(s, resultado.propuesta)
+
+    @staticmethod
+    def _texto_plazo(motivo: str, detalle: dict[str, Any]) -> str:
+        nombres = [f"«{n}»" for n in detalle.get("nombres", [])][:3]
+        lista = (", ".join(nombres[:-1]) + " y " + nombres[-1]) if len(nombres) > 1 else "".join(nombres)
+        try:
+            fecha = fecha_en_texto(date.fromisoformat(detalle["fecha"]))
+        except (KeyError, ValueError):
+            fecha = None
+        if motivo == "plazo_cerrado":
+            cuando = f"terminó el {fecha}" if fecha else "ya ha terminado"
+            return (f"He encontrado {lista or 'esa actividad'}, pero el plazo de inscripción {cuando}. "
+                    "¿Quieres buscar otra actividad?")
+        cuando = f"empieza el {fecha}" if fecha else "aún no ha empezado"
+        return (f"He encontrado {lista or 'esa actividad'}, pero el plazo de inscripción {cuando}. "
+                "¿Quieres buscar otra que esté abierta?")
+
+    def _preguntar_ubicacion(self, s: Sesion) -> Respuesta:
+        s.estado = Estado.ESPERA_UBICACION
+        s.ubicacion_preguntada = True
+        s.intentos_ubicacion = 0
+        return self._responder(s, "Para buscarte lo más cerca posible, ¿cuál es tu código postal o tu barrio? "
+                                  "Por ejemplo: 46015, Benimaclet o Paterna. Si te da igual, dímelo.",
+                               "pedir_ubicacion")
+
+    def _recibir_ubicacion(self, s: Sesion, texto: str) -> Respuesta:
+        if ubicacion.sin_preferencia(texto):
+            s.ubicacion = {}
+            return self._buscar(s)
+        encontrada = ubicacion.interpretar(texto)
+        if encontrada:
+            s.ubicacion = encontrada
+            return self._buscar(s)
+        s.intentos_ubicacion += 1
+        if s.intentos_ubicacion >= 2:
+            # No insistir: se busca sin ubicación.
+            return self._buscar(s)
+        return self._responder(s, "No he entendido el lugar. Dime tu código postal, por ejemplo 46015, "
+                                  "o el nombre de tu barrio o ciudad. Si te da igual, dímelo.",
+                               "ubicacion_no_entendida")
 
     def _preguntar_candidata(self, s: Sesion, candidata: Propuesta) -> Respuesta:
         return self._responder(s, "No he podido identificar la actividad con seguridad.",
@@ -831,6 +912,17 @@ class Orquestador:
             s.confirmacion_apertura = False
             s.confirmacion_aviso = False
             return self._borrar_datos(s)
+        if s.estado == Estado.ESPERA_UBICACION:
+            return self._recibir_ubicacion(s, texto)
+        if (self.preguntar_ubicacion and s.estado == Estado.ESPERA_PREFERENCIA and s.peticion
+                and s.candidata_aclaracion is None):
+            lugar = ubicacion.solo_lugar(texto)
+            if lugar:
+                # «en Valencia» tras una búsqueda: misma petición en otro lugar.
+                s.ubicacion = lugar
+                for clave_lugar in LUGAR:
+                    s.filtros.pop(clave_lugar, None)
+                return self._buscar(s)
         if s.estado == Estado.ESPERA_PREFERENCIA and s.candidata_aclaracion is not None:
             candidata = s.candidata_aclaracion
             if (literal in AFIRMATIVAS | NEGATIVAS and revision_vista is not None

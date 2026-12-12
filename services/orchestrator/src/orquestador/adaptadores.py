@@ -197,7 +197,28 @@ def _cargar_motor_local():
 FILTROS_IMPLEMENTADOS = {
     "municipio", "centro_id", "centro", "fecha_actividad", "edad",
     "precio_maximo", "modalidad", "horario", "accesibilidad",
+    # Preferencias de cercanía: ordenan, no excluyen.
+    "codigo_postal", "barrio",
 }
+GENERICAS = {"actividad", "actividades", "curso", "cursos", "clase", "clases", "taller", "talleres",
+             "centro", "valencia", "mayores", "municipal", "programa", "quiero", "apuntarme",
+             "inscribirme", "hacer", "busco", "gustaria"}
+
+
+def palabras_distintivas(texto: str) -> set[str]:
+    return {p for p in normalizar_respuesta(texto).split() if len(p) >= 4 and p not in GENERICAS}
+
+
+def distancia_postal(a: dict[str, Any], cp: str | None) -> tuple[int, int]:
+    """Cercanía aproximada sin coordenadas: mismo código postal y, si no, el más próximo."""
+    if not cp:
+        return (0, 0)
+    propio = str(a.get("codigo_postal") or "")
+    if propio == cp:
+        return (0, 0)
+    if propio.isdigit() and cp.isdigit():
+        return (1, abs(int(propio) - int(cp)))
+    return (2, 0)
 
 
 class RecomendadorE5:
@@ -279,16 +300,23 @@ class RecomendadorE5:
                 siguiente is not None and mejor_score >= self.calibracion.umbral
                 and mejor_score - siguiente >= self.calibracion.margen
             )
-            if tipo_identificado:
-                try:
-                    if all(a.get("fecha_apertura_inscripcion") and hoy < date.fromisoformat(a["fecha_apertura_inscripcion"]) for _, a in ofertas_tipo):
-                        return ResultadoBusqueda(None, "plazo_no_abierto")
-                    if all(a.get("fecha_limite_inscripcion") and hoy > date.fromisoformat(a["fecha_limite_inscripcion"]) for _, a in ofertas_tipo):
-                        return ResultadoBusqueda(None, "plazo_cerrado")
-                except ValueError:
-                    pass
+            # Sin calibración suficiente, basta con que la petición nombre la actividad
+            # («pintura» en «Pintura al óleo»): entonces se informa del plazo de todas las
+            # ofertas que comparten esa palabra, sin proponer ninguna.
+            relacionadas = [a for _, a in ofertas_tipo]
+            comunes = palabras_distintivas(peticion) & palabras_distintivas(ofertas_tipo[0][1]["nombre"])
+            if not tipo_identificado and comunes:
+                relacionadas = [a for _, a in referencia if comunes & palabras_distintivas(a["nombre"])]
+            if tipo_identificado or comunes:
+                plazo = self._plazo_comun(relacionadas, hoy)
+                if plazo:
+                    return plazo
             return ResultadoBusqueda(None, "mejor_tipo_no_disponible" if disponibles else "sin_oferta_disponible")
-        score, a = opciones[0]
+        mejor = opciones[0][0]
+        cp = filtros.get("codigo_postal")
+        # Entre las ofertas del mismo tipo, la más cercana; la puntuación decide el resto.
+        _, a = min(opciones, key=lambda t: (distancia_postal(t[1], cp), -t[0]))
+        score = mejor
         margen = score - siguiente if siguiente is not None else 0.0
         propuesta = Propuesta(a["id"], tipo_top, a["nombre"], a.get("centro_nombre"),
                               a.get("fecha_inicio"), a["url_fuente"], a.get("url_tramite"), score)
@@ -310,6 +338,27 @@ class RecomendadorE5:
                             break
             return ResultadoBusqueda(None, "abstencion_semantica", propuesta if comunes else None)
         return ResultadoBusqueda(propuesta, "propuesta")
+
+    @staticmethod
+    def _plazo_comun(actividades: list[dict[str, Any]], hoy: date) -> ResultadoBusqueda | None:
+        """plazo_cerrado / plazo_no_abierto si todas las ofertas relacionadas lo están."""
+        if not actividades:
+            return None
+        nombres = sorted({a["nombre"] for a in actividades})
+        try:
+            aperturas = [date.fromisoformat(a["fecha_apertura_inscripcion"]) for a in actividades
+                         if a.get("fecha_apertura_inscripcion")]
+            limites = [date.fromisoformat(a["fecha_limite_inscripcion"]) for a in actividades
+                       if a.get("fecha_limite_inscripcion")]
+        except ValueError:
+            return None
+        if len(aperturas) == len(actividades) and all(hoy < d for d in aperturas):
+            return ResultadoBusqueda(None, "plazo_no_abierto",
+                                     detalle={"nombres": nombres, "fecha": min(aperturas).isoformat()})
+        if len(limites) == len(actividades) and all(hoy > d for d in limites):
+            return ResultadoBusqueda(None, "plazo_cerrado",
+                                     detalle={"nombres": nombres, "fecha": max(limites).isoformat()})
+        return None
 
     def vigente(self, propuesta: Propuesta, filtros: dict[str, Any]) -> bool:
         if set(filtros) - FILTROS_IMPLEMENTADOS:

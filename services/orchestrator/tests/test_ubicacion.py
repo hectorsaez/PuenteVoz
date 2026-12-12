@@ -1,0 +1,176 @@
+"""Pregunta de ubicación antes de buscar, cercanía por código postal y mensajes de plazo."""
+
+from datetime import date
+import unittest
+
+from orquestador.adaptadores import Calibracion, RecomendadorE5
+from orquestador.gestor import Estado, Orquestador, ResultadoBusqueda
+from orquestador.ubicacion import interpretar, sin_preferencia
+from test_orquestador import ClasificadorDoble, MotorDoble, RecomendadorDoble, actividad
+
+HOY = date(2026, 12, 13)
+
+
+class PruebasInterpretar(unittest.TestCase):
+    def test_codigo_postal_barrio_y_municipio(self):
+        self.assertEqual(interpretar("46015"), {"municipio": "València", "codigo_postal": "46015"})
+        self.assertEqual(interpretar("vivo en el 46 015")["codigo_postal"], "46015")
+        self.assertEqual(interpretar("46980"), {"municipio": "Paterna", "codigo_postal": "46980"})
+        self.assertEqual(interpretar("Benimaclet")["municipio"], "València")
+        self.assertEqual(interpretar("Soy de Paterna"), {"municipio": "Paterna"})
+        self.assertIsNone(interpretar("hola, qué tal"))
+
+    def test_en_una_peticion_exige_preposicion(self):
+        self.assertIsNone(interpretar("Quiero apuntarme a un taller de pintura", en_peticion=True))
+        self.assertEqual(interpretar("yoga en Malilla", en_peticion=True)["barrio"], "Malilla")
+        self.assertEqual(interpretar("el maratón de Valencia", en_peticion=True), {"municipio": "València"})
+
+    def test_sin_preferencia(self):
+        for t in ("me da igual", "Da igual.", "no", "cualquiera"):
+            self.assertTrue(sin_preferencia(t), t)
+        self.assertFalse(sin_preferencia("46015"))
+
+
+class PruebasPreguntaUbicacion(unittest.TestCase):
+    def setUp(self):
+        self.clasificador = ClasificadorDoble()
+        self.recomendador = RecomendadorDoble()
+        self.gestor = Orquestador(self.clasificador, self.recomendador, preguntar_ubicacion=True)
+        self.s = self.gestor.crear_sesion()
+
+    def test_pregunta_antes_de_buscar_y_usa_el_codigo_postal(self):
+        r = self.gestor.procesar(self.s, "Quiero hacer ejercicio")
+        self.assertEqual(r.estado, Estado.ESPERA_UBICACION)
+        self.assertEqual(r.motivo, "pedir_ubicacion")
+        self.assertEqual(self.recomendador.llamadas, [])
+        r = self.gestor.procesar(self.s, "46015")
+        self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
+        peticion, filtros, _ = self.recomendador.llamadas[-1]
+        self.assertEqual(peticion, "Quiero hacer ejercicio")
+        self.assertEqual(filtros, {"municipio": "València", "codigo_postal": "46015"})
+
+    def test_no_vuelve_a_preguntar_en_la_misma_sesion(self):
+        self.gestor.procesar(self.s, "Quiero hacer ejercicio")
+        self.gestor.procesar(self.s, "Paterna")
+        self.gestor.procesar(self.s, "no")  # rechaza la propuesta
+        r = self.gestor.procesar(self.s, "Quiero hacer ejercicio")
+        self.assertNotEqual(r.estado, Estado.ESPERA_UBICACION)
+        self.assertEqual(self.recomendador.llamadas[-1][1]["municipio"], "Paterna")
+
+    def test_da_igual_busca_sin_ubicacion(self):
+        self.gestor.procesar(self.s, "Quiero hacer ejercicio")
+        self.gestor.procesar(self.s, "me da igual")
+        self.assertEqual(self.recomendador.llamadas[-1][1], {})
+
+    def test_lugar_en_la_peticion_evita_la_pregunta(self):
+        r = self.gestor.procesar(self.s, "Quiero hacer yoga en Malilla")
+        self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
+        self.assertEqual(self.recomendador.llamadas[-1][1]["barrio"], "Malilla")
+
+    def test_respuesta_incomprensible_repregunta_una_vez(self):
+        self.gestor.procesar(self.s, "Quiero hacer ejercicio")
+        r = self.gestor.procesar(self.s, "pues no sé muy bien qué decirte")
+        self.assertEqual(r.motivo, "ubicacion_no_entendida")
+        r = self.gestor.procesar(self.s, "otra cosa rara")
+        self.assertNotEqual(r.estado, Estado.ESPERA_UBICACION)
+
+    def test_cancelar_mientras_pregunta(self):
+        self.gestor.procesar(self.s, "Quiero hacer ejercicio")
+        self.assertEqual(self.gestor.procesar(self.s, "cancela").estado, Estado.CANCELADO)
+
+    def test_fuera_de_cobertura_lo_explica(self):
+        self.recomendador.abierta = False
+        self.gestor.procesar(self.s, "Quiero hacer ejercicio")
+        r = self.gestor.procesar(self.s, "Paterna")
+        self.assertEqual(r.motivo, "fuera_de_cobertura")
+        self.assertIn("Paterna", r.texto)
+        self.assertIn("València", r.texto)
+
+    def test_sin_la_opcion_no_pregunta(self):
+        gestor = Orquestador(self.clasificador, self.recomendador)
+        s = gestor.crear_sesion()
+        self.assertEqual(gestor.procesar(s, "Quiero hacer ejercicio").estado, Estado.ESPERA_ACEPTACION)
+
+
+class RecomendadorPlazo(RecomendadorDoble):
+    def buscar(self, peticion, filtros, tipos_rechazados):
+        self.llamadas.append((peticion, filtros, tipos_rechazados))
+        return ResultadoBusqueda(None, "plazo_cerrado",
+                                 detalle={"nombres": ["Pintura al óleo", "Pintura sobre tela"],
+                                          "fecha": "2026-05-25"})
+
+
+class PruebasMensajePlazo(unittest.TestCase):
+    def test_dice_que_actividad_y_cuando_cerro(self):
+        gestor = Orquestador(ClasificadorDoble(), RecomendadorPlazo())
+        s = gestor.crear_sesion()
+        for _ in range(2):  # también al repetir la petición
+            r = gestor.procesar(s, "Quiero apuntarme a un taller de pintura")
+            self.assertEqual(r.motivo, "plazo_cerrado")
+            self.assertEqual(r.texto, "He encontrado «Pintura al óleo» y «Pintura sobre tela», pero el plazo "
+                                      "de inscripción terminó el 25 de mayo de 2026. ¿Quieres buscar otra actividad?")
+
+
+def taller(id_, tipo, nombre, cp, limite="2026-05-25", estado="cerrada"):
+    a = actividad(id_, tipo, estado)
+    a.update(nombre=nombre, codigo_postal=cp, fecha_apertura_inscripcion="2026-05-11",
+             fecha_limite_inscripcion=limite)
+    return a
+
+
+class PruebasAdaptadorPlazoYCercania(unittest.TestCase):
+    def adaptador(self, actividades, scores):
+        return RecomendadorE5(MotorDoble(actividades, scores), Calibracion(.8377, .0145), reloj=lambda: HOY)
+
+    def test_plazo_cerrado_aunque_compitan_dos_tipos_de_pintura(self):
+        a = [taller("o1", "pintura_oleo", "Pintura al óleo", "46025"),
+             taller("t1", "pintura_tela", "Pintura sobre tela", "46019"),
+             taller("y1", "yoga", "Yoga", "46015", limite="2026-12-20", estado="abierta")]
+        r = self.adaptador(a, [.86, .855, .70]).buscar("Quiero apuntarme a un taller de pintura", {}, set())
+        self.assertEqual(r.motivo, "plazo_cerrado")
+        self.assertEqual(r.detalle, {"nombres": ["Pintura al óleo", "Pintura sobre tela"], "fecha": "2026-05-25"})
+
+    def test_sin_palabra_comun_no_afirma_un_plazo(self):
+        a = [taller("o1", "pintura_oleo", "Pintura al óleo", "46025"),
+             taller("y1", "yoga", "Yoga", "46015", limite="2026-12-20", estado="abierta")]
+        r = self.adaptador(a, [.80, .79]).buscar("Quiero hacer algo", {}, set())
+        self.assertEqual(r.motivo, "mejor_tipo_no_disponible")
+
+    def test_propone_el_centro_mas_cercano_al_codigo_postal(self):
+        a = [taller(f"y{cp}", "yoga", "Yoga", cp, limite="2026-12-20", estado="abierta")
+             for cp in ("46025", "46020", "46007")]
+        a.append(taller("t", "taichi", "Taichí", "46001", estado="abierta", limite="2026-12-20"))
+        scores = [.95, .94, .93, .80]
+        r = self.adaptador(a, scores).buscar("yoga", {"codigo_postal": "46021"}, set())
+        self.assertEqual(r.propuesta.id, "y46020")
+        r = self.adaptador(a, scores).buscar("yoga", {"codigo_postal": "46007"}, set())
+        self.assertEqual(r.propuesta.id, "y46007")
+        r = self.adaptador(a, scores).buscar("yoga", {}, set())
+        self.assertEqual(r.propuesta.id, "y46025")  # sin ubicación decide la puntuación
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class PruebasCambioDeLugar(unittest.TestCase):
+    def test_solo_lugar(self):
+        from orquestador.ubicacion import solo_lugar
+        self.assertEqual(solo_lugar("en Valencia"), {"municipio": "València"})
+        self.assertEqual(solo_lugar("mejor en Benimaclet")["barrio"], "Benimaclet")
+        self.assertEqual(solo_lugar("vivo en el 46020")["codigo_postal"], "46020")
+        self.assertIsNone(solo_lugar("quiero yoga en Malilla"))
+        self.assertIsNone(solo_lugar("hola"))
+
+    def test_tras_buscar_un_lugar_repite_la_busqueda_alli(self):
+        recomendador = RecomendadorDoble()
+        recomendador.abierta = False
+        gestor = Orquestador(ClasificadorDoble(), recomendador, preguntar_ubicacion=True)
+        s = gestor.crear_sesion()
+        gestor.procesar(s, "Quiero hacer ejercicio")
+        gestor.procesar(s, "Paterna")
+        recomendador.abierta = True
+        r = gestor.procesar(s, "en Valencia")
+        self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
+        self.assertEqual(recomendador.llamadas[-1][0], "Quiero hacer ejercicio")
+        self.assertEqual(recomendador.llamadas[-1][1], {"municipio": "València"})
