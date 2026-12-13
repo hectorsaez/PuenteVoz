@@ -32,12 +32,12 @@ SEED = 42
 EPOCHS, BATCH, LR, MAX_LEN, PATIENCE = 15, 16, 2e-5, 128, 3
 
 
-def set_seed():
-    random.seed(SEED)
-    np.random.seed(SEED)
-    torch.manual_seed(SEED)
+def set_seed(semilla=SEED):
+    random.seed(semilla)
+    np.random.seed(semilla)
+    torch.manual_seed(semilla)
     if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(SEED)
+        torch.cuda.manual_seed_all(semilla)
 
 
 def normalize(s):
@@ -75,6 +75,12 @@ def main():
     p.add_argument("--datos", type=Path, default=Path("datasets/intenciones/intenciones_puentevoz_v2.csv"))
     p.add_argument("--salida", type=Path, default=Path("models/BETO"))
     p.add_argument("--resumen", type=Path, default=Path("data/entrenamiento_beto_local.json"))
+    p.add_argument("--semilla-modelo", type=int, default=SEED,
+                   help="semilla de inicialización y orden de entrenamiento (las particiones usan siempre 42)")
+    p.add_argument("--extra", type=Path, action="append", default=[],
+                   help="CSV con ejemplos adicionales (p. ej. paráfrasis) que se usan SOLO para entrenar. "
+                        "Validación y test siguen siendo los del CSV principal, así el resultado es "
+                        "comparable con el modelo sin extras.")
     args = p.parse_args()
 
     set_seed()
@@ -87,6 +93,28 @@ def main():
     df["y"] = df["intencion"].map(label2id).astype(int)
     y = df["y"].to_numpy()
     train, val, test = particiones(df, y)
+    descartados = anadidos = 0
+    for ruta in args.extra:
+        extra = pd.read_csv(ruta).fillna("")
+        desconocidas = set(extra["intencion"]) - set(label2id)
+        assert not desconocidas, f"Intenciones desconocidas en {ruta}: {desconocidas}"
+        # Fuera las paráfrasis casi iguales a una frase de validación o test (evita fugas).
+        evaluacion = df.iloc[np.concatenate([val, test])]["texto"].map(normalize)
+        textos_extra = extra["texto"].map(normalize)
+        vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5)).fit(pd.concat([evaluacion, textos_extra]))
+        sim = cosine_similarity(vec.transform(textos_extra), vec.transform(evaluacion)).max(axis=1)
+        limpio = extra[sim < 0.88].copy()
+        descartados += len(extra) - len(limpio)
+        limpio["y"] = limpio["intencion"].map(label2id).astype(int)
+        inicio_extra = len(df)
+        df = pd.concat([df, limpio[df.columns.intersection(limpio.columns)]], ignore_index=True).fillna("")
+        train = np.concatenate([train, np.arange(inicio_extra, len(df))])
+        anadidos += len(df) - inicio_extra
+    y = df["y"].to_numpy()
+    if args.extra:
+        print(f"Extras solo para entrenar: {anadidos} | "
+              f"descartados por parecerse a validación/test: {descartados}")
+    set_seed(args.semilla_modelo)  # las particiones ya están fijadas; esto solo cambia el entrenamiento
     print(f"Dispositivo: {dispositivo} | ejemplos: {len(df)} | train/val/test: {len(train)}/{len(val)}/{len(test)}")
 
     tok = AutoTokenizer.from_pretrained(REPO_BETO)
@@ -148,7 +176,9 @@ def main():
                 break
 
     mejor_modelo = AutoModelForSequenceClassification.from_pretrained(args.salida).to(dispositivo)
-    resumen = {"modelo_base": REPO_BETO, "datos": str(args.datos), "dispositivo": dispositivo,
+    resumen = {"modelo_base": REPO_BETO, "datos": str(args.datos), "extra": [str(e) for e in args.extra],
+               "extras_descartados": descartados, "semilla_modelo": args.semilla_modelo, "ejemplos_entrenamiento": int(len(train)),
+               "dispositivo": dispositivo,
                "segundos": round(time.perf_counter() - inicio, 1), "historia": historia,
                "validacion": metricas(val, mejor_modelo), "test": metricas(test, mejor_modelo)}
     args.resumen.parent.mkdir(parents=True, exist_ok=True)
