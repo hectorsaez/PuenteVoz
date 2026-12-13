@@ -4,6 +4,11 @@ const SR = 16000;
 const MAX_SEGUNDOS = 30;
 const $ = id => document.getElementById(id);
 const chat = $("chat"), estado = $("estado"), boton = $("hablar");
+// Versión de la interfaz web. Dentro de la app Android se muestra la de la APK (PuenteVozApp/x.y.z).
+const VERSION_WEB = "0.1.0";
+const versionApk = ((globalThis.navigator?.userAgent || "").match(/PuenteVozApp\/([\w.-]+)/) || [])[1];
+$("version").textContent = "v" + (versionApk || VERSION_WEB);
+$("version").title = versionApk ? `App ${versionApk} · Interfaz ${VERSION_WEB}` : `Interfaz ${VERSION_WEB}`;
 
 // El token llega en el fragmento de la URL (#t=...), que el navegador no envía al servidor.
 const m = location.hash.match(/[#&]t=([^&]+)/);
@@ -25,7 +30,10 @@ const SILENCIO = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAf
 let vozDisponible = false, vozActiva = localStorage.getItem("pv_voz") !== "0", urlAudio = null;
 const botonVoz = $("voz"), botonRepetir = $("repetir");
 
-function pintarVoz() { botonVoz.textContent = vozActiva ? "🔊" : "🔇"; }
+function pintarVoz() {
+  botonVoz.querySelector("use").setAttribute("href", vozActiva ? "#i-altavoz" : "#i-silencio");
+  botonVoz.setAttribute("aria-label", vozActiva ? "Silenciar la voz" : "Activar la voz");
+}
 function desbloquearAudio() { reproductor.src = SILENCIO; reproductor.play().catch(() => {}); }
 function callar() { reproductor.pause(); }
 
@@ -70,22 +78,67 @@ const ponerEstado = (t, ocupado = false) => { estado.textContent = t; boton.disa
 // --- Tema claro/oscuro y tamaño de letra (como en la app Android) ---
 const raiz = document.documentElement;
 if (localStorage.getItem("pv_tema")) raiz.dataset.tema = localStorage.getItem("pv_tema");
-if (localStorage.getItem("pv_letra") === "grande") raiz.dataset.letra = "grande";
 $("tema").addEventListener("click", () => {
   const oscuro = raiz.dataset.tema ? raiz.dataset.tema === "oscuro" : matchMedia("(prefers-color-scheme: dark)").matches;
   raiz.dataset.tema = oscuro ? "claro" : "oscuro"; localStorage.setItem("pv_tema", raiz.dataset.tema);
+  pintarTema();
 });
-$("letra").addEventListener("click", () => {
-  if (raiz.dataset.letra) { delete raiz.dataset.letra; localStorage.removeItem("pv_letra"); }
-  else { raiz.dataset.letra = "grande"; localStorage.setItem("pv_letra", "grande"); }
-});
-
-// --- Pastilla de conexión ---
-const pildora = $("conexion");
-function ponerConexion(ok) {
-  pildora.classList.toggle("fuera", !ok); pildora.textContent = ok ? "Conectado" : "Sin conexión · reintentar";
+function pintarTema() {
+  const oscuro = raiz.dataset.tema ? raiz.dataset.tema === "oscuro" : matchMedia("(prefers-color-scheme: dark)").matches;
+  $("tema-texto").textContent = oscuro ? "Modo claro" : "Modo oscuro";
 }
-pildora.addEventListener("click", () => { if (pildora.classList.contains("fuera")) nuevaConversacion(); });
+pintarTema();
+// Letra: la base es la antigua «grande» (1,25); se ajusta en cinco pasos y se recuerda.
+const ESCALAS = [[1.1, "Pequeña"], [1.25, "Normal"], [1.45, "Grande"], [1.7, "Muy grande"], [2, "Enorme"]];
+let nivelLetra = Number(localStorage.getItem("pv_escala") ?? (localStorage.getItem("pv_letra") === "grande" ? 2 : 1));
+if (!(nivelLetra >= 0 && nivelLetra < ESCALAS.length)) nivelLetra = 1;
+function pintarLetra() {
+  raiz.style.setProperty("--escala", ESCALAS[nivelLetra][0]);
+  $("letra-nivel").textContent = ESCALAS[nivelLetra][1];
+  $("letra-menos").disabled = nivelLetra === 0;
+  $("letra-mas").disabled = nivelLetra === ESCALAS.length - 1;
+}
+function cambiarLetra(paso) {
+  nivelLetra = Math.min(ESCALAS.length - 1, Math.max(0, nivelLetra + paso));
+  localStorage.setItem("pv_escala", String(nivelLetra)); localStorage.removeItem("pv_letra");
+  pintarLetra();
+}
+$("letra").addEventListener("click", () => {
+  const abierto = $("ajuste-letra").hidden;
+  $("ajuste-letra").hidden = !abierto;
+  $("letra").setAttribute("aria-expanded", String(abierto));
+});
+$("letra-menos").addEventListener("click", () => cambiarLetra(-1));
+$("letra-mas").addEventListener("click", () => cambiarLetra(1));
+pintarLetra();
+
+// --- Estado del servidor: bolita verde (conectado), ámbar (responde despacio) o roja (sin conexión) ---
+const bolita = $("servidor");
+function ponerConexion(estadoServidor) {
+  if (typeof estadoServidor === "boolean") estadoServidor = estadoServidor ? "ok" : "fuera";
+  bolita.dataset.estado = estadoServidor;
+  const texto = {ok: "Servidor conectado", lento: "El servidor responde despacio",
+                 fuera: "Sin conexión con el servidor. Toca para reintentar"}[estadoServidor];
+  bolita.setAttribute("aria-label", texto); bolita.title = texto;
+}
+async function comprobarServidor() {
+  const inicio = performance.now();
+  try {
+    const control = new AbortController(), corte = setTimeout(() => control.abort(), 8000);
+    const r = await fetch("/api/salud", {cache: "no-store", signal: control.signal});
+    clearTimeout(corte);
+    if (!r.ok) throw new Error();
+    const antes = bolita.dataset.estado;
+    ponerConexion(performance.now() - inicio > 2500 ? "lento" : "ok");
+    if (antes === "fuera" && !sesion) nuevaConversacion();
+  } catch (_) {
+    ponerConexion("fuera");
+    if (!turnoPendiente) ponerEstado("Sin conexión con el servidor. Toca la bolita roja para reintentar.");
+  }
+}
+bolita.addEventListener("click", () => { if (bolita.dataset.estado === "fuera") nuevaConversacion(); });
+setInterval(() => { if (!document.hidden) comprobarServidor(); }, 15000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) comprobarServidor(); });
 
 async function api(ruta, opciones = {}) {
   const r = await fetch(ruta, { ...opciones, headers: cabeceras(opciones.headers) });
@@ -119,6 +172,7 @@ async function nuevaConversacion() {
       return;
     }
     sesion = d.sesion_id; ponerConexion(true); burbuja(d.pregunta, "sistema"); ponerEstado("");
+    mostrarRotuloHablar(true);
   } catch (e) {
     if (generacion === generacionSesion) {
       ponerConexion(false); burbuja(e.message, "error"); ponerEstado("Sin conexión con el servidor", true);
@@ -213,7 +267,7 @@ function mostrarRespuesta(r) {
   for (const etiqueta of campos) {
     const fila = document.createElement("div"), nombre = document.createElement("dt"), valor = document.createElement("dd");
     nombre.textContent = etiqueta;
-    valor.textContent = confirmados.has(etiqueta) ? "✓ Confirmado" : "Sin preparar";
+    valor.textContent = confirmados.has(etiqueta) ? "Confirmado" : "Sin preparar";
     if (confirmados.has(etiqueta)) valor.className = "ok";
     fila.append(nombre, valor);
     $("campos").appendChild(fila);
@@ -282,8 +336,9 @@ async function empezar() {
   grabacion.onstop = () => enviar(sesionOrigen, new Blob(trozos, { type: grabacion.mimeType }), revisionAlGrabar);
   grabacion.start();
   turnoPendiente = true;
-  boton.classList.add("grabando"); $("hablar-texto").textContent = "Pulsa para terminar";
-  ponerEstado("Escuchando…");
+  boton.classList.add("grabando"); mostrarRotuloHablar(false);
+  $("hablar-icono").setAttribute("href", "#i-parar"); boton.setAttribute("aria-label", "Pulsa para terminar");
+  ponerEstado("Te escucho. Pulsa otra vez cuando termines.");
   temporizador = setTimeout(parar, MAX_SEGUNDOS * 1000);
 }
 
@@ -291,8 +346,12 @@ function parar() {
   clearTimeout(temporizador);
   if (grabador && grabador.state !== "inactive") grabador.stop();
   flujo && flujo.getTracks().forEach(t => t.stop());
-  boton.classList.remove("grabando"); $("hablar-texto").textContent = "🎤 Pulsa para hablar";
+  boton.classList.remove("grabando");
+  $("hablar-icono").setAttribute("href", "#i-micro"); boton.setAttribute("aria-label", "Pulsa para hablar");
 }
+
+// Al empezar cada conversación el botón dice «Pulsa para hablar»; tras usarlo, solo el micrófono.
+function mostrarRotuloHablar(visible) { boton.classList.toggle("con-texto", visible); }
 
 async function enviar(sesionOrigen, audio, revisionAlGrabar) {
   if (!sesionOrigen || sesion !== sesionOrigen) return;
@@ -325,4 +384,5 @@ boton.addEventListener("click", () => (grabador && grabador.state === "recording
 $("nueva").addEventListener("click", nuevaConversacion);
 $("revisar-portal").addEventListener("click", () => enfocarPortal(aperturaMunicipal?.apertura));
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
+comprobarServidor();
 nuevaConversacion();

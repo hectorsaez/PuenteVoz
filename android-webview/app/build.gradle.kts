@@ -22,8 +22,9 @@ android {
         applicationId = "com.frentesamsung.puentevoz.web"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        // Súbelos en cada APK que se reparta: versionCode +1 y versionName (se ve en la app como «v0.1.0»).
+        versionCode = 2
+        versionName = "0.1.0"
         buildConfigField("String", "SERVIDOR_URL", "\"${propiedad("puentevoz.url")}\"")
         buildConfigField("String", "SERVIDOR_TOKEN", "\"${propiedad("puentevoz.token")}\"")
         buildConfigField("String", "CERT_SHA256", "\"${propiedad("puentevoz.cert_sha256")}\"")

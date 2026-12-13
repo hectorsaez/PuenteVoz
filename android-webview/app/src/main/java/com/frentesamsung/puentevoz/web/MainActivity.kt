@@ -58,6 +58,8 @@ class MainActivity : Activity() {
                 allowContentAccess = false
                 setSupportMultipleWindows(false)
                 cacheMode = WebSettings.LOAD_DEFAULT
+                // La página muestra la versión de la APK junto al título (p. ej. «v0.1.0»).
+                userAgentString = "$userAgentString PuenteVozApp/${BuildConfig.VERSION_NAME}"
             }
             webViewClient = Cliente()
             webChromeClient = Navegador()

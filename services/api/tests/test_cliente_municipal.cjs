@@ -17,11 +17,12 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
           return activada;
         },
         contains(nombre) { return clases.has(nombre); }
-      }, addEventListener() {}};
+      }, addEventListener() {}, dataset: {}, style: {setProperty() {}}, setAttribute() {},
+      querySelector() { return nodo(); }};
   }
   const nodos = new Map(), escuchas = new Map(), eventos = [], posts = [];
   const doc = {
-    documentElement: {dataset: {puentevozMunicipal: "8"}},
+    documentElement: {dataset: {puentevozMunicipal: "8"}, style: {setProperty() {}}},
     createElement: nodo,
     getElementById(id) { if (!nodos.has(id)) nodos.set(id, nodo()); return nodos.get(id); },
     addEventListener(nombre, fn) { escuchas.set(nombre, fn); },
@@ -31,7 +32,8 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
     document: doc, location: {hash: ""}, localStorage: {getItem: () => "0"},
     sessionStorage: {getItem: () => null}, navigator: {},
     Audio: class {pause() {}}, CustomEvent: class {constructor(type, x) {this.type = type; this.detail = x.detail;}},
-    setTimeout: () => 1, clearTimeout() {},
+    setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, matchMedia: () => ({matches: false}),
+    performance: {now: () => 0}, AbortController: class {abort() {}},
     fetch: async (url, opts) => ({ok: true, json: async () => {
       if (url === "/api/salud") return {voz: false};
       if (url === "/api/sesiones") return {sesion_id: "sesion-test", pregunta: "¿En qué puedo ayudarte?"};
