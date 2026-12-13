@@ -7,6 +7,8 @@ import re
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
+
+import dictado
 from typing import Any
 import math
 
@@ -168,78 +170,13 @@ def _letra_dni(numero: str) -> str:
 
 
 def _documento(texto: str, *, exigir_letra: bool = False) -> str | None:
-    """DNI/NIE dictado: acepta cifras con espacios, comas o puntos, cifras y letra dichas con palabras
-    («uno dos… zeta»), y un documento sin letra (se calcula; el usuario lo confirma al oírlo).
-    Una letra presente que no cuadra con las cifras se rechaza: es la comprobación contra errores de oído."""
-    fichas = []
-    palabras = re.findall(r"[a-z0-9]+", normalizar(texto))
-    i = 0
-    while i < len(palabras):
-        p = palabras[i]
-        if p in RELLENO_DOCUMENTO:
-            i += 1
-        elif p in NUMEROS:
-            fichas.append(NUMEROS[p])
-            i += 1
-        elif p == "doble" and palabras[i + 1:i + 2] in (["ve"], ["uve"]):
-            fichas.append("w")
-            i += 2
-        elif p == "i" and palabras[i + 1:i + 2] == ["griega"]:
-            fichas.append("y")
-            i += 2
-        elif p in NOMBRES_LETRA:
-            fichas.append(NOMBRES_LETRA[p])
-            i += 1
-        elif re.fullmatch(r"[0-9]+[a-z]?|[xyz][0-9]+[a-z]?|[a-z]", p):
-            fichas.append(p)
-            i += 1
-        else:
-            return None
-    valor = "".join(fichas).upper()
-    m = re.fullmatch(r"([0-9]{8}|[XYZ][0-9]{7})([A-Z]?)", valor)
-    if not m:
-        return None
-    numero, letra = m.groups()
-    if exigir_letra and not letra:
-        return None
-    cifras = str("XYZ".index(numero[0])) + numero[1:] if numero[0] in "XYZ" else numero
-    esperada = _letra_dni(cifras)
-    return numero + esperada if letra in ("", esperada) else None
-
-
-DOMINIOS_DICTADOS = (  # cómo suele escribir Whisper estos nombres al oírlos
-    (r"\b(?:g\s?mail|gemail|g\s?meil|gimeil|gmeil|yimeil|jimeil|gmal)\b", "gmail"),
-    (r"\b(?:jot\s?meil|hot\s?mail|jotmail|hotmeil)\b", "hotmail"),
-    (r"\b(?:aut\s?luk|out\s?look|outluk)\b", "outlook"),
-    (r"\b(?:yahoo|yajú|yaju)\b", "yahoo"),
-    (r"\b(?:i\s?cloud|aicloud)\b", "icloud"),
-)
+    """DNI, NIE o NIF dictado (ver dictado.documento)."""
+    return dictado.documento(texto, exigir_letra=exigir_letra)[0]
 
 
 def _email(texto: str) -> str | None:
-    """Correo dictado: «hector arroba gmail punto com», letras sueltas, cifras con palabras y errores
-    habituales de Whisper («g mail», «a roba»). Las palabras de símbolo solo se convierten si aparece «arroba»."""
-    if "@" in texto:  # ya viene escrito: se respeta tal cual (mayúsculas incluidas), sin espacios
-        valor = re.sub(r"\s+", "", texto.strip(" .,;"))
-    else:
-        valor = normalizar(texto).strip(" .,;")
-        valor, n = re.subn(r"\ba\s?r+o[bv]a\b", "@", valor)
-        if n != 1:
-            return None
-        valor = re.sub(r"\bguion bajo\b|\bbarra baja\b", "_", valor)
-        valor = re.sub(r"\bguion\b|\bmenos\b", "-", valor)
-        valor = re.sub(r"\bpunto\b", ".", valor)
-        for patron, dominio in DOMINIOS_DICTADOS:
-            valor = re.sub(patron, dominio, valor)
-        valor = re.sub(r"\b(" + "|".join(NUMEROS) + r")\b", lambda m: NUMEROS[m[1]], valor)
-        valor = re.sub(r"\s+", "", valor)  # las letras dictadas llegan separadas: h e c t o r
-    if valor.lower().endswith("@gmail"):
-        valor += ".com"  # gmail solo existe como .com
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+\-]*@[A-Za-z0-9][A-Za-z0-9.\-]*\.[A-Za-z]{2,}", valor):
-        return None
-    if ".." in valor or valor.split("@")[0].endswith("."):
-        return None
-    return valor
+    """Correo escrito o dictado (ver dictado.email)."""
+    return dictado.email(texto)[0]
 
 
 class Extractor:
@@ -301,29 +238,17 @@ class Extractor:
                 or rubro in {"si", "vale", "de acuerdo", "gracias", "correcto"}):
             return aclaracion("valor_ambiguo")
         valor: Any = None
+        motivo = None
         if campo in {"nombre", "apellidos", "nombre_completo", "localidad", "provincia"}:
-            palabras = original.split()
-            minimo = 2 if campo == "nombre_completo" else 1
-            maximo = {"nombre": 3, "apellidos": 5, "nombre_completo": 6}.get(campo, 5)
-            if (minimo <= len(palabras) <= maximo
-                    and not re.search(r"\b(?:quiero|necesito|gusta|gustaria|puedo|puedes|"
-                                      r"tengo|hacer|dime|gracias|si|vale|cancelar)\b", rubro)
-                    and all(re.fullmatch(r"[^\W\d_]+(?:[-’'][^\W\d_]+)*", p, re.UNICODE)
-                            for p in palabras)):
-                valor = " ".join(palabras).strip()
+            valor, motivo = dictado.nombre_propio(original, campo)
         elif campo in {"dni", "documento"}:
-            valor = _documento(original, exigir_letra=campo == "documento")
+            valor, motivo = dictado.documento(original, exigir_letra=campo == "documento")
         elif campo == "telefono":
-            sin_prefijo = re.sub(r"^\+34\s*|^0034\s*", "", original)
-            numero = _digitos(sin_prefijo)
-            if numero and re.fullmatch(r"[6789]\d{8}", numero):
-                valor = numero
+            valor, motivo = dictado.telefono(original)
         elif campo == "email":
-            valor = _email(original)
+            valor, motivo = dictado.email(original)
         elif campo == "codigo_postal":
-            numero = _digitos(original)
-            if numero and len(numero) == 5 and 1 <= int(numero[:2]) <= 52:
-                valor = numero
+            valor, motivo = dictado.codigo_postal(original)
         elif campo in {"edad", "numero_plazas"}:
             v = re.fullmatch(r"(\d{1,3})(?:\s*anos|\s*plazas|\s*personas)?", normalizar(original))
             if v:
@@ -343,7 +268,8 @@ class Extractor:
                        "correo electronico": "email", "email": "email", "sms": "sms"}
             valor = canales.get(rubro)
         if valor is None:
-            return aclaracion("valor_no_validado")
+            # El segundo motivo dice qué falló, para explicarlo al usuario.
+            return Resultado("aclaracion", motivos=("valor_no_validado",) + ((motivo,) if motivo else ()))
         return Resultado("extraido", datos={campo: valor}, requiere_confirmacion=True)
 
     def _actividad(self, texto: str, campo: str | None, referencia: date | None) -> Resultado:

@@ -1,0 +1,400 @@
+"""Datos personales dictados por voz: lectura tolerante y validación estricta.
+
+Cada función devuelve (valor, motivo). Si el valor es válido, motivo es None; si no, el motivo dice
+qué ha fallado («documento_letra_no_coincide», «telefono_faltan_cifras»…) para que el diálogo pueda
+explicarlo con una frase concreta en lugar de un «no te he entendido».
+
+Lo que se acepta:
+- Números dichos cifra a cifra («seis uno dos»), en grupos («seiscientos doce, treinta y cuatro»),
+  «doble cinco», con espacios, puntos, comas o guiones.
+- DNI (8 cifras + letra), NIE (X/Y/Z + 7 cifras + letra) y NIF especiales de personas físicas
+  (K, L o M + 7 cifras + letra). La letra de control se comprueba siempre.
+- Correos con letras deletreadas («be de Barcelona»), cifras habladas y los símbolos que admite un
+  correo (# $ % & ' * + - / = ? ^ _ ` { | } ~), dichos por su nombre.
+- Nombres y apellidos con tildes, ñ, ç, guiones, apóstrofos y partículas («de la», «del», «y»).
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+
+LETRAS_DNI = "TRWAGMYFPDXBNJZSQVHLCKE"
+
+UNIDADES = dict(zip("cero uno dos tres cuatro cinco seis siete ocho nueve".split(), range(10)))
+UNIDADES |= {"un": 1, "una": 1}
+ESPECIALES = {
+    "diez": 10, "once": 11, "doce": 12, "trece": 13, "catorce": 14, "quince": 15, "dieciseis": 16,
+    "diecisiete": 17, "dieciocho": 18, "diecinueve": 19, "veinte": 20, "veintiuno": 21, "veintiun": 21,
+    "veintidos": 22, "veintitres": 23, "veinticuatro": 24, "veinticinco": 25, "veintiseis": 26,
+    "veintisiete": 27, "veintiocho": 28, "veintinueve": 29,
+}
+DECENAS = {"treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60, "setenta": 70, "ochenta": 80,
+           "noventa": 90}
+CENTENAS = {"cien": 100, "ciento": 100, "doscientos": 200, "trescientos": 300, "cuatrocientos": 400,
+            "quinientos": 500, "seiscientos": 600, "setecientos": 700, "ochocientos": 800, "novecientos": 900}
+CENTENAS |= {k.replace("os", "as"): v for k, v in CENTENAS.items() if k.endswith("os")}
+REPETIDORES = {"doble": 2, "triple": 3}
+PALABRAS_NUMERO = set(UNIDADES) | set(ESPECIALES) | set(DECENAS) | set(CENTENAS)
+
+
+def normalizar(texto: str) -> str:
+    """Minúsculas sin tildes; la ñ y la ç se conservan."""
+    texto = texto.lower().replace("ñ", "\0").replace("ç", "\1")
+    texto = "".join(c for c in unicodedata.normalize("NFD", texto) if unicodedata.category(c) != "Mn")
+    return texto.replace("\0", "ñ").replace("\1", "ç")
+
+
+def _decenas(fichas: list[str], i: int) -> tuple[int | None, int]:
+    if i >= len(fichas):
+        return None, i
+    f = fichas[i]
+    if f in ESPECIALES:
+        return ESPECIALES[f], i + 1
+    if f in DECENAS:
+        valor = DECENAS[f]
+        if fichas[i + 1:i + 2] == ["y"] and i + 2 < len(fichas) and fichas[i + 2] in UNIDADES \
+                and UNIDADES[fichas[i + 2]] > 0:
+            return valor + UNIDADES[fichas[i + 2]], i + 3
+        return valor, i + 1
+    if f in UNIDADES:
+        return UNIDADES[f], i + 1
+    return None, i
+
+
+def numero_en_cifras(fichas: list[str], i: int) -> tuple[str | None, int]:
+    """Lee un grupo hablado desde la ficha i. Devuelve sus cifras («612», «34», «0») y dónde sigue."""
+    f = fichas[i]
+    if f in REPETIDORES and i + 1 < len(fichas) and fichas[i + 1] in UNIDADES:
+        return str(UNIDADES[fichas[i + 1]]) * REPETIDORES[f], i + 2
+    if f in CENTENAS:
+        valor = CENTENAS[f]
+        resto, j = _decenas(fichas, i + 1)
+        if resto is not None and f != "cien":
+            return str(valor + resto), j
+        return (str(valor), i + 1) if f != "ciento" else (None, i)
+    valor, j = _decenas(fichas, i)
+    if valor is None:
+        return None, i
+    return (str(valor) if f != "cero" else "0"), j
+
+
+def cifras_habladas(texto: str, *, relleno: frozenset[str] = frozenset()) -> str | None:
+    """Todo el texto como una cadena de cifras, o None si hay algo que no es un número."""
+    fichas = [f for f in re.findall(r"[a-zñ]+|\d+", normalizar(texto)) if f not in relleno]
+    if not fichas:
+        return None
+    salida, i = [], 0
+    while i < len(fichas):
+        if fichas[i].isdigit():
+            salida.append(fichas[i])
+            i += 1
+            continue
+        cifras, i_nuevo = numero_en_cifras(fichas, i)
+        if cifras is None:
+            return None
+        salida.append(cifras)
+        i = i_nuevo
+    return "".join(salida)
+
+
+# --- DNI, NIE y NIF ------------------------------------------------------------------------
+
+NOMBRES_LETRA = {
+    "a": "a", "be": "b", "ce": "c", "de": "d", "e": "e", "efe": "f", "ge": "g", "hache": "h", "i": "i",
+    "jota": "j", "ka": "k", "ca": "k", "ele": "l", "eme": "m", "ene": "n", "eñe": "ñ", "o": "o", "pe": "p",
+    "cu": "q", "erre": "r", "ere": "r", "ese": "s", "te": "t", "u": "u", "uve": "v", "ve": "v",
+    "equis": "x", "ye": "y", "zeta": "z", "zeda": "z", "ceta": "z",
+}
+RELLENO_DOCUMENTO = frozenset({"letra", "con", "numero", "el", "la", "mi", "es", "dni", "nie", "nif",
+                               "documento", "guion", "espacio", "final", "y", "termina", "en"})
+PASAPORTE = re.compile(r"\bpasaporte\b")
+
+
+def _fichas_documento(texto: str) -> list[str] | None:
+    """Convierte el dictado en fichas de una cifra o una letra; None si hay palabras extrañas."""
+    palabras = re.findall(r"[a-zñ]+|\d+", normalizar(texto))
+    fichas, i = [], 0
+    while i < len(palabras):
+        p = palabras[i]
+        siguiente = palabras[i + 1:i + 2]
+        if p == "y" and not fichas:  # NIE que empieza por Y
+            fichas.append("y")
+            i += 1
+        elif p == "doble" and siguiente in (["ve"], ["uve"]):
+            fichas.append("w")
+            i += 2
+        elif p == "i" and siguiente == ["griega"]:
+            fichas.append("y")
+            i += 2
+        elif p in PALABRAS_NUMERO or (p in REPETIDORES and palabras[i + 1:i + 2] and palabras[i + 1] in UNIDADES):
+            # «y» une «treinta y cuatro»; fuera de eso es relleno («ocho y la letra zeta»).
+            cifras, j = numero_en_cifras(palabras, i)
+            if cifras is None:
+                return None
+            fichas.extend(cifras)
+            i = j
+        elif p in RELLENO_DOCUMENTO:
+            i += 1
+        elif p in NOMBRES_LETRA or (len(p) == 1 and p.isalpha()):
+            letra = NOMBRES_LETRA.get(p, p)
+            fichas.append(letra)
+            i += 1
+            # «zeta de Zaragoza», «be de burro»: la palabra de ejemplo confirma la letra.
+            if palabras[i:i + 1] == ["de"] and i + 1 < len(palabras) and palabras[i + 1][:1] == letra \
+                    and len(palabras[i + 1]) > 2:
+                i += 2
+        elif re.fullmatch(r"\d+", p):
+            fichas.extend(p)
+            i += 1
+        elif re.fullmatch(r"[a-z]\d+[a-z]?|\d+[a-z]", p):
+            fichas.extend(p)
+            i += 1
+        else:
+            return None
+    return fichas
+
+
+def letra_control(cifras: str) -> str:
+    return LETRAS_DNI[int(cifras) % 23]
+
+
+def documento(texto: str, *, exigir_letra: bool = False) -> tuple[str | None, str | None]:
+    """DNI, NIE o NIF de persona física. Sin letra se calcula (salvo `exigir_letra`): quien dicta la
+    oye al confirmar. Una letra presente que no cuadra se rechaza: delata un error de oído."""
+    if PASAPORTE.search(normalizar(texto)):
+        return None, "documento_pasaporte"
+    fichas = _fichas_documento(texto)
+    if not fichas:
+        return None, "documento_formato"
+    valor = "".join(fichas).upper()
+    # Inicial de NIE (X, Y, Z) o de NIF especial (K, L, M).
+    inicial = valor[0] if valor[0] in "XYZKLM" else ""
+    cuerpo = valor[len(inicial):]
+    m = re.fullmatch(r"(\d+)([A-Z]?)", cuerpo)
+    if not m:
+        return None, "documento_formato"
+    cifras, letra = m.groups()
+    esperadas = 7 if inicial else 8
+    if inicial == "X" and len(cifras) == 8 and cifras[0] == "0":  # NIE antiguo: X0 + 7 cifras
+        cifras = cifras[1:]
+    if not inicial and len(cifras) == 7 and letra:  # DNI antiguo sin el cero inicial
+        cifras = "0" + cifras
+    if len(cifras) < esperadas:
+        return None, "documento_faltan_cifras"
+    if len(cifras) > esperadas:
+        return None, "documento_sobran_cifras"
+    if exigir_letra and not letra:
+        return None, "documento_sin_letra"
+    base = str("XYZ".index(inicial)) + cifras if inicial in ("X", "Y", "Z") else cifras
+    esperada = letra_control(base)
+    if letra and letra != esperada:
+        return None, "documento_letra_no_coincide"
+    return inicial + cifras + esperada, None
+
+
+def tipo_documento(valor: str) -> str:
+    """«nie», «nif» (K, L, M) o «dni»."""
+    return "nie" if valor[:1] in "XYZ" else "nif" if valor[:1] in "KLM" else "dni"
+
+
+# --- Teléfono --------------------------------------------------------------------------------
+
+PREFIJO_PAIS = re.compile(r"^\s*(?:\+\s*34|00\s*34|(?:mas|prefijo) (?:treinta y cuatro|34))[\s,.-]*")
+PREFIJOS_ESPECIALES = ("900", "901", "902", "905", "803", "806", "807", "118", "112")
+
+
+def telefono(texto: str) -> tuple[str | None, str | None]:
+    n = normalizar(texto).strip(" .,;")
+    n = PREFIJO_PAIS.sub("", n)
+    cifras = cifras_habladas(n, relleno=frozenset({"telefono", "movil", "mi", "es", "el", "numero", "fijo"}))
+    if cifras is None:
+        return None, "telefono_formato"
+    if len(cifras) == 11 and cifras.startswith("34"):
+        cifras = cifras[2:]
+    if len(cifras) == 18 and cifras[:9] == cifras[9:]:  # lo dijo dos veces
+        cifras = cifras[:9]
+    if len(cifras) < 9:
+        return None, "telefono_faltan_cifras"
+    if len(cifras) > 9:
+        return None, "telefono_sobran_cifras"
+    if cifras[0] not in "6789":
+        return None, "telefono_no_valido"
+    if cifras.startswith(PREFIJOS_ESPECIALES):
+        return None, "telefono_especial"
+    return cifras, None
+
+
+def codigo_postal(texto: str) -> tuple[str | None, str | None]:
+    cifras = cifras_habladas(texto, relleno=frozenset({"codigo", "postal", "cp", "c", "p", "mi", "es", "el"}))
+    if cifras is None:
+        return None, "codigo_postal_formato"
+    if len(cifras) != 5:
+        return None, "codigo_postal_cifras"
+    if not 1 <= int(cifras[:2]) <= 52:
+        return None, "codigo_postal_no_valido"
+    return cifras, None
+
+
+# --- Correo electrónico ------------------------------------------------------------------------
+
+# Símbolos que admite la parte local de un correo, dichos por su nombre. El orden importa:
+# las expresiones largas antes que sus partes («barra baja» antes que «barra»).
+SIMBOLOS_DICTADOS = (
+    (r"guion bajo|barra baja|subrayado|guion abajo", "_"),
+    (r"guion medio|guion alto|guion|menos", "-"),
+    (r"barra vertical|pleca", "|"),
+    (r"barra(?: inclinada)?", "/"),
+    (r"almohadilla|almoadilla|numeral|hashtag|hastag|signo de numero", "#"),
+    (r"signo de dolar|dolar|dolares", "$"),
+    (r"porcentaje|por ciento|signo de porcentaje", "%"),
+    (r"y comercial|ampersand|ampersan", "&"),
+    (r"apostrofo|apostrofe|comilla simple", "'"),
+    (r"asterisco", "*"),
+    (r"signo mas|mas", "+"),
+    (r"signo igual|igual", "="),
+    (r"(?:signo de )?(?:cierre de )?interrogacion", "?"),
+    (r"(?:acento )?circunflejo", "^"),
+    (r"acento grave", "`"),
+    (r"abre llave|llave abierta|llave de apertura", "{"),
+    (r"cierra llave|llave cerrada|llave de cierre", "}"),
+    (r"virgulilla|tilde de la ene|virgula", "~"),
+    (r"punto", "."),
+)
+DOMINIOS_DICTADOS = (  # cómo suele escribir Whisper estos nombres al oírlos, y erratas comunes
+    (r"\b(?:g\s?mail|gemail|ge mail|g\s?meil|gimeil|gmeil|yimeil|jimeil|gmal|gmial|gamil|gmai|gemeil)\b", "gmail"),
+    (r"\b(?:jot\s?meil|hot\s?mail|jotmail|hotmeil|hotmal|hotmial|hotmai|otmail)\b", "hotmail"),
+    (r"\b(?:aut\s?luk|out\s?look|outluk|outlok|autlook)\b", "outlook"),
+    (r"\b(?:yahoo|yajú|yaju|yaho|yajoo)\b", "yahoo"),
+    (r"\b(?:i\s?cloud|aicloud|icloud)\b", "icloud"),
+    (r"\b(?:telefonica|telefónica)\b", "telefonica"),
+)
+DOMINIOS_COM = {"gmail", "hotmail", "outlook", "yahoo", "icloud", "live", "msn", "aol", "protonmail"}
+PREFIJO_EMAIL = re.compile(r"^(?:(?:mi|el) (?:correo(?: electronico)?|email|e mail|mail) es|es) ")
+MODIFICADORES_EMAIL = re.compile(r"\b(?:todo junto|todo seguido|sin espacios|en minusculas?|minusculas?|"
+                                 r"en mayusculas?|mayusculas?|con mayusculas?)\b")
+LOCAL_VALIDO = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+")
+DOMINIO_VALIDO = re.compile(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}")
+
+
+def _corregir_dominio(dominio: str) -> str:
+    nombre, _, tld = dominio.rpartition(".")
+    if not nombre:
+        return dominio + ".com" if dominio in DOMINIOS_COM else dominio
+    if nombre in DOMINIOS_COM and tld in {"con", "cm", "co", "comm", "cmo", "om", "vom", "xom"}:
+        return nombre + ".com"
+    if nombre == "gmail" and tld != "com":  # gmail solo existe como .com
+        return "gmail.com"
+    return dominio
+
+
+def _deletreo(fichas: list[str]) -> list[str]:
+    """«be de Barcelona» → «b»; las letras dichas por su nombre solo junto a otras letras sueltas."""
+    salida, i = [], 0
+    while i < len(fichas):
+        f = fichas[i]
+        letra = NOMBRES_LETRA.get(f) if len(f) > 1 else (f if f.isalpha() else None)
+        if letra and fichas[i + 1:i + 2] == ["de"] and i + 2 < len(fichas) and fichas[i + 2][:1] == letra \
+                and len(fichas[i + 2]) > 2:
+            salida.append(letra)
+            i += 3
+            continue
+        salida.append(f)
+        i += 1
+    return salida
+
+
+def email(texto: str) -> tuple[str | None, str | None]:
+    """Correo escrito o dictado. Las palabras de símbolo solo se convierten si aparece «arroba»."""
+    bruto = texto.strip().strip(" .,;:")
+    if "@" in bruto and not re.search(r"\s(?:arroba|punto)\s", normalizar(bruto)):
+        valor = re.sub(r"\s+", "", bruto)  # ya viene escrito: se respeta (mayúsculas incluidas)
+    else:
+        n = MODIFICADORES_EMAIL.sub(" ", PREFIJO_EMAIL.sub("", normalizar(bruto)))
+        n = n.replace("ñ", "n").replace("ç", "c")  # un correo no lleva ñ: «Núñez» se escribe «nunez»
+        n = re.sub(r"\ba\s?r+o[bv]a\b|@", " @ ", n)
+        if n.count("@") == 0:
+            return None, "email_sin_arroba"
+        if n.count("@") > 1:
+            return None, "email_varias_arrobas"
+        for patron, simbolo in SIMBOLOS_DICTADOS:
+            n = re.sub(r"\b(?:" + patron + r")\b", f" {simbolo} ", n)
+        for patron, dominio in DOMINIOS_DICTADOS:
+            n = re.sub(patron, dominio, n)
+        fichas = _deletreo(n.split())
+        if "@" in fichas:  # «hache e ce te o erre»: si casi todo son letras sueltas, se leen como letras
+            arroba = fichas.index("@")
+            local = fichas[:arroba]
+            sueltas = [f for f in local if len(f) == 1 or f in NOMBRES_LETRA]
+            if len(local) >= 3 and len(sueltas) >= .6 * len(local):
+                fichas = [NOMBRES_LETRA.get(f, f) for f in local] + fichas[arroba:]
+        partes, i = [], 0
+        while i < len(fichas):
+            if fichas[i] in PALABRAS_NUMERO or (fichas[i] in REPETIDORES and fichas[i + 1:i + 2]
+                                                and fichas[i + 1] in UNIDADES):
+                cifras, j = numero_en_cifras(fichas, i)
+                if cifras is not None:
+                    partes.append(cifras)
+                    i = j
+                    continue
+            partes.append(fichas[i])
+            i += 1
+        valor = "".join(partes)  # las letras dictadas llegan separadas: h e c t o r
+    if valor.count("@") != 1:
+        return None, "email_varias_arrobas" if valor.count("@") > 1 else "email_sin_arroba"
+    local, dominio = valor.split("@")
+    if not local:
+        return None, "email_sin_nombre"
+    if not dominio:
+        return None, "email_sin_dominio"
+    dominio = _corregir_dominio(dominio.lower())
+    if not LOCAL_VALIDO.fullmatch(local) or re.search(r"[^\x00-\x7f]", local):
+        return None, "email_caracter_no_valido"
+    if local.startswith(".") or local.endswith(".") or ".." in local or len(local) > 64:
+        return None, "email_puntos"
+    if "." not in dominio:
+        return None, "email_sin_dominio"
+    if not DOMINIO_VALIDO.fullmatch(dominio) or len(local) + len(dominio) + 1 > 254:
+        return None, "email_dominio_no_valido"
+    return f"{local}@{dominio}", None
+
+
+# --- Nombres y apellidos --------------------------------------------------------------------------
+
+PARTICULAS = {"de", "del", "la", "las", "los", "y", "i", "e", "da", "das", "do", "dos", "van", "von", "der",
+              "di", "du", "le", "san", "santa"}
+PALABRA_NOMBRE = re.compile(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*")
+NO_ES_NOMBRE = re.compile(r"\b(?:quiero|necesito|gusta|gustaria|puedo|puedes|tengo|hacer|dime|gracias|si|vale|"
+                          r"cancelar|llamo|nombre|apellido|apellidos|es|soy)\b")
+MAXIMO_PALABRAS = {"nombre": 3, "apellidos": 3, "nombre_completo": 6, "localidad": 5, "provincia": 5}
+
+
+def _capitalizar(palabra: str) -> str:
+    if palabra.lower() in PARTICULAS:
+        return palabra.lower()
+    if palabra != palabra.lower() and palabra != palabra.upper():
+        return palabra  # «McDonald», «DeLuca»: se respeta como lo escribió
+    return re.sub(r"[^\W\d_]+", lambda m: m[0][:1].upper() + m[0][1:].lower(), palabra)
+
+
+def nombre_propio(texto: str, campo: str) -> tuple[str | None, str | None]:
+    limpio = re.sub(r"\s+", " ", texto.strip(" .,;:!?¡¿\"")).replace("’", "'")
+    if not limpio:
+        return None, "nombre_vacio"
+    if re.search(r"\d", limpio):
+        return None, "nombre_con_cifras"
+    palabras = limpio.split()
+    if not all(PALABRA_NOMBRE.fullmatch(p) for p in palabras):
+        return None, "nombre_caracteres"
+    if NO_ES_NOMBRE.search(normalizar(limpio)):
+        return None, "nombre_frase"
+    reales = [p for p in palabras if p.lower() not in PARTICULAS]
+    minimo = 2 if campo == "nombre_completo" else 1
+    if len(reales) < minimo:
+        return None, "nombre_incompleto"
+    if len(reales) > MAXIMO_PALABRAS.get(campo, 5) or len(palabras) > 8:
+        return None, "nombre_largo"
+    if any(len(p) == 1 for p in reales):
+        return None, "nombre_inicial"
+    if campo == "nombre" and palabras[0].lower() in PARTICULAS:
+        return None, "nombre_caracteres"
+    return " ".join(_capitalizar(p) for p in palabras), None

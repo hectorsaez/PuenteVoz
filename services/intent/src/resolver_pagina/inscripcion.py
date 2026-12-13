@@ -53,6 +53,7 @@ class EstadoPortal:
     localizador: str | None = None
     errores: tuple[str, ...] = ()
     se_puede_enviar: bool = False
+    invalidos: tuple[int, ...] = ()  # controles cuyo valor no acepta el propio formulario
 
     @property
     def declaraciones(self) -> tuple[Control, ...]:
@@ -145,6 +146,8 @@ class SesionPortal:
         self.navegador, self.nombre, self.centro = navegador, nombre, centro
         self.id = str(uuid.uuid4())
         self.estado = EstadoPortal("error")
+        # El último formulario leído: sigue en la página tras un rechazo, para corregir y reenviar.
+        self.formulario: EstadoPortal | None = None
         self._contexto = self._pagina = None
         self._enviando = False
         self._cerrada = False
@@ -214,36 +217,60 @@ class SesionPortal:
             return EstadoPortal("error")
         controles = tuple(Control(i, c["etiqueta"], c["tipo"], bool(c["obligatorio"]), tuple(c["opciones"]))
                           for i, c in enumerate(marcado["controles"]))
-        return EstadoPortal("formulario", campos=tuple(e["campos"]), controles=controles,
-                            se_puede_enviar=bool(marcado["envio"]) and not marcado["raros"])
+        self.formulario = EstadoPortal("formulario", campos=tuple(e["campos"]), controles=controles,
+                                       se_puede_enviar=bool(marcado["envio"]) and not marcado["raros"])
+        return self.formulario
 
     def _cerrar_aviso(self, texto: str, boton: str) -> EstadoPortal:
         if not self._evaluar("cerrar_aviso", texto=texto, boton=boton):
             return EstadoPortal("error")
         return self._esperar_formulario(pulsar=False)
 
-    def _rellenar(self, valores: dict[int, str], casillas: set[int]) -> EstadoPortal:
-        actual = self._leer_formulario({"campos": self.estado.campos})
+    def _rellenar(self, valores: dict[int, list[str]], casillas: set[int]) -> EstadoPortal:
+        """Escribe cada valor; si el formulario no lo acepta (patrón, longitud, tipo), prueba los formatos
+        alternativos en orden. Lo que no acepta en ningún formato se devuelve en `invalidos`."""
+        anterior = self.formulario
+        if anterior is None:
+            return EstadoPortal("error", errores=("No hay formulario.",))
+        actual = self._leer_formulario({"campos": anterior.campos})
         if actual.fase != "formulario" or [c.etiqueta for c in actual.controles] != [
-                c.etiqueta for c in self.estado.controles]:
+                c.etiqueta for c in anterior.controles]:
             return EstadoPortal("error", errores=("El formulario ha cambiado.",))
+        invalidos = []
         for c in actual.controles:
             loc = self._pagina.locator(f'[data-pv-control="{c.indice}"]')
             if c.tipo == "casilla":
                 loc.set_checked(c.indice in casillas)
-            elif c.indice in valores:
+                continue
+            formatos = valores.get(c.indice)
+            if not formatos:
+                continue
+            if isinstance(formatos, str):
+                formatos = [formatos]
+            valido = False
+            for formato in formatos:
                 if c.tipo == "lista":
-                    loc.select_option(label=valores[c.indice])
+                    loc.select_option(label=formato)
                 else:
-                    loc.fill(valores[c.indice])
-        return actual
+                    loc.fill(formato)
+                if loc.evaluate("el => el.checkValidity()"):
+                    valido = True
+                    break
+            if not valido:
+                if c.tipo != "lista":
+                    loc.fill(formatos[0])
+                invalidos.append(c.indice)
+        return EstadoPortal("formulario", campos=actual.campos, controles=actual.controles,
+                            se_puede_enviar=actual.se_puede_enviar, invalidos=tuple(invalidos))
 
     def _enviar(self) -> EstadoPortal:
         boton = self._pagina.locator('[data-pv-control="enviar"]')
         if boton.count() != 1:
             return EstadoPortal("error", errores=("No encuentro el botón de envío.",))
+        antes = tuple(self._evaluar("resultado")["errores"])  # avisos de un envío anterior
         boton.click()
         limite = time.monotonic() + self.navegador.espera
+        ultimos: tuple[str, ...] = ()
         while time.monotonic() < limite:
             self._pagina.wait_for_timeout(400)
             try:
@@ -252,8 +279,13 @@ class SesionPortal:
                 continue
             if r["exito"]:
                 return EstadoPortal("enviada", localizador=r["localizador"])
-            if r["errores"]:
-                return EstadoPortal("rechazada", errores=tuple(r["errores"]))
+            ultimos = tuple(r["errores"])
+            if ultimos and ultimos != antes:
+                return EstadoPortal("rechazada", errores=ultimos)
+            if not ultimos:
+                antes = ()  # el portal limpió el aviso anterior: lo próximo que salga es nuevo
+        if ultimos:  # el mismo aviso otra vez
+            return EstadoPortal("rechazada", errores=ultimos)
         return EstadoPortal("error", errores=("El portal no ha confirmado la solicitud.",))
 
     def _cerrar(self):
@@ -274,7 +306,7 @@ class SesionPortal:
     def cerrar_aviso(self, texto: str, boton: str) -> EstadoPortal:
         return self._ejecutar(self._cerrar_aviso, texto, boton)
 
-    def rellenar(self, valores: dict[int, str], casillas: set[int]) -> EstadoPortal:
+    def rellenar(self, valores: dict[int, list[str] | str], casillas: set[int]) -> EstadoPortal:
         return self._ejecutar(self._rellenar, valores, set(casillas))
 
     def enviar(self) -> EstadoPortal:

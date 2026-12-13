@@ -44,6 +44,28 @@ está Playwright). Instalación: `uv sync --group inscripcion` y
 🤖 Listo. He enviado tu solicitud para Pintura al óleo. El número de solicitud es P, V, 0, 0, 0, 1. Te llegará un correo del Ayuntamiento.
 ```
 
+## Formularios a prueba de errores (13/12/2026)
+
+Los datos dictados se interpretan en `services/intent/src/dictado.py` y, si no valen, se dice el porqué
+(`AYUDA_DATO` en `orquestador/datos.py`), no un «no te he entendido».
+
+| Dato | Se entiende | Se rechaza con ayuda |
+|---|---|---|
+| DNI / NIE / NIF | Cifra a cifra o en grupos («doce, treinta y cuatro…»), «zeta de Zaragoza», «i griega», NIE X/Y/Z, NIF especiales K/L/M, DNI antiguo sin cero, NIE antiguo con cero, sin letra (se calcula y se lee) | Letra que no cuadra, cifras de más o de menos, pasaporte. «Es un NIE» → explica cómo dictarlo |
+| Teléfono | +34, 0034, «más treinta y cuatro», grupos hablados, dicho dos veces | Cifras de más o de menos, prefijo no español, números de servicio (900, 902…) |
+| Correo | Símbolos dichos (# $ % & ' * + - / = ? ^ _ ` { } \| ~), letras deletreadas, cifras habladas, ñ → n, erratas del dominio (gmail.con, gmial) | Sin arroba, varias arrobas, sin dominio, puntos mal puestos, símbolos no válidos |
+| Nombres | Tildes, ñ, ç, guiones, apóstrofos, partículas («María de los Ángeles», «Puig i Ferrer»); mayúsculas corregidas | Cifras, símbolos, iniciales, frases |
+
+En el portal, cada valor se escribe en el formato que acepte el formulario (validación del propio
+navegador: patrón, longitud, tipo): `12345678Z` o `12345678-Z`, `612345678` o `+34…`. El «Tipo de
+documento» se elige según el número (DNI/NIF, NIE). Si el formulario o el Ayuntamiento rechaza un dato,
+se vuelve a pedir solo ese dato y se reenvía.
+
+**Corregir sin reiniciar**: «cambia el teléfono», «el DNI está mal», «no, el correo está mal»,
+«me he equivocado (en el nombre)» funcionan en cualquier punto del formulario, incluso tras el
+«¿Envío la solicitud?». Solo se vuelve a pedir esa casilla; las declaraciones ya confirmadas no se
+repiten. Un dato obligatorio que se salta («no tengo») se vuelve a pedir una vez.
+
 ## Objetivo
 
 Que la persona mayor **no tenga que tocar el portal municipal**. PuenteVoz abre la ficha de la

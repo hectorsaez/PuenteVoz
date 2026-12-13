@@ -66,10 +66,12 @@ RESPUESTAS = (("primer apellido", "García"), ("segundo apellido", "López"), ("
               ("correo", "maria arroba example punto com"), ("código postal", "4 6 0 2 5"))
 
 
-def dictar_datos(turno):
+def dictar_datos(turno, **cambios):
+    """Dicta lo que se pregunte. `cambios` sustituye respuestas: dictar_datos(turno, teléfono="…")."""
+    respuestas = tuple((clave, cambios.get(clave.replace(" ", "_"), v)) for clave, v in RESPUESTAS)
     r = turno("sí")  # al permiso para usar los datos
     while r.estado.value == "espera_dato":
-        dicho = next(v for clave, v in RESPUESTAS if clave in r.texto.lower())
+        dicho = next(v for clave, v in respuestas if clave in r.texto.lower())
         r = turno(dicho)
         assert r.estado.value == "espera_confirmacion_dato", (dicho, r.texto)
         r = turno("sí")
@@ -86,9 +88,10 @@ class SesionFalsa:
         controles = [Control(i, e, "texto", True) for i, e in enumerate(etiquetas)]
         controles += [Control(5, "Declaro que estoy empadronado en València *", "casilla", True),
                       Control(6, "Quiero recibir publicidad", "casilla", False)]
-        self.formulario = EstadoPortal("formulario", campos=tuple(etiquetas), controles=tuple(controles),
-                                       se_puede_enviar=True)
+        self._formulario = EstadoPortal("formulario", campos=tuple(etiquetas), controles=tuple(controles),
+                                        se_puede_enviar=True)
         self.fases = fases
+        self.formulario = None
         self.estado = self._siguiente()
         self.rellenado = None
         self.enviada = False
@@ -97,6 +100,7 @@ class SesionFalsa:
     def _siguiente(self):
         fase = self.fases.pop(0)
         if fase == "formulario":
+            self.formulario = self._formulario
             return self.formulario
         if fase == "aviso":
             return self.EstadoPortal("aviso", bloqueo="aviso", aviso_texto="Hay que ser mayor de 60 años.",
@@ -147,7 +151,10 @@ def test_inscripcion_completa_con_aviso_declaracion_y_confirmacion_final():
     assert r.motivo == "confirmar_envio" and "¿Envío la solicitud?" in r.texto
     sesion = portal.sesiones[0]
     valores, casillas = sesion.rellenado
-    assert valores == {0: "María", 1: "García", 2: "12345678Z", 3: "612345678", 4: "maria@example.com"}
+    # El primer formato es el principal; los demás solo se prueban si el formulario no lo acepta.
+    assert {i: v[0] for i, v in valores.items()} == {0: "María", 1: "García", 2: "12345678Z", 3: "612345678",
+                                                     4: "maria@example.com"}
+    assert "12345678-Z" in valores[2] and "+34612345678" in valores[3]
     assert casillas == {5}
     assert not sesion.enviada
     r = turno("sí")
@@ -247,9 +254,10 @@ def test_dialogo_completo_con_el_navegador_y_el_portal_simulado(navegador):
     assert navegador.envios_simulados == []
     r = turno("sí, envíala")
     assert r.motivo == "solicitud_enviada", r.texto
+    # El portal exige «12345678-Z» y un tipo de documento: se adapta sin preguntar nada más.
     assert navegador.envios_simulados == [{
-        "curso": 11, "nombre": "María", "ape1": "García", "ape2": "López", "nif": "12345678Z",
-        "tel": "612345678", "correo": "maria@example.com", "cp": "46025",
+        "curso": 11, "nombre": "María", "ape1": "García", "ape2": "López", "tipodoc": "DNI / NIF",
+        "nif": "12345678-Z", "tel": "612345678", "correo": "maria@example.com", "cp": "46025",
         "empadronado": "on", "pensionista": "on", "privacidad": "on"}]  # sin boletín
     assert s.datos == {} and s.portal_servidor is None
 

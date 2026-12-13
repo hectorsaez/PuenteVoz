@@ -13,10 +13,16 @@
   <div class="ui-field"><label for="nombre">Nombre *</label><input id="nombre" name="nombre" required></div>
   <div class="ui-field"><label for="ape1">Primer apellido *</label><input id="ape1" name="ape1" required></div>
   <div class="ui-field"><label for="ape2">Segundo apellido</label><input id="ape2" name="ape2"></div>
-  <div class="ui-field"><label for="nif">NIF/NIE *</label><input id="nif" name="nif" required></div>
-  <div class="ui-field"><label for="tel">Teléfono *</label><input id="tel" name="tel" type="tel" required></div>
+  <div class="ui-field"><label for="tipodoc">Tipo de documento *</label>
+    <select id="tipodoc" name="tipodoc" required><option value="">Elige una opción</option>
+      <option>DNI / NIF</option><option>NIE</option><option>Pasaporte</option></select></div>
+  <!-- Como muchos portales, exige un formato concreto: el NIF con guion antes de la letra. -->
+  <div class="ui-field"><label for="nif">NIF/NIE *</label>
+    <input id="nif" name="nif" required maxlength="10" pattern="[0-9XYZKLM][0-9]{7}-[A-Z]"></div>
+  <div class="ui-field"><label for="tel">Teléfono *</label>
+    <input id="tel" name="tel" type="tel" required maxlength="9" pattern="[6789][0-9]{8}"></div>
   <div class="ui-field"><label for="correo">Correo electrónico *</label><input id="correo" name="correo" type="email" required></div>
-  <div class="ui-field"><label for="cp">Código postal</label><input id="cp" name="cp"></div>
+  <div class="ui-field"><label for="cp">Código postal</label><input id="cp" name="cp" pattern="[0-9]{5}"></div>
   <div class="ui-field"><input type="checkbox" id="empadronado" name="empadronado" required>
     <label for="empadronado">Declaro que estoy empadronado o empadronada en València *</label></div>
   <div class="ui-field"><input type="checkbox" id="pensionista" name="pensionista" required>
@@ -44,11 +50,16 @@ const form = document.getElementById("formSolicitud");
 form.addEventListener("submit", async ev => {
   ev.preventDefault();
   const datos = Object.fromEntries(new FormData(form));
-  const nif = datos.nif || "";
-  if (!/^[0-9XYZ][0-9]{7}[A-Z]$/.test(nif)) {
-    document.getElementById("mensajes").innerText = "El NIF/NIE no es válido.";
-    return;
-  }
+  document.getElementById("mensajes").innerText = "";
+  await new Promise(r => setTimeout(r, 200));  // como un portal real, la respuesta tarda un poco
+  const error = texto => { document.getElementById("mensajes").innerText = texto; };
+  const nif = (datos.nif || "").replace("-", "");
+  const m = nif.match(/^([XYZKLM]?)([0-9]{7,8})([A-Z])$/);
+  const base = m ? ({X: "0", Y: "1", Z: "2"}[m[1]] ?? "") + m[2] : "";
+  if (!m || "TRWAGMYFPDXBNJZSQVHLCKE"[Number(base) % 23] !== m[3]) return error("El NIF/NIE no es válido.");
+  if ((datos.tipodoc === "NIE") !== /^[XYZ]/.test(nif)) return error("El tipo de documento no coincide con el número.");
+  // Para probar los rechazos del Ayuntamiento: este teléfono siempre se rechaza.
+  if (datos.tel === "699999999") return error("El teléfono no es válido.");
   const r = await fetch("/apuntate-online/registrar", {method: "POST", body: JSON.stringify({curso: id, ...datos})});
   const localizador = await r.text();
   document.body.innerHTML = `<h2>Solicitud registrada correctamente</h2>` +

@@ -8,12 +8,14 @@ literales: ningún modelo puede conceder un permiso por sí solo.
 
 from __future__ import annotations
 
+import re
+
 # (campo del extractor, cómo se nombra, pregunta, nombre corto para el resumen)
 CAMPOS_SOLICITUD = (
     ("nombre_completo", "tu nombre completo", "¿Cuál es tu nombre completo?", "nombre"),
     ("dni", "tu DNI", "¿Cuál es tu DNI? Puedes decirlo con números y la letra.", "DNI"),
-    ("documento", "tu número de documento", "¿Cuál es tu número de documento? Puedes dictar un DNI o NIE con todas "
-     "sus cifras y letras. Si tienes otro tipo de documento, di «saltar».", "número de documento"),
+    ("documento", "tu número de documento", "¿Cuál es tu número de documento? Dime el DNI con los ocho números y "
+     "la letra. Si es un NIE, empieza por su letra: equis, i griega o zeta.", "número de documento"),
     ("telefono", "tu teléfono", "¿Cuál es tu teléfono de contacto?", "teléfono"),
     ("codigo_postal", "tu código postal", "¿Cuál es tu código postal? Puedes decir las cinco cifras por separado.",
      "código postal"),
@@ -40,8 +42,71 @@ CONFIRMA_NOMBRE_COMPUESTO = {"es un nombre compuesto", "si es un nombre compuest
 NO_CORRECTO = {"no", "no es correcto", "incorrecto", "no es asi", "no es ese", "esta mal", "no esta bien", "mal"}
 OMITIR = {
     "saltar", "salta", "saltalo", "omitir", "omite", "omitelo", "paso", "prefiero no decirlo",
-    "no quiero decirlo", "no te lo digo", "no se lo digo",
+    "no quiero decirlo", "no te lo digo", "no se lo digo", "no tengo", "no lo tengo", "no tengo de eso",
+    "no tengo segundo apellido", "solo tengo un apellido", "no tengo correo", "no tengo email",
+    "no tengo correo electronico", "no tengo movil", "no tengo telefono",
 }
+
+# Qué decir cuando un dato no es válido, según el motivo que da el extractor (services/intent/src/dictado.py).
+AYUDA_DATO = {
+    "documento_letra_no_coincide": "La letra del final no cuadra con los números. Repítemelo despacio, "
+                                   "con todos los números y la letra.",
+    "documento_faltan_cifras": "Me faltan números. El DNI tiene ocho números y una letra; el NIE, una letra, "
+                               "siete números y otra letra. Dímelo otra vez.",
+    "documento_sobran_cifras": "Me sobran números. El DNI tiene ocho números y una letra. Dímelo otra vez, despacio.",
+    "documento_sin_letra": "Necesito también la letra del final. Dímelo entero, por favor.",
+    "documento_pasaporte": "Este formulario pide DNI o NIE. Si no tienes ninguno, di «saltar».",
+    "telefono_faltan_cifras": "Me faltan números. Un teléfono tiene nueve cifras. Dímelo otra vez.",
+    "telefono_sobran_cifras": "Me sobran números. Un teléfono tiene nueve cifras. Dímelo otra vez, despacio.",
+    "telefono_no_valido": "Los teléfonos de España empiezan por seis, siete, ocho o nueve. Dímelo otra vez.",
+    "telefono_especial": "Ese número es de un servicio, no personal. Dime tu móvil o tu fijo.",
+    "email_sin_arroba": "Me falta la arroba. Dímelo así: tu nombre, arroba, gmail, punto, com.",
+    "email_varias_arrobas": "He oído más de una arroba. Dímelo otra vez, con una sola arroba.",
+    "email_sin_nombre": "Me falta lo que va antes de la arroba. Dímelo entero.",
+    "email_sin_dominio": "Me falta lo que va después de la arroba, por ejemplo gmail punto com.",
+    "email_puntos": "Hay un punto mal puesto. Dímelo otra vez, despacio.",
+    "email_caracter_no_valido": "Hay un símbolo que no vale en un correo. Dímelo otra vez; "
+                                "puedes deletrearlo letra a letra.",
+    "email_dominio_no_valido": "Lo que va después de la arroba no parece correcto. Dímelo otra vez.",
+    "codigo_postal_cifras": "Un código postal tiene cinco cifras. Dímelo otra vez.",
+    "codigo_postal_no_valido": "Ese código postal no existe. Dímelo otra vez.",
+    "nombre_con_cifras": "Un nombre no lleva números. Dímelo otra vez.",
+    "nombre_frase": "Dime solo el nombre, sin más palabras.",
+    "nombre_inicial": "Necesito el nombre entero, no la inicial.",
+    "nombre_largo": "Es demasiado largo para esta casilla. Dime solo lo que te pido.",
+}
+# Ayuda extra tras dos intentos fallidos.
+AYUDA_INSISTENTE = {
+    "email": " Si te resulta más fácil, deletréalo letra a letra.",
+    "dni": " Puedes decirlo de dos en dos: doce, treinta y cuatro…",
+    "documento": " Puedes decirlo de dos en dos: doce, treinta y cuatro…",
+    "telefono": " Puedes decirlo de tres en tres.",
+}
+
+# «Quiero cambiar el teléfono», «el DNI está mal», «me he equivocado en el correo»…
+_CAMPO_DICHO = (r"(?P<campo>nombre(?: completo| de pila)?|primer apellido|segundo apellido|apellidos?|"
+                r"dni|nie|nif|documento|carne|carnet|numero de documento|telefono|movil|numero de telefono|"
+                r"correo(?: electronico)?|email|e mail|mail|codigo postal|c p|cp)")
+_ART = r"(?:(?:el|la|los|mi|mis|tu) )?"
+PETICION_CORREGIR = re.compile(
+    r"(?:no )?(?:(?:(?:quiero|quisiera|puedo|podemos|vamos a|necesito|me gustaria) )?"
+    r"(?:cambiar|corregir|modificar|rectificar|arreglar|repetir|cambia|corrige|modifica|arregla|repite|"
+    r"volver a (?:decir|dar|poner|rellenar)|vuelve a (?:pedirme|preguntarme|poner))(?: me| te)? "
+    + _ART + _CAMPO_DICHO + r"(?: por favor)?"
+    r"|" + _ART + _CAMPO_DICHO.replace("campo", "campo2") +
+    r" (?:esta mal|no es (?:correcto|ese|esa|asi)|es incorrecto|no esta bien|lo he dicho mal|esta equivocado)"
+    r"|me he equivocado (?:en|con) " + _ART + _CAMPO_DICHO.replace("campo", "campo3") + r")"
+)
+CORREGIR_SIN_CAMPO = re.compile(r"(?:me he equivocado|me equivoque|quiero (?:cambiar|corregir) (?:un|algun) dato|"
+                                r"(?:hay )?un dato (?:esta )?mal|quiero corregir algo|me he confundido)")
+
+
+def campo_dicho(literal: str) -> str | None:
+    """El campo que se pide corregir («teléfono», «dni»…), en su forma dicha y normalizada."""
+    m = PETICION_CORREGIR.fullmatch(literal)
+    if not m:
+        return None
+    return m.group("campo") or m.group("campo2") or m.group("campo3")
 BORRAR_DATOS = {
     "borra mis datos", "borrar mis datos", "olvida mis datos", "elimina mis datos", "borra los datos",
     "elimina los datos", "borralos", "olvidalos", "borra todo",
@@ -76,14 +141,19 @@ def leer_en_voz(campo: str, valor: object) -> str:
         return f"{_leer_grupo(v[:2])}, {_leer_grupo(v[2:])}"
     if campo in {"dni", "documento"}:
         grupos = []
-        if v[0] in "XYZ":
+        if v[0].isalpha():  # NIE (X, Y, Z) o NIF especial (K, L, M)
             grupos.append(f"letra {LETRAS_EN_VOZ[v[0]]}")
             v = v[1:]
         cifras, letra = v[:-1], v[-1]
         grupos.extend((_leer_grupo(cifras[:4]), _leer_grupo(cifras[4:]), f"letra {LETRAS_EN_VOZ[letra]}"))
         return ", ".join(grupos)
     if campo == "email":
-        for signo, palabra in (("@", " arroba "), (".", " punto "), ("_", " guion bajo "), ("-", " guion ")):
+        for signo, palabra in (("@", " arroba "), (".", " punto "), ("_", " guion bajo "), ("-", " guion "),
+                               ("#", " almohadilla "), ("$", " dólar "), ("%", " porcentaje "), ("&", " y comercial "),
+                               ("'", " apóstrofo "), ("*", " asterisco "), ("+", " más "), ("=", " igual "),
+                               ("?", " interrogación "), ("^", " circunflejo "), ("`", " acento grave "),
+                               ("{", " abre llave "), ("}", " cierra llave "), ("|", " barra vertical "),
+                               ("/", " barra "), ("~", " virgulilla ")):
             v = v.replace(signo, palabra)
         return " ".join(v.split())
     return v
