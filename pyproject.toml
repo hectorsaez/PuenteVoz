@@ -20,6 +20,9 @@ dev = [
     "ipykernel>=7.4.0",
     "pytest>=9.2.0",
 ]
+inscripcion = [
+    "playwright>=1.66.0",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["services/api/src", "services/intent/src", "services/orchestrator/src", "services/asr/src", "services/tts/src", "shared", "datasets/voz"]

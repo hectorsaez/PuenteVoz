@@ -119,8 +119,17 @@ if [[ "$INTERPRETE" == "local" ]]; then
   extras_llm=(--with bitsandbytes --with accelerate)
 fi
 
+# Inscripción desde el servidor (docs/plan-inscripcion-servidor.md): PuenteVoz abre la ficha, rellena
+# y envía tras el «sí» final. no (por defecto) | simulado (portal de pruebas) | real (Ayuntamiento).
+INSCRIPCION="${PUENTEVOZ_INSCRIPCION:-no}"
+extras_inscripcion=()
+if [[ "$INSCRIPCION" != "no" ]]; then
+  extras_inscripcion=(--group inscripcion)
+  export PLAYWRIGHT_BROWSERS_PATH="$PWD/models/playwright"
+fi
+
 PYTHONPATH=services/api/src:services/asr/src:services/intent/src:services/orchestrator/src:services/tts/src:shared \
-uv run --with-requirements datasets/voz/requirements_stt.txt \
+uv run "${extras_inscripcion[@]}" --with-requirements datasets/voz/requirements_stt.txt \
        --with-requirements datasets/recomendacion/requirements.txt \
        --with "piper-tts>=1.3" --with huggingface_hub "${extras_llm[@]}" \
 python -m api \
@@ -132,4 +141,5 @@ python -m api \
   "${movil[@]}" \
   "${extras_audio[@]}" \
   --interprete "$INTERPRETE" \
+  --inscripcion "$INSCRIPCION" \
   "$@"

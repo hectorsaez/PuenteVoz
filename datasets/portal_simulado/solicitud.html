@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<!-- Portal SIMULADO: formulario de «Solicitud avanzada de inscripción». No es el portal real. -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Solicitud avanzada de inscripción</title>
+</head>
+<body>
+<h2>Solicitud avanzada de inscripción</h2>
+<p id="reserva">Plaza reservada durante 10 minutos.</p>
+<table id="resumen"></table>
+<form id="formSolicitud">
+  <div class="ui-field"><label for="nombre">Nombre *</label><input id="nombre" name="nombre" required></div>
+  <div class="ui-field"><label for="ape1">Primer apellido *</label><input id="ape1" name="ape1" required></div>
+  <div class="ui-field"><label for="ape2">Segundo apellido</label><input id="ape2" name="ape2"></div>
+  <div class="ui-field"><label for="nif">NIF/NIE *</label><input id="nif" name="nif" required></div>
+  <div class="ui-field"><label for="tel">Teléfono *</label><input id="tel" name="tel" type="tel" required></div>
+  <div class="ui-field"><label for="correo">Correo electrónico *</label><input id="correo" name="correo" type="email" required></div>
+  <div class="ui-field"><label for="cp">Código postal</label><input id="cp" name="cp"></div>
+  <div class="ui-field"><input type="checkbox" id="empadronado" name="empadronado" required>
+    <label for="empadronado">Declaro que estoy empadronado o empadronada en València *</label></div>
+  <div class="ui-field"><input type="checkbox" id="pensionista" name="pensionista" required>
+    <label for="pensionista">Declaro que soy jubilado, jubilada o pensionista *</label></div>
+  <div class="ui-field"><input type="checkbox" id="privacidad" name="privacidad" required>
+    <label for="privacidad">He leído y acepto la política de privacidad *</label></div>
+  <div class="ui-field"><input type="checkbox" id="boletin" name="boletin">
+    <label for="boletin">Quiero recibir el boletín de actividades</label></div>
+  <button type="submit">Enviar solicitud</button>
+</form>
+<div id="mensajes" class="ui-messages-error" role="alert"></div>
+<script>
+const CURSOS = {
+  11: ["Pintura al óleo", "Centro Municipal de Mayores Benicalap"],
+  12: ["Celebración intergeneracional de Navidad: circo Wonderland", "Campanar"],
+};
+if (window.CURSO_EXTRA) {
+  CURSOS[99] = [window.CURSO_EXTRA.nombre, window.CURSO_EXTRA.centro ? "Centro Municipal de Mayores " + window.CURSO_EXTRA.centro : ""];
+}
+const id = Number(new URLSearchParams(location.search).get("curso"));
+const [nombre, centro] = CURSOS[id] || ["Actividad desconocida", ""];
+document.getElementById("resumen").innerHTML = `<tr><td>${nombre}<br>${centro}</td></tr>`;
+
+const form = document.getElementById("formSolicitud");
+form.addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const datos = Object.fromEntries(new FormData(form));
+  const nif = datos.nif || "";
+  if (!/^[0-9XYZ][0-9]{7}[A-Z]$/.test(nif)) {
+    document.getElementById("mensajes").innerText = "El NIF/NIE no es válido.";
+    return;
+  }
+  const r = await fetch("/apuntate-online/registrar", {method: "POST", body: JSON.stringify({curso: id, ...datos})});
+  const localizador = await r.text();
+  document.body.innerHTML = `<h2>Solicitud registrada correctamente</h2>` +
+    `<p>Localizador: ${localizador}</p><p>Recibirá un correo electrónico de confirmación.</p>`;
+});
+</script>
+</body>
+</html>
