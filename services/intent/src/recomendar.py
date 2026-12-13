@@ -17,7 +17,10 @@ from geografia_valencia import DISTRITOS_POR_BARRIO, barrio_oficial, distrito_of
 
 
 MODELO_E5 = "intfloat/multilingual-e5-small"
-DOMINIOS_PROTOTIPO = {"www.valencia.es"}
+DOMINIOS_PROTOTIPO = {
+    "www.valencia.es", "inscripciones.torrent.es", "auca.es",
+    "andanesdart.es", "www.quartesport.com", "www.manises.es", "www.burjassot.org",
+}
 ZONAS_CANONICAS = {clave(alias): clave(nombre)
                   for nombre, aliases in ALIAS_CENTROS.items() for alias in aliases}
 

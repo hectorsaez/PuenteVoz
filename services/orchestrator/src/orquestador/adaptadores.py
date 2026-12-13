@@ -25,6 +25,7 @@ INTENCIONES = {
 PESOS_CONSULTA_FORMULARIO = Path(__file__).with_name("consulta_formulario.json")
 PESOS_APERTURA_FORMULARIO = Path(__file__).with_name("apertura_formulario.json")
 PESOS_DIAGNOSTICO = Path(__file__).with_name("diagnostico_peticiones.json")
+DIRECTORIO_ACTIVIDADES = Path(__file__).resolve().parents[4] / "datasets" / "actividades"
 # El estado es el mismo antes y después de una aclaración del asistente.
 # Su redacción no debe decidir si la misma petición se reconoce.
 CONTEXTO_APERTURA_MUNICIPAL = "La actividad ya está elegida. Puedes pedirme que te muestre el formulario."
@@ -244,6 +245,11 @@ def propuesta_catalogo(a: dict[str, Any], tipo: str, score: float) -> Propuesta:
                      destino=a.get("destino_actividad"))
 
 
+def coincide_peticion_directa(actividad, frase, *, dentro_de_frase=False):
+    alias = [normalizar_respuesta(nombre) for nombre in actividad.get("peticiones_directas", ())]
+    return any(frase == nombre or (dentro_de_frase and f" {nombre} " in f" {frase} ") for nombre in alias if nombre)
+
+
 class RecomendadorE5:
     """Adapta el índice existente y aplica umbral, margen y disponibilidad.
 
@@ -268,7 +274,10 @@ class RecomendadorE5:
                        reloj: Callable[[], date] = date.today,
                        modelo_e5_local: str | Path | None = None) -> RecomendadorE5:
         reglas = _cargar_motor_local()
-        motor = reglas.Recomendador(reglas.cargar_catalogo(ruta), backend="e5",
+        actividades = reglas.cargar_catalogo(ruta)
+        if Path(ruta).resolve() == DIRECTORIO_ACTIVIDADES / "catalogo_cmapm.json":
+            actividades.extend(reglas.cargar_catalogo(DIRECTORIO_ACTIVIDADES / "catalogo_formularios_municipales.json"))
+        motor = reglas.Recomendador(actividades, backend="e5",
                                      modelo_e5_local=modelo_e5_local)
         return cls(motor, calibracion, reloj=reloj, categorias=InterpretadorCategorias(motor.modelo.encode))
 
@@ -276,8 +285,9 @@ class RecomendadorE5:
         if self.categorias is None or tipos_cmapm(self.motor.actividades, peticion):
             return None
         literal = normalizar_respuesta(peticion)
-        if any(literal == normalizar_respuesta(alias)
-               for actividad in self.motor.actividades for alias in actividad.get("peticiones_directas", ())):
+        if any(coincide_peticion_directa(actividad, literal,
+                                        dentro_de_frase=urlparse(actividad.get("url_fuente") or "").hostname != "www.valencia.es")
+               for actividad in self.motor.actividades):
             return None
         return self.categorias.interpretar(peticion)
 
@@ -343,7 +353,9 @@ class RecomendadorE5:
         frase = normalizar_respuesta(peticion)
         tipos_por_peticion = {
             a["actividad_tipo_id"] for _, a in referencia
-            if any(frase == normalizar_respuesta(alias) for alias in a.get("peticiones_directas", ()))
+            if coincide_peticion_directa(a, frase, dentro_de_frase=bool(
+                filtros.get("municipio") and urlparse(a.get("url_fuente") or "").hostname != "www.valencia.es"
+            ))
         }
         if not tipos_por_peticion:
             tipos_por_peticion = tipos_identificados
@@ -362,6 +374,15 @@ class RecomendadorE5:
             if siguiente is not None and not tipo_identificado:
                 return ResultadoBusqueda(None, "abstencion_semantica")
             if tipo_identificado:
+                ficha = ofertas_tipo[0][1]
+                url_fuente = ficha["url_fuente"]
+                if urlparse(url_fuente).hostname != "www.valencia.es":
+                    if all(a["estado_inscripcion"] == "cerrada" for _, a in ofertas_tipo):
+                        return ResultadoBusqueda(None, "plazo_cerrado", url_informacion=url_fuente)
+                    if ficha["estado_inscripcion"] == "desconocida":
+                        portal = ficha.get("url_tramite")
+                        url = portal if portal and urlparse(portal).netloc == urlparse(url_fuente).netloc else url_fuente
+                        return ResultadoBusqueda(None, "plazo_no_verificado", url_informacion=url)
                 try:
                     if all(a.get("fecha_apertura_inscripcion") and hoy < date.fromisoformat(a["fecha_apertura_inscripcion"]) for _, a in ofertas_tipo):
                         return ResultadoBusqueda(None, "plazo_no_abierto")
@@ -416,12 +437,11 @@ class LocalizadorCatalogo:
         self.resolver = resolver
 
     def localizar(self, propuesta: Propuesta) -> ResultadoLocalizacion:
-        from resolver_pagina.catalogo import DOMINIOS
-        from resolver_pagina.web import url_autorizada
+        from resolver_pagina.catalogo import url_catalogo
 
         resultado = self.resolver(propuesta.nombre, propuesta.url_fuente, propuesta.url_tramite)
         url = resultado.get("url")
-        if resultado.get("accion") != "mostrar_portal" or not url or not url_autorizada(url, DOMINIOS):
+        if resultado.get("accion") != "mostrar_portal" or not url or not url_catalogo(url):
             return ResultadoLocalizacion(None, resultado.get("motivo", "portal_no_verificado"))
         return inspeccionar_propuesta(propuesta, url)
 

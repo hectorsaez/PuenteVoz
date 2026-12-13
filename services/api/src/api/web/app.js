@@ -225,9 +225,11 @@ function mostrarRespuesta(r) {
   aperturaMunicipal = {apertura, limite: setTimeout(() => recibirFormulario(apertura, []), 22000)};
   const {nombre, centro} = r.propuesta;
   const version = Number(document.documentElement.dataset.puentevozMunicipal);
-  if (!Number.isInteger(version) || version < 7 || (centro && version < 8)) {
+  const directa = !r.url_portal?.startsWith("https://www.valencia.es/apuntate-online/");
+  const minima = directa ? 9 : centro ? 8 : 7;
+  if (!Number.isInteger(version) || version < minima) {
     const texto = Number.isInteger(version)
-      ? "Actualiza la extensión municipal de PuenteVoz para verificar el centro de la actividad."
+      ? "Actualiza la extensión municipal de PuenteVoz para leer el formulario de esta actividad."
       : "La extensión municipal no está disponible en esta pestaña. Revisa su permiso para localhost y recarga PuenteVoz.";
     burbuja(texto, "sistema");
     recibirFormulario(apertura, []);

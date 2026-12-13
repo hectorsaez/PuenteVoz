@@ -20,6 +20,32 @@ function coincideFicha(nombre, centro, texto) {
 function esVisible(el) {
   return el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible";
 }
+
+function camposDeFormularioDirecto(nombre, centro) {
+  const texto = el => normalizar(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
+  const encabezados = [...document.querySelectorAll("h1,h2,h3,h4")].filter(esVisible);
+  const rotulos = encabezados.map(texto);
+  if (rotulos.some(t => /^(?:fin de plazo|(?:pre)?inscripcion cerrada|inscripcions tancades)$/.test(t))) return [];
+  if (!encabezados.some(el => coincideFicha(nombre, centro, el.innerText || el.textContent))) return [];
+  if (location.origin === "https://inscripciones.torrent.es" &&
+      ![...document.querySelectorAll("a[href],button")].some(el => esVisible(el) && !el.disabled &&
+        el.getAttribute("aria-disabled") !== "true" && /^reservar ahora$/.test(texto(el)))) return [];
+  const candidatos = [...document.querySelectorAll("form")].flatMap(form => {
+    const marco = form.closest(".em-booking-form,.em-booking,[role=dialog],section") || form;
+    if (!/\b(?:formulario de registro|datos de la persona solicitante)\b/.test(texto(marco)) ||
+        form.querySelector("input[type=password]")) return [];
+    // Torrent incluye el formulario en la página, dentro del diálogo de reserva.
+    // Leer sus etiquetas permite mostrar la ficha sin pulsar el botón del portal.
+    const campos = [...form.querySelectorAll("input,select,textarea")].filter(el => {
+      const oculto = el.closest("[hidden],[aria-hidden=true]");
+      return !el.disabled && !el.readOnly && (!oculto || oculto === form || !form.contains(oculto)) &&
+        !["hidden", "password", "file", "submit", "button", "reset", "image", "search", "radio", "checkbox"].includes(el.type);
+    }).map(etiquetaDeCampo).filter(Boolean);
+    return campos.some(e => /^nombre\b/.test(normalizar(e))) &&
+      campos.some(e => /\b(?:nif|dni|telefono|correo|email)\b/.test(normalizar(e))) ? [campos] : [];
+  });
+  return candidatos.length === 1 ? [...new Set(candidatos[0])].slice(0, 40) : [];
+}
 function textoFicha(boton) {
   const fila = boton.closest("tr");
   if (fila) return fila.innerText;
@@ -161,6 +187,10 @@ async function abrirActividad() {
   const trabajo = await extensionMunicipal.runtime.sendMessage({tipo: "actividad"});
   if (!trabajo) return;
   const {nombre, centro} = trabajo;
+  if (trabajo.directo) {
+    const campos = camposDeFormularioDirecto(nombre, centro);
+    return extensionMunicipal.runtime.sendMessage({tipo: "resultado", campos});
+  }
   let enviada = trabajo.enviada, continuada = trabajo.continuada, categoriaPulsada = false;
   let terminada = false, avisoEnviado = null, temporizador;
   let ofrecido = null, aplicado = false;

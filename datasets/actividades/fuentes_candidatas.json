@@ -72,6 +72,60 @@
     "estado_revision_equipo": "seleccionada_prototipo"
   },
   {
+    "id": "torrent_portal_inscripciones",
+    "entidad": "Ajuntament de Torrent",
+    "url": "https://inscripciones.torrent.es/elementor-88/",
+    "tipo": "portal_inscripcion",
+    "interes": "Convocatorias municipales con fechas, ficha de la actividad y formulario público.",
+    "observacion": "La charla de comunicación y gestión de conflictos tiene un formulario de registro con título y campos públicos. Revisar la opción de reserva en la ficha concreta.",
+    "estado_revision_equipo": "seleccionada_prototipo"
+  },
+  {
+    "id": "xirivella_preinscripcion_mayores_2026_2027",
+    "entidad": "Ajuntament de Xirivella",
+    "url": "https://auca.es/formulario-online-de-preinscripcion-actividades-para-personas-mayores-xirivella-2026-2027/",
+    "tipo": "portal_inscripcion",
+    "interes": "Actividades para mayores con preinscripción de renovación o de primera solicitud.",
+    "observacion": "Convocatoria cerrada el 20 de septiembre de 2026. La página sigue disponible para examinar su estructura.",
+    "estado_revision_equipo": "no_seleccionada_prototipo"
+  },
+  {
+    "id": "alboraia_andanes_art",
+    "entidad": "Ajuntament d'Alboraia",
+    "url": "https://andanesdart.es/es/jornadas/",
+    "tipo": "convocatoria",
+    "interes": "Jornadas culturales con inscripción para algunas actividades.",
+    "observacion": "La edición de septiembre de 2026 enlaza a un formulario de Google que ya está cerrado.",
+    "estado_revision_equipo": "no_seleccionada_prototipo"
+  },
+  {
+    "id": "quart_esport_cursos",
+    "entidad": "Quart per l'Esport",
+    "url": "https://www.quartesport.com/cursos-y-actividades/normativa-inscripciones/",
+    "tipo": "portal_inscripcion",
+    "interes": "Inscripción a cursos y actividades deportivas.",
+    "observacion": "La página enlaza a Google Forms. Pendiente comprobar los campos y las condiciones de una actividad concreta.",
+    "estado_revision_equipo": "no_seleccionada_prototipo"
+  },
+  {
+    "id": "manises_talleres_tiempo_libre",
+    "entidad": "Ajuntament de Manises",
+    "url": "https://www.manises.es/es/cultura/pagina/talleres-tiempo-libre",
+    "tipo": "portal_inscripcion",
+    "interes": "Solicitud de plaza para talleres culturales.",
+    "observacion": "La plaza se solicita en Microsoft Forms. La matrícula se tramita después en la sede electrónica.",
+    "estado_revision_equipo": "no_seleccionada_prototipo"
+  },
+  {
+    "id": "burjassot_carpeta_electronica",
+    "entidad": "Ajuntament de Burjassot",
+    "url": "https://carpeta.burjassot.org/",
+    "tipo": "portal_inscripcion",
+    "interes": "Matrícula de talleres de cultura y escuelas deportivas.",
+    "observacion": "El acceso a la matrícula requiere PIN o certificado.",
+    "estado_revision_equipo": "no_seleccionada_prototipo"
+  },
+  {
     "id": "fdm_valencia",
     "entidad": "Fundación Deportiva Municipal de València",
     "url": "https://www.fdmvalencia.es/es/la-fundacion/programas/actividades-en-instalaciones-deportivas-municipales/",

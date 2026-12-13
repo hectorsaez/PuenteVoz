@@ -33,6 +33,23 @@ def test_no_confunde_otras_actividades_del_portal():
     assert resolver_actividad_catalogo(NOMBRE, FUENTE, PORTAL, lector=leer)["accion"] == "no_encontrado"
 
 
+def test_ficha_publica_torrent_no_se_puede_sustituir_por_otra():
+    url = "https://inscripciones.torrent.es/events/dona-comunicacion-y-gestion-de-conflictos/"
+    nombre = "Comunicación y gestión de conflictos"
+    html = f"<h1>{nombre}</h1><a>Reservar ahora</a>"
+    llamadas = []
+
+    def leer(destino, dominios):
+        llamadas.append(destino)
+        assert dominios == frozenset({"inscripciones.torrent.es"})
+        return destino, html
+
+    assert resolver_actividad_catalogo(nombre, url, url, lector=leer)["url"] == url
+    assert llamadas == [url]
+    otro = url.replace("dona-comunicacion-y-gestion-de-conflictos", "otra-ficha")
+    assert resolver_actividad_catalogo(nombre, url, url, lector=lambda *_: (otro, html))["motivo"] == "portal_no_verificado"
+
+
 @pytest.mark.parametrize("url", ["https://example.org/inscripcion", "http://www.valencia.es/inscripcion",
                                 "https://www.valencia.es.example.org/inscripcion"])
 def test_no_consulta_destino_no_autorizado(url):

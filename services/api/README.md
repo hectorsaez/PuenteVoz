@@ -154,6 +154,12 @@ desde el gestor de extensiones. Después recarga la demo.
 Para reproducir el caso del catálogo, añade `--sin-web --port 8000` al comando de arranque.
 El catálogo se consulta sin claves de búsqueda. La lectura del portal municipal requiere internet.
 
+Para consultar los nuevos portales, recarga la extensión **0.9.0** y permite el acceso al sitio cuando el navegador lo pida.
+En Torrent, prueba con «Quiero ir a la charla de comunicación y gestión de conflictos en Torrent».
+Tras aceptar la actividad, pide «muéstrame el formulario» y confirma la apertura. La extensión lee las etiquetas de la ficha pública.
+La convocatoria de Xirivella y los formularios de Alboraia, Quart de Poblet, Manises y Burjassot
+figuran en el catálogo complementario con el estado verificado de cada convocatoria y un enlace de consulta.
+
 En una conversación nueva, di «Me gustaría reservar invitaciones para el circo Wonderland en Valencia»,
 acepta la propuesta y pide ver la solicitud, por ejemplo «Muéstrame aquí el impreso de inscripción».
 La intención se clasifica con BETO sin comparar la frase con una lista. PuenteVoz te pedirá una

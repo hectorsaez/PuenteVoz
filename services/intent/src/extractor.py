@@ -62,6 +62,9 @@ CIUDADES = {
     "valencia": "València", "madrid": "Madrid", "alicante": "Alicante", "castellon": "Castellón",
     "barcelona": "Barcelona", "torrent": "Torrent", "gandia": "Gandía",
     "alboraya": "Alboraia", "alboraia": "Alboraia",
+    "xirivella": "Xirivella", "chirivella": "Xirivella",
+    "quart de poblet": "Quart de Poblet", "cuart de poblet": "Quart de Poblet",
+    "manises": "Manises", "burjassot": "Burjassot", "burjasot": "Burjassot",
 }
 PREFIJO_CP = r"(?:en (?:el )?)?(?:codigo postal|c\s*p) (?:de |es )?"
 DIGITO_DICTADO = r"(?:" + "|".join(NUMEROS) + r")"

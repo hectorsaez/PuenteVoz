@@ -53,6 +53,38 @@ test("abre solo la ficha del circo entre varias actividades", async () => {
   await abrir(botones);
   assert.deepEqual(botones.map(b => b.pulsaciones), [0, 1]);
 });
+
+test("lee la ficha pública de Torrent y conserva las marcas de los campos", async () => {
+  const mensajes = [];
+  const opcion = etiqueta => ({getClientRects: () => [1], innerText: etiqueta,
+    getAttribute: () => null, click() { assert.fail("La lectura no pulsa controles"); }});
+  const campo = (etiqueta, type = "text") => ({
+    type, labels: [opcion(etiqueta)], closest: () => null, getAttribute: () => null
+  });
+  const formulario = {innerText: "Formulario de registro", closest: () => null,
+    querySelector: () => null, querySelectorAll: () => [
+      campo("Nombre *"), campo("DNI *"), campo("Código postal"), campo("Consentimiento", "checkbox")
+    ]};
+  const documento = {
+    "h1,h2,h3,h4": [opcion("DONA. Comunicación y gestión de conflictos")],
+    "a[href],button": [opcion("Reservar ahora")],
+    "form": [formulario]
+  };
+  const contexto = {
+    location: {origin: "https://inscripciones.torrent.es"},
+    document: {querySelectorAll: selector => documento[selector] || []},
+    getComputedStyle: () => ({visibility: "visible"}),
+    chrome: {runtime: {sendMessage: async msg => {
+      mensajes.push(msg);
+      if (msg.tipo === "actividad") return {directo: true, nombre: "Comunicación y gestión de conflictos"};
+    }}}
+  };
+  await vm.runInNewContext(codigo, contexto);
+  assert.deepEqual(Array.from(mensajes.at(-1).campos), ["Nombre *", "DNI *", "Código postal"]);
+  documento["a[href],button"] = [];
+  await vm.runInNewContext(codigo, {...contexto});
+  assert.deepEqual(Array.from(mensajes.at(-1).campos), []);
+});
 test("dos fichas coincidentes requieren intervención", async () => {
   const botones = [boton(0, "Navidad - Circo"), boton(1, "Circo Wonderland")];
   await abrir(botones);
@@ -143,6 +175,14 @@ test("devuelve la solicitud a la pestaña de PuenteVoz sin activar el portal", a
   await llamada({tipo: "resultado", campos: ["Nombre", "Correo electrónico"]}, 30, destino, 20);
   assert.deepEqual(Array.from(resultados[2][1].campos), ["Nombre", "Correo electrónico"]);
   assert.deepEqual(pestañas.slice(-2), [20, 30]);
+
+  const torrent = "https://inscripciones.torrent.es/events/dona-comunicacion-y-gestion-de-conflictos/";
+  assert.equal(await llamada({tipo: "abrir", apertura, nombre: "Charla de Torrent", url: torrent}, 10, app), true);
+  assert.equal((await llamada({tipo: "actividad"}, 20, torrent)).directo, true);
+  assert.equal(await llamada({tipo: "continuar"}, 20, torrent), null);
+  assert.equal(await llamada({tipo: "actividad"}, 20, "https://inscripciones.torrent.es/events/otra-ficha/"), null);
+  await llamada({tipo: "resultado", campos: ["Nombre *"]}, 20, torrent);
+  assert.deepEqual(Array.from(resultados[3][1].campos), ["Nombre *"]);
 });
 
 test("recupera un formulario con identidad en su propio contenedor y etiquetas junto al campo", async () => {

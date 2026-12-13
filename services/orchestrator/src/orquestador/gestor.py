@@ -78,6 +78,7 @@ class ResultadoBusqueda:
     propuesta: Propuesta | None
     motivo: str
     candidata_aclaracion: Propuesta | None = None
+    url_informacion: str | None = None
 
 
 @dataclass(frozen=True)
@@ -501,12 +502,17 @@ class Orquestador:
             return self._responder(s, "No he podido consultar las actividades. Puedes repetir o cancelar.",
                                    "error_recomendador")
         if resultado.propuesta is None:
+            s.url_portal = resultado.url_informacion
             texto = ("No he encontrado un resultado que pueda verificar para esa petición. "
                      "Puedes cambiar alguna preferencia o pedirme otra cosa.")
             if resultado.motivo == "plazo_no_abierto":
                 texto = "El plazo de inscripción de la actividad que buscas aún no ha comenzado. ¿Quieres buscar otra actividad?"
             elif resultado.motivo == "plazo_cerrado":
                 texto = "El plazo de inscripción de la actividad que buscas ya ha terminado. ¿Quieres buscar otra actividad?"
+                if resultado.url_informacion:
+                    texto = "El plazo de inscripción de esa convocatoria ya ha terminado. Puedes consultar la página de la actividad."
+            elif resultado.motivo == "plazo_no_verificado":
+                texto = "He encontrado la página de la actividad. Puedes consultar allí si hay inscripciones disponibles."
             elif resultado.motivo == "abstencion_semantica":
                 texto = "No he entendido bien el nombre de la actividad. ¿Puedes repetirlo o describirme qué quieres hacer?"
             elif resultado.motivo == "restriccion_no_soportada":

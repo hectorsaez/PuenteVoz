@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from urllib.parse import urlparse
 
-from .catalogo import DOMINIOS, _palabras
+from .catalogo import DOMINIO_VALENCIA, _palabras, es_formulario_directo
 from extractor import clave
 from .web import PLATAFORMAS, SUFIJOS_ADMIN, url_autorizada
 
@@ -20,7 +20,7 @@ def relacionado(nombre, texto):
 
 def permitido(url):
     host = urlparse(url).hostname or ""
-    conocidos = (*DOMINIOS, *PLATAFORMAS, *SUFIJOS_ADMIN)
+    conocidos = (*DOMINIO_VALENCIA, *PLATAFORMAS, *SUFIJOS_ADMIN)
     return (any(host == d or host.endswith("." + d) for d in conocidos)
             and url_autorizada(url, frozenset({host})))
 
@@ -59,7 +59,8 @@ def campos_visibles(pagina, nombre, centro=None):
 def inspeccionar(nombre, url, *, centro=None):
     """Devuelve el destino, el nivel alcanzado y las etiquetas visibles de la inscripción."""
     destino = urlparse(url)
-    if (url_autorizada(url, DOMINIOS) and destino.path == "/apuntate-online/actividades.xhtml"):
+    if (es_formulario_directo(url) or
+            (url_autorizada(url, DOMINIO_VALENCIA) and destino.path == "/apuntate-online/actividades.xhtml")):
         return url, "listado_municipal", ()
     if not permitido(url):
         return url, "solo_pagina", ()

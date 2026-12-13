@@ -13,7 +13,7 @@ URL = "https://www.circowonderland.example/entradas"
 
 
 def test_solo_las_fuentes_seleccionadas_son_dominios_preferidos():
-    assert dominios_seleccionados() == frozenset({"www.valencia.es"})
+    assert dominios_seleccionados() == frozenset({"www.valencia.es", "inscripciones.torrent.es"})
 
 
 class BETODoble:
