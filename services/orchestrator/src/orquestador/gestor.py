@@ -137,6 +137,7 @@ class Sesion:
     ubicacion_preguntada: bool = False
     intentos_ubicacion: int = 0
     motivo_previo: str | None = None  # motivo de la última respuesta
+    tema: str | None = None  # actividad de la que se habla, para recordarla en las respuestas
 
     @property
     def recogiendo_datos(self) -> bool:
@@ -175,15 +176,25 @@ class Respuesta:
         return dato
 
 
-# Respuestas que terminan en «¿Quieres buscar otra actividad?».
+SALUDO = re.compile(r"(?:(?:hola|holi|buenas|buenos dias|buenas tardes|buenas noches|hey|oye|que tal|"
+                    r"como estas|como esta|como te va|como va|que hay|saludos|puentevoz)\s*)+")
+
+
+def es_saludo(texto: str) -> bool:
+    return bool(SALUDO.fullmatch(normalizar_respuesta(texto)))
+
+
+# Respuestas que terminan en «¿Buscamos otra?».
 OFRECE_OTRA = frozenset({"plazo_cerrado", "plazo_no_abierto", "fuera_de_cobertura"})
 LUGAR = frozenset({"municipio", "centro_id", "centro", "codigo_postal", "barrio"})
 MESES_TEXTO = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
                "septiembre", "octubre", "noviembre", "diciembre")
 
 
-def fecha_en_texto(d: date) -> str:
-    return f"{d.day} de {MESES_TEXTO[d.month - 1]} de {d.year}"
+def fecha_en_texto(d: date, hoy: date | None = None) -> str:
+    """«25 de mayo»; el año solo si no es el actual («10 de enero de 2027»)."""
+    texto = f"{d.day} de {MESES_TEXTO[d.month - 1]}"
+    return texto if hoy is not None and d.year == hoy.year else f"{texto} de {d.year}"
 
 
 # En búsqueda abierta, la intención no debe cambiar por la redacción del último error.
@@ -383,7 +394,7 @@ class Orquestador:
         texto = para_voz(texto_usuario if texto_usuario is not None else texto,
                          motivo, siguiente, s.estado.value, s.intentos_dialogo,
                          pendiente=bool(s.apertura_municipal), bloqueado=bool(s.bloqueo_municipal),
-                         detallado=detallado)
+                         detallado=detallado, tema=s.tema)
         s.pregunta = texto
         confirmados = tuple(etiqueta for etiqueta in s.campos_formulario
                             if Orquestador._campo_por_etiqueta(etiqueta) in s.datos)
@@ -423,7 +434,7 @@ class Orquestador:
         if s.estado == Estado.ESPERA_ACEPTACION and s.propuesta and s.propuesta.tramite:
             texto = f"¿Quieres que te muestre la página de {s.propuesta.nombre}? Puedes decir sí, no, o pedir otra cosa."
         elif s.estado == Estado.ESPERA_ACEPTACION and s.propuesta:
-            texto = f"¿Te interesa {s.propuesta.nombre}? Puedes decir sí, no, o pedir otra actividad."
+            texto = f"¿Te interesa {s.propuesta.nombre}? Dime sí o no."
         elif s.estado == Estado.ESPERA_PREFERENCIA:
             texto = "¿Qué actividad, centro u horario te interesaría? Puedes cambiar la búsqueda."
         elif s.estado == Estado.ACTIVIDAD_ACEPTADA:
@@ -476,6 +487,7 @@ class Orquestador:
             logger.exception("Error en el recomendador (sesión %s)", s.id)
             return self._responder(s, "No he podido consultar las actividades. Puedes repetir o cancelar.",
                                    "error_recomendador")
+        s.tema = self._tema(s, resultado)
         if resultado.propuesta is None:
             texto = ("No he encontrado un resultado que pueda verificar para esa petición. "
                      "Puedes cambiar alguna preferencia o pedirme otra cosa.")
@@ -499,33 +511,41 @@ class Orquestador:
             if (municipio and municipio != ubicacion.VALENCIA
                     and resultado.motivo in ("sin_referencia", "sin_oferta_disponible", "mejor_tipo_no_disponible")):
                 return self._responder(s, texto, "fuera_de_cobertura", detallado=True, texto_usuario=(
-                    f"No he encontrado esa actividad en {municipio}. De momento solo tengo las actividades "
-                    "municipales de València. Si quieres que busque allí, di «en Valencia»."))
+                    f"En {municipio} no tengo actividades. Solo tengo las de València. ¿Busco allí?"))
             return self._responder(s, texto, resultado.motivo)
         return self._ofrecer_propuesta(s, resultado.propuesta)
 
-    @staticmethod
-    def _texto_plazo(motivo: str, detalle: dict[str, Any]) -> str:
-        nombres = [f"«{n}»" for n in detalle.get("nombres", [])][:3]
-        lista = (", ".join(nombres[:-1]) + " y " + nombres[-1]) if len(nombres) > 1 else "".join(nombres)
+    def _tema(self, s: Sesion, resultado: ResultadoBusqueda) -> str | None:
+        """Nombre corto de la actividad buscada, para recordarla si una frase posterior falla."""
+        if resultado.propuesta is not None:
+            return resultado.propuesta.nombre
+        if resultado.detalle and resultado.detalle.get("nombres"):
+            return resultado.detalle["nombres"][0]
+        nombra = getattr(self.recomendador, "nombra_actividad", None)
         try:
-            fecha = fecha_en_texto(date.fromisoformat(detalle["fecha"]))
+            return nombra(s.peticion) if nombra and s.peticion else None
+        except Exception:
+            return None
+
+    def _texto_plazo(self, motivo: str, detalle: dict[str, Any]) -> str:
+        # Frases cortas: pensadas para escucharse, sobre todo por personas mayores.
+        nombres = detalle.get("nombres", [])[:2]
+        lista = " y ".join(nombres) or "Esa actividad"
+        try:
+            fecha = fecha_en_texto(date.fromisoformat(detalle["fecha"]), self.reloj())
         except (KeyError, ValueError):
             fecha = None
         if motivo == "plazo_cerrado":
-            cuando = f"terminó el {fecha}" if fecha else "ya ha terminado"
-            return (f"He encontrado {lista or 'esa actividad'}, pero el plazo de inscripción {cuando}. "
-                    "¿Quieres buscar otra actividad?")
-        cuando = f"empieza el {fecha}" if fecha else "aún no ha empezado"
-        return (f"He encontrado {lista or 'esa actividad'}, pero el plazo de inscripción {cuando}. "
-                "¿Quieres buscar otra que esté abierta?")
+            cuando = f"cerró el {fecha}" if fecha else "ya cerró"
+            return f"La inscripción de {lista} {cuando}. ¿Buscamos otra?"
+        cuando = f"abre el {fecha}" if fecha else "aún no ha abierto"
+        return f"La inscripción de {lista} {cuando}. ¿Buscamos otra?"
 
     def _preguntar_ubicacion(self, s: Sesion) -> Respuesta:
         s.estado = Estado.ESPERA_UBICACION
         s.ubicacion_preguntada = True
         s.intentos_ubicacion = 0
-        return self._responder(s, "Para buscarte lo más cerca posible, ¿cuál es tu código postal o tu barrio? "
-                                  "Por ejemplo: 46015, Benimaclet o Paterna. Si te da igual, dímelo.",
+        return self._responder(s, "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
                                "pedir_ubicacion")
 
     def _recibir_ubicacion(self, s: Sesion, texto: str) -> Respuesta:
@@ -540,9 +560,8 @@ class Orquestador:
         if s.intentos_ubicacion >= 2:
             # No insistir: se busca sin ubicación.
             return self._buscar(s)
-        return self._responder(s, "No he entendido el lugar. Dime tu código postal, por ejemplo 46015, "
-                                  "o el nombre de tu barrio o ciudad. Si te da igual, dímelo.",
-                               "ubicacion_no_entendida")
+        return self._responder(s, "No te he entendido. Dime tu barrio, por ejemplo Benimaclet, "
+                                  "o tu código postal.", "ubicacion_no_entendida")
 
     def _preguntar_candidata(self, s: Sesion, candidata: Propuesta) -> Respuesta:
         return self._responder(s, "No he podido identificar la actividad con seguridad.",
@@ -557,13 +576,13 @@ class Orquestador:
         if pedido and p.centro and ubicacion.clave(pedido) != ubicacion.clave(p.centro) and not p.tramite:
             # Pidió un barrio concreto y no hay esa actividad allí: decirlo antes de proponer otro centro.
             return self._responder(s, f"Te propongo {p.nombre}{lugar}. ¿Te gustaría apuntarte?",
-                                   texto_usuario=f"No hay {p.nombre} en {pedido}. La más cercana es en "
+                                   texto_usuario=f"En {pedido} no hay {p.nombre}. La más cercana está en "
                                                  f"{p.centro}. ¿Te interesa?", detallado=True)
         if p.tramite:
             return self._responder(s, f"He encontrado la página oficial de {p.nombre}. ¿Quieres que te la muestre?")
         return self._responder(s, f"Te propongo {p.nombre}{lugar}. ¿Te gustaría apuntarte?",
                                texto_usuario=("Vale, era esa. ¿Quieres ver cómo apuntarte?" if identificada
-                                              else f"He encontrado esta opción: {p.nombre}{lugar}. ¿Te interesa?"))
+                                              else f"Tengo {p.nombre}{lugar}. ¿Te interesa?"))
 
     def _rechazar(self, s: Sesion) -> Respuesta:
         if s.propuesta:
@@ -592,7 +611,7 @@ class Orquestador:
                 # (si no, la sesión quedaría atascada en "actividad aceptada").
                 s.propuesta = None
                 s.estado = Estado.ESPERA_PREFERENCIA
-                return self._responder(s, "Has elegido la actividad, pero no he podido verificar su portal de inscripción. No se ha enviado ninguna solicitud.",
+                return self._responder(s, "No he podido comprobar su página de inscripción. No he enviado nada.",
                                        localizacion.motivo)
             s.url_portal = localizacion.url
             s.estado = Estado.PORTAL_LOCALIZADO
@@ -924,6 +943,10 @@ class Orquestador:
             return self._borrar_datos(s)
         if s.estado == Estado.ESPERA_UBICACION:
             return self._recibir_ubicacion(s, texto)
+        if s.estado in (Estado.INICIO, Estado.ESPERA_PREFERENCIA) and es_saludo(texto):
+            pregunta = f"¿Seguimos con {s.tema}?" if s.tema else "¿Qué actividad te gustaría hacer?"
+            cortesia = "Muy bien, gracias. " if re.search(r"\bcomo (estas|esta|te va)\b", normalizar_respuesta(texto)) else ""
+            return self._responder(s, f"¡Hola! {cortesia}{pregunta}", "saludo")
         if (self.preguntar_ubicacion and s.peticion and s.candidata_aclaracion is None
                 and s.estado in (Estado.ESPERA_PREFERENCIA, Estado.ESPERA_ACEPTACION)):
             lugar = ubicacion.solo_lugar(texto)
@@ -936,8 +959,12 @@ class Orquestador:
         if (s.estado == Estado.ESPERA_PREFERENCIA and s.candidata_aclaracion is None and s.motivo_previo in OFRECE_OTRA
                 and normalizar_respuesta(texto) in AFIRMATIVAS | {"vale", "claro", "venga", "bueno", "si vale", "vale si"}):
             # «Sí» a «¿Quieres buscar otra actividad?»: falta saber cuál.
-            return self._responder(s, "Vale. ¿Qué otra actividad te gustaría hacer? Por ejemplo: ajedrez, "
-                                      "informática o taichí.", "pedir_otra_actividad")
+            if s.motivo_previo == "fuera_de_cobertura":
+                # «¿Busco allí?» → sí: misma petición en València.
+                s.ubicacion = {"municipio": ubicacion.VALENCIA}
+                return self._buscar(s)
+            return self._responder(s, "Vale. ¿Qué otra actividad quieres? Por ejemplo, ajedrez o yoga.",
+                                   "pedir_otra_actividad")
         if s.estado == Estado.ESPERA_PREFERENCIA and s.candidata_aclaracion is not None:
             candidata = s.candidata_aclaracion
             if (literal in AFIRMATIVAS | NEGATIVAS and revision_vista is not None

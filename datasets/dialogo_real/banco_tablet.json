@@ -102,7 +102,7 @@
     {
      "dice": "Y en campanar.",
      "esperado": {
-      "contiene": "No hay Acuarela en Campanar",
+      "contiene": "En Campanar no hay Acuarela",
       "centro": "Benimaclet"
      }
     }
@@ -417,7 +417,7 @@
      "dice": "me da igual",
      "esperado": {
       "motivo": "plazo_cerrado",
-      "contiene": "1 de diciembre de 2026"
+      "contiene": "1 de diciembre"
      }
     }
    ]
@@ -500,7 +500,7 @@
      "dice": "46015",
      "esperado": {
       "motivo": "plazo_cerrado",
-      "contiene": "25 de mayo de 2026"
+      "contiene": "25 de mayo"
      }
     },
     {
@@ -573,7 +573,6 @@
    "categoria": "contexto",
    "origen": "tablet-1",
    "eventos_prueba": true,
-   "conocido": "falla",
    "turnos": [
     {
      "dice": "Quiero hacer acuarela.",
@@ -601,14 +600,13 @@
    "id": "saludo",
    "categoria": "conversacion",
    "origen": "tablet-0",
-   "conocido": "falla",
    "turnos": [
     {
      "dice": "Hola, ¿cómo estás?",
      "esperado": {
       "motivo": "saludo"
      },
-     "nota": "Hoy responde «Con eso no puedo ayudarte»; ideal: saludar y ofrecer ayuda"
+     "nota": "Antes respondía «Con eso no puedo ayudarte»"
     }
    ]
   }

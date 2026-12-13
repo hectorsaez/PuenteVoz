@@ -41,7 +41,7 @@ def test_referencia_ambigua_pide_un_objeto_concreto_sin_buscar():
 def test_duda_del_modelo_sigue_pidiendo_reformular_en_vez_de_rechazar():
     g = Orquestador(ClasificadorDePrueba("solicitar_actividad", .55), NoBuscar())
     r = g.procesar(g.crear_sesion(), "Lo que decías antes.")
-    assert r.motivo == "confianza_insuficiente" and "nombre de la actividad o del trámite" in r.texto
+    assert r.motivo == "confianza_insuficiente" and "actividad o trámite" in r.texto
 
 
 def test_silencio_no_se_envia_al_clasificador():

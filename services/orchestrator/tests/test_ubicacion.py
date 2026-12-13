@@ -102,13 +102,13 @@ class RecomendadorPlazo(RecomendadorDoble):
 
 class PruebasMensajePlazo(unittest.TestCase):
     def test_dice_que_actividad_y_cuando_cerro(self):
-        gestor = Orquestador(ClasificadorDoble(), RecomendadorPlazo())
+        gestor = Orquestador(ClasificadorDoble(), RecomendadorPlazo(), reloj=lambda: HOY)
         s = gestor.crear_sesion()
         for _ in range(2):  # también al repetir la petición
             r = gestor.procesar(s, "Quiero apuntarme a un taller de pintura")
             self.assertEqual(r.motivo, "plazo_cerrado")
-            self.assertEqual(r.texto, "He encontrado «Pintura al óleo» y «Pintura sobre tela», pero el plazo "
-                                      "de inscripción terminó el 25 de mayo de 2026. ¿Quieres buscar otra actividad?")
+            self.assertEqual(r.texto, "La inscripción de Pintura al óleo y Pintura sobre tela cerró el "
+                                      "25 de mayo. ¿Buscamos otra?")
 
 
 def taller(id_, tipo, nombre, cp, limite="2026-05-25", estado="cerrada"):
@@ -193,7 +193,7 @@ class PruebasPruebaTablet(unittest.TestCase):
         r = gestor.procesar(s, "Y en Campanar.")
         self.assertEqual(recomendador.llamadas[-1][1]["barrio"], "Campanar")
         # El doble propone en Patraix: debe decir que en Campanar no hay.
-        self.assertEqual(r.texto, "No hay Yoga en Campanar. La más cercana es en Patraix. ¿Te interesa?")
+        self.assertEqual(r.texto, "En Campanar no hay Yoga. La más cercana está en Patraix. ¿Te interesa?")
 
     def test_si_tras_plazo_pide_otra_actividad(self):
         gestor = Orquestador(ClasificadorDoble(), RecomendadorPlazo())
@@ -237,3 +237,43 @@ class PruebasSegundaPruebaTablet(unittest.TestCase):
         self.assertIsNone(solo_lugar("Y en Benímarcab."))
         for t in ("Informática.", "Senderismo", "Sí.", "pues no sé qué decirte"):
             self.assertIsNone(solo_lugar(t), t)
+
+
+class PruebasRespuestasCortas(unittest.TestCase):
+    def setUp(self):
+        self.clasificador = ClasificadorDoble()
+        self.recomendador = RecomendadorDoble()
+        self.gestor = Orquestador(self.clasificador, self.recomendador, preguntar_ubicacion=True,
+                                  reloj=lambda: HOY)
+        self.s = self.gestor.crear_sesion()
+
+    def test_saludo(self):
+        r = self.gestor.procesar(self.s, "Hola, ¿cómo estás?")
+        self.assertEqual(r.motivo, "saludo")
+        self.assertEqual(r.texto, "¡Hola! Muy bien, gracias. ¿Qué actividad te gustaría hacer?")
+        self.assertEqual(self.gestor.procesar(self.s, "Buenos días").texto, "¡Hola! ¿Qué actividad te gustaría hacer?")
+
+    def test_reparacion_recuerda_el_tema(self):
+        from orquestador.gestor import Prediccion
+        self.recomendador.abierta = False
+        self.gestor.procesar(self.s, "Quiero hacer yoga")
+        self.gestor.procesar(self.s, "me da igual")
+        self.s.tema = "Yoga"  # el doble no sabe nombrar actividades
+        self.clasificador.prediccion = Prediccion("intencion_desconocida", .4)
+        r = self.gestor.procesar(self.s, "sin de ritmo")
+        self.assertIn("Seguimos con Yoga", r.texto)
+
+    def test_si_tras_fuera_de_cobertura_busca_en_valencia(self):
+        self.recomendador.abierta = False
+        self.gestor.procesar(self.s, "Quiero hacer yoga")
+        r = self.gestor.procesar(self.s, "Paterna")
+        self.assertEqual(r.texto, "En Paterna no tengo actividades. Solo tengo las de València. ¿Busco allí?")
+        self.recomendador.abierta = True
+        r = self.gestor.procesar(self.s, "Sí")
+        self.assertEqual(self.recomendador.llamadas[-1][1], {"municipio": "València"})
+        self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
+
+    def test_fecha_sin_anyo_si_es_el_actual(self):
+        from orquestador.gestor import fecha_en_texto
+        self.assertEqual(fecha_en_texto(date(2026, 5, 25), HOY), "25 de mayo")
+        self.assertEqual(fecha_en_texto(date(2027, 1, 10), HOY), "10 de enero de 2027")
