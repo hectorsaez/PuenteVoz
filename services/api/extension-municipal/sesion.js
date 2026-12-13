@@ -3,6 +3,14 @@ const portal = "https://www.valencia.es/apuntate-online/";
 const listado = new URL("actividades.xhtml", portal);
 const trabajos = extensionMunicipal.storage.session;
 
+function portalDirecto(url) {
+  if (url.search || url.hash || url.username || url.password) return false;
+  return (url.origin === "https://inscripciones.torrent.es" && /^\/events\/[a-z0-9-]+\/?$/.test(url.pathname))
+    || (url.origin === "https://auca.es" &&
+        /^\/formulario-online-de-preinscripcion-actividades-para-personas-mayores-xirivella-\d{4}-\d{4}\/?$/.test(url.pathname))
+    || (url.origin === "https://saludaalsol.com" && /^\/clases\/?$/.test(url.pathname));
+}
+
 async function retirar(id) {
   const clave = String(id);
   const trabajo = (await trabajos.get(clave))[clave];
@@ -34,13 +42,14 @@ async function mensaje(msg, emisor) {
   if (msg.tipo === "abrir" && origen.protocol === "http:" && origen.pathname === "/" &&
       ["localhost", "127.0.0.1"].includes(origen.hostname)) {
     const destino = new URL(msg.url);
-    if (destino.origin !== listado.origin || destino.pathname !== listado.pathname ||
+    const directo = portalDirecto(destino);
+    if ((!directo && (destino.origin !== listado.origin || destino.pathname !== listado.pathname)) ||
         typeof msg.nombre !== "string" || !msg.nombre.trim() ||
         typeof msg.apertura !== "string" || !/^[a-f0-9-]{36}$/.test(msg.apertura)) return null;
     const tab = await extensionMunicipal.tabs.create({url: "about:blank", active: false});
     const centro = typeof msg.centro === "string" ? msg.centro.trim().slice(0, 150) : "";
     const trabajo = {origen: emisor.tab.id, nombre: msg.nombre.slice(0, 250), centro,
-      apertura: msg.apertura, enviada: false};
+      apertura: msg.apertura, enviada: directo, destinoDirecto: directo ? destino.href : null};
     try {
       await trabajos.set({[tab.id]: trabajo});
       await extensionMunicipal.tabs.update(tab.id, {url: destino.href});
@@ -83,12 +92,22 @@ async function mensaje(msg, emisor) {
     if (propia && msg.tipo === "cerrar") await retirar(Number(propia[0]));
     return null;
   }
-  if (origen.origin !== listado.origin || !origen.pathname.startsWith("/apuntate-online/")) return null;
-  const coincidencia = await trabajoMunicipal(emisor, msg.tipo);
+  const directo = portalDirecto(origen);
+  if (!directo && (origen.origin !== listado.origin || !origen.pathname.startsWith("/apuntate-online/"))) return null;
+  let coincidencia;
+  if (directo) {
+    const id = String(emisor.tab.id);
+    const trabajo = (await trabajos.get(id))[id];
+    if (trabajo?.destinoDirecto !== origen.href || !["actividad", "resultado"].includes(msg.tipo)) return null;
+    coincidencia = {id, trabajo};
+  } else {
+    coincidencia = await trabajoMunicipal(emisor, msg.tipo);
+    if (coincidencia?.trabajo.destinoDirecto) return null;
+  }
   if (!coincidencia) return null;
   const {id, trabajo} = coincidencia;
   if (msg.tipo === "actividad") return {nombre: trabajo.nombre, centro: trabajo.centro,
-    enviada: trabajo.enviada, continuada: trabajo.continuada};
+    enviada: trabajo.enviada, continuada: trabajo.continuada, directo};
   if (msg.tipo === "entrada" && !trabajo.enviada && origen.pathname === listado.pathname) {
     trabajo.enviada = true;
     await trabajos.set({[id]: trabajo});
@@ -119,11 +138,16 @@ async function mensaje(msg, emisor) {
   }
   if (msg.tipo === "resultado" && Array.isArray(msg.campos)) {
     const campos = trabajo.enviada
-      ? msg.campos.filter(c => typeof c === "string" && c.length <= 100).slice(0, 40) : [];
+      ? msg.campos.filter(c => typeof c === "string" ? c.length <= 100 : c &&
+        typeof c.etiqueta === "string" && c.etiqueta.length <= 100 &&
+        ["text", "email", "tel", "number", "date", "textarea", "select", "checkbox", "radio", "file"].includes(c.tipo))
+        .slice(0, 40).map(c => typeof c === "string" ? c : {etiqueta: c.etiqueta, tipo: c.tipo}) : [];
     // Un temporizador del listado no debe cancelar una solicitud ya abierta en su hija.
     if (!campos.length && trabajo.hija != null && trabajo.hija !== emisor.tab.id) return null;
     await retirar(Number(id));
-    await extensionMunicipal.tabs.sendMessage(trabajo.origen, {tipo: "formulario", apertura: trabajo.apertura, campos}).catch(() => {});
+    const fallo = !campos.length && (msg.fallo === "portal_sin_respuesta" ? msg.fallo : "campos_no_verificados");
+    await extensionMunicipal.tabs.sendMessage(trabajo.origen, {tipo: "formulario", apertura: trabajo.apertura, campos,
+      ...(fallo ? {fallo} : {})}).catch(() => {});
   }
   return null;
 }

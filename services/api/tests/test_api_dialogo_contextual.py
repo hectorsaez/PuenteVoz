@@ -64,10 +64,11 @@ def dialogo():
             cabeceras = {"x-puentevoz-revision": str(revision)} if revision is not None else None
             return cliente.post(ruta + "/audio", content=texto.encode(), headers=cabeceras).raise_for_status().json()["respuesta"]
 
-        def muestra_formulario(apertura, campos=None):
+        def muestra_formulario(apertura, campos=None, fallo=None):
             return cliente.post(ruta + "/formulario-municipal", json={
                 "apertura": apertura,
                 "campos": ["Nombre*", "Primer apellido*", "Nacionalidad"] if campos is None else campos,
+                "fallo": fallo,
             }).raise_for_status().json()
 
         yield di, muestra_formulario, catalogo.peticiones
@@ -76,6 +77,35 @@ def dialogo():
 def elige_circo(di):
     assert di("Quiero ir al circo.")["estado"] == "espera_aceptacion"
     assert di("Sí.")["motivo"] == "listado_municipal"
+
+
+@pytest.mark.parametrize(("fallo", "frase"), [
+    ("extension_no_disponible", "Revisa su permiso"),
+    ("portal_sin_respuesta", "una vez más"),
+    ("campos_no_verificados", "¿Buscamos otra actividad?"),
+])
+def test_fallos_del_formulario_tienen_una_salida_sin_reabrir(dialogo, fallo, frase):
+    di, muestra, _ = dialogo
+    elige_circo(di)
+    di("Abre el formulario")
+    apertura = di("Sí")
+    respuesta = muestra(apertura["apertura_municipal"], [], fallo)
+    assert respuesta["motivo"] == fallo and frase in respuesta["texto"]
+    assert respuesta["apertura_municipal"] is None and respuesta["siguiente_modulo"] is None
+    assert respuesta["url_portal"] is None
+    if fallo == "portal_sin_respuesta":
+        tardio = di("Sí", revision=apertura["revision"])
+        assert tardio["apertura_municipal"] is None
+        reintento = di("Sí", revision=tardio["revision"])
+        assert reintento["apertura_municipal"] != apertura["apertura_municipal"]
+        agotado = muestra(reintento["apertura_municipal"], [], fallo)
+        assert "¿Buscamos otra actividad?" in agotado["texto"]
+        assert di("Abre el formulario")["apertura_municipal"] is None
+    elif fallo == "extension_no_disponible":
+        assert di("Sí")["apertura_municipal"] is None
+    salida = di("Busquemos otra actividad")
+    assert salida["estado"] == "espera_preferencia"
+    assert salida["apertura_municipal"] is None
 
 
 def test_pide_repetir_el_nombre_de_la_actividad_y_recupera_la_busqueda(dialogo):

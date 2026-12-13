@@ -53,6 +53,73 @@ test("abre solo la ficha del circo entre varias actividades", async () => {
   await abrir(botones);
   assert.deepEqual(botones.map(b => b.pulsaciones), [0, 1]);
 });
+
+test("lee la ficha pública de Torrent y conserva las marcas de los campos", async () => {
+  const mensajes = [];
+  const opcion = etiqueta => ({getClientRects: () => [1], innerText: etiqueta,
+    getAttribute: () => null, click() { assert.fail("La lectura no pulsa controles"); }});
+  const campo = (etiqueta, type = "text", obligatorio = false, aria = false) => ({
+    type, required: obligatorio, labels: [opcion(etiqueta)], closest: () => null,
+    getAttribute: atributo => aria && atributo === "aria-required" ? "true" : null
+  });
+  const formulario = {innerText: "Formulario de registro", closest: () => null,
+    querySelector: () => null, querySelectorAll: () => [
+      campo("Nombre *"), campo("DNI", "text", true), campo("Código postal", "text", false, true),
+      campo("Consentimiento", "checkbox"), campo("Términos", "checkbox", true)
+    ]};
+  const documento = {
+    "h1,h2,h3,h4": [opcion("DONA. Comunicación y gestión de conflictos")],
+    "a[href],button": [opcion("Reservar ahora")],
+    "form": [formulario]
+  };
+  const contexto = {
+    location: {origin: "https://inscripciones.torrent.es"},
+    document: {querySelectorAll: selector => documento[selector] || []},
+    getComputedStyle: () => ({visibility: "visible"}),
+    chrome: {runtime: {sendMessage: async msg => {
+      mensajes.push(msg);
+      if (msg.tipo === "actividad") return {directo: true, nombre: "Comunicación y gestión de conflictos"};
+    }}}
+  };
+  await vm.runInNewContext(codigo, contexto);
+  assert.deepEqual(Array.from(mensajes.at(-1).campos, c => c.etiqueta), ["Nombre *", "DNI *", "Código postal *", "Términos *"]);
+  assert.equal(mensajes.at(-1).campos.at(-1).tipo, "checkbox");
+  documento["a[href],button"] = [];
+  await vm.runInNewContext(codigo, {...contexto});
+  assert.deepEqual(Array.from(mensajes.at(-1).campos, c => c.etiqueta ?? c), []);
+});
+
+test("lee la solicitud de yoga y omite controles de contacto ajenos", async () => {
+  const visible = {getClientRects: () => [1]};
+  const campo = (tagName, type, placeholder, required = false) => ({
+    ...visible, tagName, type, required, closest: () => null,
+    getAttribute: nombre => nombre === "placeholder" ? placeholder : null,
+    get value() { assert.fail("La lectura solo usa etiquetas"); }
+  });
+  const formulario = campos => ({
+    ...visible, closest: () => null, querySelector: () => null, querySelectorAll: () => campos
+  });
+  const formularios = [
+    formulario([campo("INPUT", "text", "Nombre"), campo("INPUT", "email", "Email")]),
+    formulario([
+      campo("INPUT", "text", "Nombre", true), campo("INPUT", "tel", "Móvil", true),
+      campo("TEXTAREA", "textarea", "¡Hola! Quiero probar una clase de yoga."),
+      campo("INPUT", "checkbox", "Publicidad"),
+    ])
+  ];
+  const mensajes = [];
+  await vm.runInNewContext(codigo, {
+    location: {origin: "https://saludaalsol.com"},
+    document: {querySelectorAll: selector => selector === "form" ? formularios :
+      [{...visible, innerText: "¿QUIERES PROBAR UNA CLASE?"}]},
+    getComputedStyle: () => ({visibility: "visible"}),
+    chrome: {runtime: {sendMessage: async msg => {
+      mensajes.push(msg);
+      if (msg.tipo === "actividad") return {directo: true, nombre: "Clase de prueba de yoga"};
+    }}}
+  });
+  assert.deepEqual(Array.from(mensajes.at(-1).campos, c => c.etiqueta ?? c), ["Nombre *", "Móvil *", "Mensaje"]);
+});
 test("dos fichas coincidentes requieren intervención", async () => {
   const botones = [boton(0, "Navidad - Circo"), boton(1, "Circo Wonderland")];
   await abrir(botones);
@@ -69,13 +136,13 @@ test("solo devuelve un formulario con el centro elegido", async () => {
   const incorrecto = await abrir([], {...ficha, actividad: "Yoga\nCentro: Nou Benicalap"});
   const correcto = await abrir([], {...ficha, actividad: "Yoga\nCentro: Benicalap"});
   assert.equal(incorrecto.some(m => m.tipo === "resultado"), false);
-  assert.deepEqual(Array.from(correcto.find(m => m.tipo === "resultado").campos), ["Nombre*", "Teléfono*"]);
+  assert.deepEqual(Array.from(correcto.find(m => m.tipo === "resultado").campos, c => c.etiqueta ?? c), ["Nombre*", "Teléfono*"]);
 });
 test("devuelve etiquetas de la solicitud confirmada y omite contraseñas", async () => {
   const mensajes = await abrir([], {enviada: true, actividad: "Navidad - Circo", titulo: "Solicitud avanzada de inscripción",
     campos: [["Nombre*", "text"], ["Teléfono*", "text"], ["Contraseña", "password"]]});
   const resultado = mensajes.find(m => m.tipo === "resultado");
-  assert.deepEqual(Array.from(resultado.campos), ["Nombre*", "Teléfono*"]);
+  assert.deepEqual(Array.from(resultado.campos, c => c.etiqueta ?? c), ["Nombre*", "Teléfono*"]);
 });
 test("no confunde los campos del listado o de otro evento con la solicitud", async () => {
   const mensajes = await abrir([], {enviada: true, actividad: "Celebración de San Donís", titulo: "Solicitud avanzada de inscripción",
@@ -121,7 +188,7 @@ test("devuelve la solicitud a la pestaña de PuenteVoz sin activar el portal", a
   assert.equal(pestañas.at(-1), 20);
   assert.equal(resultados[0][0], 10);
   assert.equal(resultados[0][1].apertura, apertura);
-  assert.deepEqual(Array.from(resultados[0][1].campos), ["Nombre"]);
+  assert.deepEqual(Array.from(resultados[0][1].campos, c => c.etiqueta ?? c), ["Nombre"]);
 
   const destino = "https://www.valencia.es/apuntate-online/solicitud.xhtml";
   assert.equal(await llamada({tipo: "abrir", apertura, nombre: "Circo", url: portal}, 10, app), true);
@@ -141,22 +208,30 @@ test("devuelve la solicitud a la pestaña de PuenteVoz sin activar el portal", a
   assert.equal(await llamada({tipo: "enfocar", apertura}, 10, "https://otro.example/"), null);
   assert.equal(await llamada({tipo: "enfocar", apertura}, 10, app), true);
   await llamada({tipo: "resultado", campos: ["Nombre", "Correo electrónico"]}, 30, destino, 20);
-  assert.deepEqual(Array.from(resultados[2][1].campos), ["Nombre", "Correo electrónico"]);
+  assert.deepEqual(Array.from(resultados[2][1].campos, c => c.etiqueta ?? c), ["Nombre", "Correo electrónico"]);
   assert.deepEqual(pestañas.slice(-2), [20, 30]);
+
+  const torrent = "https://inscripciones.torrent.es/events/dona-comunicacion-y-gestion-de-conflictos/";
+  assert.equal(await llamada({tipo: "abrir", apertura, nombre: "Charla de Torrent", url: torrent}, 10, app), true);
+  assert.equal((await llamada({tipo: "actividad"}, 20, torrent)).directo, true);
+  assert.equal(await llamada({tipo: "continuar"}, 20, torrent), null);
+  assert.equal(await llamada({tipo: "actividad"}, 20, "https://inscripciones.torrent.es/events/otra-ficha/"), null);
+  await llamada({tipo: "resultado", campos: ["Nombre *"]}, 20, torrent);
+  assert.deepEqual(Array.from(resultados[3][1].campos, c => c.etiqueta ?? c), ["Nombre *"]);
 });
 
 test("recupera un formulario con identidad en su propio contenedor y etiquetas junto al campo", async () => {
   const mensajes = await abrir([], {enviada: true, actividad: "", titulo: "Solicitud avanzada de inscripción",
     contextoFormulario: "Celebración de Navidad - circo Wonderland",
     campos: [["Nombre*", "text"], ["Teléfono*", "text", "columna"]]});
-  assert.deepEqual(Array.from(mensajes.find(m => m.tipo === "resultado").campos), ["Nombre*", "Teléfono*"]);
+  assert.deepEqual(Array.from(mensajes.find(m => m.tipo === "resultado").campos, c => c.etiqueta ?? c), ["Nombre*", "Teléfono*"]);
 });
 
 test("lee la solicitud cuando la actividad está en el panel pero fuera del formulario", async () => {
   const configuracion = {enviada: true, actividad: "", titulo: "Solicitud avanzada de inscripción",
     contextoPanel: "Celebración de Navidad - circo Wonderland", campos: [["Nombre*", "text"], ["Teléfono*", "text", "columna"]]};
   const resultado = (await abrir([], configuracion)).find(m => m.tipo === "resultado");
-  assert.deepEqual(Array.from(resultado.campos), ["Nombre*", "Teléfono*"]);
+  assert.deepEqual(Array.from(resultado.campos, c => c.etiqueta ?? c), ["Nombre*", "Teléfono*"]);
   const ajeno = await abrir([], {...configuracion, contextoPanel:"Celebración de San Donís"});
   assert.equal(ajeno.some(m => m.tipo === "resultado"), false);
 });

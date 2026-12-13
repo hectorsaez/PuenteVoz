@@ -40,7 +40,7 @@
     "url_fuente": {"type": ["string", "null"], "format": "uri"},
     "url_directorio": {"type": ["string", "null"], "format": "uri"},
     "url_tramite": {"type": ["string", "null"], "format": "uri"},
-    "tipo_tramite": {"enum": ["solicitud_inscripcion_online"]},
+    "tipo_tramite": {"enum": ["solicitud_inscripcion_online", "solicitud_clase_prueba", "consulta_plaza", "reserva_externa"]},
     "estado_inscripcion": {"enum": ["abierta", "proxima", "cerrada", "desconocida"]},
     "fecha_apertura_inscripcion": {"type": ["string", "null"], "format": "date"},
     "fecha_limite_inscripcion": {"type": ["string", "null"], "format": "date"},

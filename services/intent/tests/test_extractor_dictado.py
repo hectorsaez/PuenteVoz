@@ -1,7 +1,10 @@
 """Datos dictados por voz: formatos con los que Whisper suele devolver DNI, teléfono y correo."""
 
+from unittest.mock import Mock
+
 import pytest
 from extractor import Extractor
+from orquestador.dictado import ExtractorDictado
 
 E = Extractor()
 
@@ -67,3 +70,73 @@ def test_email_no_inventa_lo_que_no_se_dijo(dicho):
 ])
 def test_telefono_en_los_formatos_habituales(dicho):
     assert valor("telefono", dicho) == "612345678"
+
+
+@pytest.mark.parametrize("inicio", [
+    "Era el anterior. Me rectifico: apunta ",
+    "Antes te dije 623456789; me equivoqué. El bueno es ",
+])
+def test_dictado_contextual_resuelve_bloques_y_rectificaciones_sin_modelo(inicio):
+    inferir = Mock()
+    hibrido = ExtractorDictado(inferir)
+    resultado = hibrido.extraer(
+        inicio + "seiscientos doce, trescientos cuarenta y cinco, seiscientos setenta y ocho, gracias.",
+        "proporcionar_dato", campo_esperado="telefono",
+    )
+    assert resultado.datos == {"telefono": "612345678"}
+    assert resultado.requiere_confirmacion
+    inferir.assert_not_called()
+
+
+@pytest.mark.parametrize(("campo", "dicho"), [
+    ("telefono", "No uses el 612345678, prefiero saltarlo"),
+    ("telefono", "Mi código postal es 46010"),
+    ("telefono", "No estoy seguro, creo que es 612345678"),
+    ("telefono", "612345678 o 623456789"),
+    ("telefono", "Mi vecino me ha dictado el suyo: 612345678"),
+    ("telefono", "Quiero apuntarme a yoga"),
+    ("telefono", "61234567"),
+    ("dni", "12345678A"),
+    ("documento", "Mi número de documento es 12345678"),
+])
+def test_abstenciones_y_datos_invalidos_quedan_fuera_del_respaldo(campo, dicho):
+    inferir = Mock()
+    resultado = ExtractorDictado(inferir).extraer(dicho, "proporcionar_dato", campo_esperado=campo)
+    assert not resultado.datos
+    inferir.assert_not_called()
+
+
+@pytest.mark.parametrize("bruto", [
+    None, '{"telefono": null}', '{"telefono": 612345678}', '{"codigo_postal": "46010"}',
+    '{"telefono": "612345678", "telefono": "623456789"}', '{"telefono": "61234567"}',
+    'Respuesta: {"telefono": "612345678"}',
+])
+def test_el_respaldo_descarta_salidas_invalidas_o_de_otro_campo(bruto):
+    inferir = Mock(return_value=bruto)
+    dicho = "Un momento, ahora sí: 612345678."
+    resultado = ExtractorDictado(inferir).extraer(dicho, "proporcionar_dato", campo_esperado="telefono")
+    inferir.assert_called_once_with(dicho, "telefono")
+    assert not resultado.datos
+
+
+def test_dictado_conserva_dni_sin_letra_y_no_usa_el_modelo_para_preferencias():
+    inferir = Mock()
+    hibrido = ExtractorDictado(inferir)
+    assert hibrido.extraer("12345678", "proporcionar_dato", campo_esperado="dni").datos == {"dni": "12345678Z"}
+    assert "codigo_postal" in hibrido.extraer("código postal 46010", "proporcionar_preferencia").filtros
+    inferir.assert_not_called()
+
+
+@pytest.mark.parametrize(("campo", "dicho", "salida", "valor"), [
+    ("edad", "Un momento, ahora sí: setenta y dos", "72", 72),
+    ("localidad", "Un momento, ahora sí: Benetússer", "Benetússer", "Benetússer"),
+    ("direccion", "Un momento, ahora sí: calle Mayor número cinco", "Calle Mayor 5", "Calle Mayor 5"),
+    ("primer_apellido", "Un momento, ahora sí: González", "González", "González"),
+    ("preferencia_contacto", "Un momento, ahora sí: por correo", "email", "email"),
+    ("edad", "Un momento, ahora sí: ciento treinta", "130", None),
+])
+def test_nuextract_resuelve_y_valida_campos_fuera_del_banco(campo, dicho, salida, valor):
+    inferir = Mock(return_value='{"' + campo + '": "' + salida + '"}')
+    resultado = ExtractorDictado(inferir).extraer(dicho, "proporcionar_dato", campo_esperado=campo)
+    inferir.assert_called_once_with(dicho, campo)
+    assert resultado.datos.get(campo) == valor

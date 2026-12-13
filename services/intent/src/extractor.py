@@ -17,7 +17,7 @@ from geografia_valencia import (BARRIOS_POR_ALIAS, DISTRITOS_POR_ALIAS, DISTRITO
 INTENCIONES_ACTIVIDAD = {"solicitar_actividad", "proporcionar_preferencia"}
 INTENCIONES_DATOS = {"proporcionar_dato", "corregir_dato"}
 DATOS_ADMITIDOS = {
-    "nombre", "apellidos", "nombre_completo", "dni", "documento", "fecha_nacimiento", "edad",
+    "nombre", "apellidos", "primer_apellido", "segundo_apellido", "nombre_completo", "dni", "documento", "fecha_nacimiento", "edad",
     "telefono", "email", "direccion", "codigo_postal", "localidad", "provincia",
     "numero_plazas", "preferencia_contacto",
 }
@@ -62,6 +62,9 @@ CIUDADES = {
     "valencia": "València", "madrid": "Madrid", "alicante": "Alicante", "castellon": "Castellón",
     "barcelona": "Barcelona", "torrent": "Torrent", "gandia": "Gandía",
     "alboraya": "Alboraia", "alboraia": "Alboraia",
+    "xirivella": "Xirivella", "chirivella": "Xirivella",
+    "quart de poblet": "Quart de Poblet", "cuart de poblet": "Quart de Poblet",
+    "manises": "Manises", "burjassot": "Burjassot", "burjasot": "Burjassot",
 }
 PREFIJO_CP = r"(?:en (?:el )?)?(?:codigo postal|c\s*p) (?:de |es )?"
 DIGITO_DICTADO = r"(?:" + "|".join(NUMEROS) + r")"
@@ -130,7 +133,7 @@ def _fecha_literal(texto: str) -> date | None:
 
 def _quitar_prefijo(texto: str) -> str:
     return re.sub(
-        r"^(?:no\s*[,.:]\s*)?(?:(?:mis?\s+(?:nombre completo|nombre|apellidos|documento|numero de (?:telefono|documento)|dni|nie|"
+        r"^(?:no\s*[,.:]\s*)?(?:(?:mis?\s+(?:nombre completo|nombre|(?:primer|segundo) apellido|apellidos|documento|numero de (?:telefono|documento|plazas)|dni|nie|"
         r"fecha de nacimiento|telefono|movil|correo electronico|correo|email|direccion|"
         r"codigo postal|c\s*\.?\s*p\.?|localidad|provincia|edad)|el correcto|la correcta|el nuevo|la nueva)"
         r"\s+(?:es|son)\s+|me llamo\s+|naci el\s+|vivo en\s+|tengo\s+|"
@@ -167,10 +170,8 @@ def _letra_dni(numero: str) -> str:
     return LETRAS_DNI[int(numero) % 23]
 
 
-def _documento(texto: str, *, exigir_letra: bool = False) -> str | None:
-    """DNI/NIE dictado: acepta cifras con espacios, comas o puntos, cifras y letra dichas con palabras
-    («uno dos… zeta»), y un documento sin letra (se calcula; el usuario lo confirma al oírlo).
-    Una letra presente que no cuadra con las cifras se rechaza: es la comprobación contra errores de oído."""
+def documento_dictado(texto: str) -> tuple[str, str] | None:
+    """Separa las cifras y la letra oída de un DNI/NIE, sin corregir la letra."""
     fichas = []
     palabras = re.findall(r"[a-z0-9]+", normalizar(texto))
     i = 0
@@ -197,9 +198,15 @@ def _documento(texto: str, *, exigir_letra: bool = False) -> str | None:
             return None
     valor = "".join(fichas).upper()
     m = re.fullmatch(r"([0-9]{8}|[XYZ][0-9]{7})([A-Z]?)", valor)
-    if not m:
+    return (m[1], m[2]) if m else None
+
+
+def _documento(texto: str, *, exigir_letra: bool = False) -> str | None:
+    """Verifica la letra o la calcula para el DNI cuando el usuario no la dicta."""
+    partes = documento_dictado(texto)
+    if partes is None:
         return None
-    numero, letra = m.groups()
+    numero, letra = partes
     if exigir_letra and not letra:
         return None
     cifras = str("XYZ".index(numero[0])) + numero[1:] if numero[0] in "XYZ" else numero
@@ -301,7 +308,7 @@ class Extractor:
                 or rubro in {"si", "vale", "de acuerdo", "gracias", "correcto"}):
             return aclaracion("valor_ambiguo")
         valor: Any = None
-        if campo in {"nombre", "apellidos", "nombre_completo", "localidad", "provincia"}:
+        if campo in {"nombre", "apellidos", "primer_apellido", "segundo_apellido", "nombre_completo", "localidad", "provincia"}:
             palabras = original.split()
             minimo = 2 if campo == "nombre_completo" else 1
             maximo = {"nombre": 3, "apellidos": 5, "nombre_completo": 6}.get(campo, 5)

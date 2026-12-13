@@ -1,12 +1,14 @@
 """La API oculta el registro en los turnos de datos personales y borra los datos al cerrar la sesión."""
 
 from datetime import date
+from unittest.mock import Mock
 
 from extractor import Extractor
 from fastapi.testclient import TestClient
 
 from api import crear_app
 from api.depuracion import sensible
+from orquestador.dictado import ExtractorDictado
 from orquestador.gestor import Orquestador, Prediccion, Propuesta, ResultadoBusqueda, ResultadoLocalizacion
 
 CABECERAS = {"Authorization": "Bearer t"}
@@ -34,7 +36,68 @@ class Portal:
                                    ("Nombre completo", "DNI", "Teléfono", "Correo electrónico"))
 
 
-def test_el_registro_se_oculta_solo_mientras_se_dictan_datos_y_cerrar_la_sesion_los_borra():
+def test_nuextract_recibe_solo_el_turno_de_dictado_y_exige_confirmar_el_valor():
+    dicho = "Un momento, ahora sí: 612345678."
+    dichos = iter(["quiero renovar el dni", "sí", "sí", "sí autorizo", "Ana García López", "sí",
+                   "12345678Z", "sí", dicho, "sí"])
+    inferir = Mock(return_value='{"telefono": "612345678"}')
+    beto = Beto()
+    gestor = Orquestador(beto, Recomendador(), extractor=ExtractorDictado(inferir), localizador=Portal(),
+                         recoger_datos=True)
+    cli = TestClient(crear_app(lambda _: next(dichos), gestor, token="t", servir_web=False))
+    sid = cli.post("/api/sesiones", headers=CABECERAS).json()["sesion_id"]
+
+    def turno(intencion="intencion_desconocida"):
+        beto.intencion = intencion
+        return cli.post(f"/api/sesiones/{sid}/audio", headers=CABECERAS, content=b"x").json()["respuesta"]
+
+    turno("solicitar_actividad")
+    turno("aceptar_actividad")
+    for _ in range(6):
+        turno()
+    inferir.assert_not_called()
+    pendiente = turno()
+    inferir.assert_called_once_with(dicho, "telefono")
+    assert pendiente["estado"] == "espera_confirmacion_dato"
+    assert "Teléfono" not in pendiente["campos_confirmados"]
+    assert "Teléfono" in turno()["campos_confirmados"]
+    inferir.assert_called_once()
+
+
+def test_formulario_clasifica_etiquetas_y_dicta_un_campo_fuera_del_banco_original():
+    class PortalNuevo:
+        def localizar(self, propuesta):
+            return ResultadoLocalizacion(propuesta.url_fuente, "formulario_verificado", (
+                ("Nacimiento (obligatorio)", "date"), ("Talla de camiseta*", "text"),
+                ("Acepto las condiciones*", "checkbox"), ("Apellidos (opcional)", "text"),
+            ))
+
+    infiere = Mock(return_value='{"fecha_nacimiento":"1950-12-04"}')
+    infiere.clasificar_campos.return_value = {"Nacimiento": "fecha_nacimiento"}
+    infiere.extraer_campo.return_value = '{"valor":"mediana"}'
+    g = Orquestador(Beto(), Recomendador(), extractor=ExtractorDictado(infiere), localizador=PortalNuevo(),
+                    recoger_datos=True)
+    s = g.crear_sesion()
+    g.procesar(s, "Quiero renovar el DNI")
+    formulario = g.procesar(s, "Sí")
+    assert formulario.campos_formulario == ("Nacimiento*", "Talla de camiseta*", "Acepto las condiciones*", "Apellidos")
+    assert "obligatorios" in formulario.texto and "Nacimiento" in formulario.texto
+    assert infiere.clasificar_campos.call_args.args[0] == ["Nacimiento", "Talla de camiseta"]
+    infiere.assert_not_called()
+    g.procesar(s, "Sí")
+    assert "fecha de nacimiento" in g.procesar(s, "Sí autorizo").texto
+    dicho = "Un momento, nací el día cuatro de diciembre de mil novecientos cincuenta"
+    nacimiento = g.procesar(s, dicho)
+    assert nacimiento.estado.value == "espera_confirmacion_dato" and not s.datos
+    infiere.assert_called_once_with(dicho, "fecha_nacimiento")
+    assert "Talla de camiseta" in g.procesar(s, "Sí").texto
+    talla = g.procesar(s, "Quiero que ponga mediana")
+    assert "mediana" in talla.texto and "Talla de camiseta*" not in talla.campos_confirmados
+    assert "Talla de camiseta*" in g.procesar(s, "Sí").campos_confirmados
+    assert "Acepto las condiciones" in g.procesar(s, "Saltar").texto
+
+
+def test_el_registro_se_oculta_solo_mientras_se_dictan_datos_personales_y_cerrar_la_sesion_los_borra():
     beto, vistos, dichos = Beto(), [], iter(["quiero renovar el dni", "sí", "sí", "sí autorizo", "Ana García López"])
 
     def transcriptor(audio):

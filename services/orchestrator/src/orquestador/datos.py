@@ -21,6 +21,14 @@ CAMPOS_SOLICITUD = (
     ("nombre", "tu nombre", "¿Cuál es tu nombre de pila?", "nombre"),
     ("primer_apellido", "tu primer apellido", "¿Cuál es tu primer apellido?", "primer apellido"),
     ("segundo_apellido", "tu segundo apellido", "¿Cuál es tu segundo apellido?", "segundo apellido"),
+    ("apellidos", "tus apellidos", "¿Cuáles son tus apellidos?", "apellidos"),
+    ("edad", "tu edad", "¿Cuántos años tienes?", "edad"),
+    ("fecha_nacimiento", "tu fecha de nacimiento", "¿Cuál es tu fecha de nacimiento?", "fecha de nacimiento"),
+    ("direccion", "tu dirección", "¿Cuál es tu dirección?", "dirección"),
+    ("localidad", "tu localidad", "¿En qué localidad vives?", "localidad"),
+    ("provincia", "tu provincia", "¿En qué provincia vives?", "provincia"),
+    ("numero_plazas", "el número de plazas", "¿Cuántas plazas quieres pedir?", "número de plazas"),
+    ("preferencia_contacto", "tu medio de contacto", "¿Prefieres que contacten por teléfono, correo o SMS?", "medio de contacto"),
 )
 
 # Frases normalizadas (sin tildes ni puntuación, en minúsculas).

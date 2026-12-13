@@ -33,9 +33,9 @@ class BuscadorObservado:
         self.real = real
         self.busquedas = 0
 
-    def buscar(self, *args):
+    def buscar(self, *args, **kwargs):
         self.busquedas += 1
-        return self.real.buscar(*args)
+        return self.real.buscar(*args, **kwargs)
 
     def vigente(self, *args):
         return self.real.vigente(*args)
