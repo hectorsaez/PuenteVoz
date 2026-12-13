@@ -104,10 +104,17 @@ if [[ "${PUENTEVOZ_MODO_PRIVADO:-0}" != "1" && -f datasets/actividades/eventos_p
   echo "Modo pruebas: catálogo con $(python3 -c 'import json; print(len(json.load(open("datasets/actividades/eventos_prueba.json"))))') eventos de prueba."
 fi
 
+# Intérprete LLM local (opción B), desactivado por defecto: PUENTEVOZ_INTERPRETE=local
+extras_llm=()
+if [[ "${PUENTEVOZ_INTERPRETE:-ninguno}" == "local" ]]; then
+  extras_llm=(--with bitsandbytes --with accelerate)
+  echo "Intérprete LLM local: activado (Qwen2.5-1.5B en GPU, 4 bits)."
+fi
+
 PYTHONPATH=services/api/src:services/asr/src:services/intent/src:services/orchestrator/src:services/tts/src:shared \
 uv run --with-requirements datasets/voz/requirements_stt.txt \
        --with-requirements datasets/recomendacion/requirements.txt \
-       --with "piper-tts>=1.3" --with huggingface_hub \
+       --with "piper-tts>=1.3" --with huggingface_hub "${extras_llm[@]}" \
 python -m api \
   --checkpoint-beto "$CHECKPOINT_BETO" \
   --resumen-benchmark "$RESUMEN_BENCHMARK" \

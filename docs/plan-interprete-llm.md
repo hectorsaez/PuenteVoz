@@ -200,3 +200,29 @@ Esfuerzo estimado: 0,5–1 día, más la sesión en la tablet.
 
 Las duraciones son estimaciones; dependen sobre todo de la revisión de paráfrasis y de
 cuánto cueste afinar el prompt del intérprete.
+
+---
+
+## Registro de la fase 2 (13/12/2026)
+
+- **Descarga mínima**: un solo fichero `qwen2.5-1.5b-instruct-q4_k_m.gguf` (1,04 GB, frente a
+  2,9 GB del modelo original). Se descomprime una vez a `models/llm/qwen2.5-1.5b-instruct-q4km-fp16`
+  (sin red) para que cargue en ~1 s; después funciona con `HF_HUB_OFFLINE=1`.
+- **En GPU a 4 bits (bitsandbytes NF4)**: en fp16 (3,4 GB) no cabía; a 8 bits era 2–4 veces más
+  lento. A 4 bits: ~1,6 GB de VRAM y 0,6–0,9 s por frase.
+- **Dónde entra**: frases no entendidas en búsqueda (`MOTIVOS_INTERPRETE`) y búsquedas sin
+  resultado (corrige la actividad una vez por petición y lo dice: «Creo que dices…»). Nunca en
+  la fase de datos. «Aceptar» por interpretación solo pregunta «¿Te apunto a…? Dime sí».
+- **Banco de desarrollo (tablet)**:
+
+| Config | Éxito | Acc. indebidas | Regresiones | Turnos con LLM | p95 turno con LLM | VRAM (sin Whisper) |
+|---|---|---|---|---|---|---|
+| Base | 64 % | 0 | 0 | — | — | 0,9 GB |
+| A | 64 % | 0 | 0 | — | — | 0,9 GB |
+| B | 76 % | 0 | 0 | 14/61 | ~0,8 s | 2,6 GB |
+| A+B | 76 % | 0 | 0 | 13/61 | ~0,8 s | 2,6 GB |
+
+  Corrige bien «ajegles» y «agentes» (Ajedrez) y «Cenderismo» (Senderismo). Se equivoca con
+  «acolera» (dice Arte floral) y «a Corena» (dice Coro), aunque lo anuncia y no acepta nada.
+- **Pendiente**: banco ciego (decide A frente a A+B) y comprobar que todo cabe con Whisper
+  cargado en el servidor real.

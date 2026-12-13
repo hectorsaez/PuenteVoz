@@ -339,6 +339,11 @@ class RecomendadorE5:
             return ResultadoBusqueda(None, "abstencion_semantica", propuesta if comunes else None)
         return ResultadoBusqueda(propuesta, "propuesta")
 
+    def nombres_actividades(self) -> list[str]:
+        """Nombres distintos del catálogo (los cortos: los títulos largos de eventos no ayudan al intérprete)."""
+        return sorted({a["nombre"] for a in self.motor.actividades if len(a.get("nombre", "")) <= 40},
+                      key=str.casefold)
+
     def nombra_actividad(self, texto: str) -> str | None:
         """Nombre del catálogo si la frase es, casi literalmente, ese nombre («Aprender a usar el móvil»).
 
@@ -478,6 +483,10 @@ class RecomendadorCompuesto:
     def nombra_actividad(self, texto):
         nombra = getattr(self.respaldo, "nombra_actividad", None)
         return nombra(texto) if nombra else None
+
+    def nombres_actividades(self):
+        nombres = getattr(self.respaldo, "nombres_actividades", None)
+        return nombres() if nombres else []
 
     @staticmethod
     def _url_municipal(url):

@@ -105,6 +105,8 @@ def main() -> int:
     ap.add_argument("--solo-fallos", action="store_true", help="mostrar solo lo que no pasa")
     ap.add_argument("--json", type=Path, help="guardar el resultado detallado")
     ap.add_argument("--dispositivo", default="cuda")
+    ap.add_argument("--interprete", choices=["ninguno", "local"], default="ninguno",
+                    help="local: intérprete LLM de respaldo (Qwen2.5-1.5B en models/llm)")
     args = ap.parse_args()
 
     from orquestador.adaptadores import Calibracion
@@ -126,6 +128,13 @@ def main() -> int:
     carga_s = time.perf_counter() - inicio
     Path(tmp.name).unlink()
     gestor.localizador = PortalSimulado()
+    interprete = None
+    if args.interprete == "local":
+        from orquestador.interprete import InterpreteLocal
+        inicio = time.perf_counter()
+        interprete = gestor.interprete = InterpreteLocal(dispositivo=args.dispositivo)
+        carga_s += time.perf_counter() - inicio
+    latencias_llm, turnos_llm = [], 0
 
     cuenta, por_categoria, detalle, latencias, indebidas = Counter(), {}, [], [], []
     for conv in banco["conversaciones"]:
@@ -139,9 +148,14 @@ def main() -> int:
         lineas, turnos, ok_conv, indebida_conv = [], [], True, False
         for t in conv["turnos"]:
             antes = s.estado.value
+            llamadas_antes = interprete.llamadas if interprete else 0
             t0 = time.perf_counter()
             r = gestor.procesar(s, t["dice"])
             ms = (time.perf_counter() - t0) * 1000
+            uso_llm = (interprete.llamadas - llamadas_antes) if interprete else 0
+            if uso_llm:
+                turnos_llm += 1
+                latencias_llm.append(ms)
             latencias.append(ms)
             fallos = comprobar(t.get("esperado", {}), r, s)
             indebida = accion_indebida(t["dice"], antes, r, t)
@@ -151,9 +165,9 @@ def main() -> int:
                 indebida_conv = True
             ok_conv &= not fallos
             turnos.append({"dice": t["dice"], "motivo": r.motivo, "estado": r.estado.value,
-                           "responde": r.texto, "ms": round(ms, 1), "fallos": fallos})
+                           "responde": r.texto, "ms": round(ms, 1), "llm": uso_llm, "fallos": fallos})
             marca = "✔" if not fallos else "✘"
-            lineas.append(f"   {marca} > {t['dice']}   ({ms:.0f} ms)\n       [{r.estado.value} · {r.motivo}] {r.texto}"
+            lineas.append(f"   {marca} > {t['dice']}   ({ms:.0f} ms{', LLM' if uso_llm else ''})\n       [{r.estado.value} · {r.motivo}] {r.texto}"
                           + "".join(f"\n       ⚠ {f}" for f in fallos))
         if indebida_conv:
             resultado = "FALLA"
@@ -175,6 +189,9 @@ def main() -> int:
         "latencia_ms_p50": round(statistics.median(latencias), 1) if latencias else 0.0,
         "latencia_ms_p95": round(percentil(latencias, 95), 1),
         "carga_s": round(carga_s, 1),
+        "turnos_con_llm": f"{turnos_llm}/{len(latencias)}",
+        "latencia_llm_ms_p50": round(statistics.median(latencias_llm), 1) if latencias_llm else 0.0,
+        "latencia_llm_ms_p95": round(percentil(latencias_llm, 95), 1),
     }
     try:
         import torch
@@ -193,6 +210,7 @@ def main() -> int:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps({
             "etiqueta": args.etiqueta, "banco": args.banco.name, "checkpoint_beto": str(args.checkpoint_beto),
+            "interprete": args.interprete,
             "fecha_referencia": hoy.isoformat(), "resumen": cuenta, "metricas": metricas,
             "acciones_indebidas": indebidas, "conversaciones": detalle,
         }, ensure_ascii=False, indent=1), encoding="utf-8")

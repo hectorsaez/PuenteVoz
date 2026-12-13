@@ -19,7 +19,7 @@ def crear_orquestador_prototipo(checkpoint: Path, catalogo: Path, calibracion: C
                                 dispositivo_beto: str = "cpu", *,
                                 modelo_e5_local: Path | None = None,
                                 web: bool = True, preguntar_ubicacion: bool = False,
-                                reloj=fecha_valencia) -> Orquestador:
+                                reloj=fecha_valencia, interprete=None) -> Orquestador:
     from extractor import Extractor
 
     recomendador = RecomendadorE5.desde_catalogo(catalogo, calibracion, reloj=reloj,
@@ -31,5 +31,5 @@ def crear_orquestador_prototipo(checkpoint: Path, catalogo: Path, calibracion: C
     return Orquestador(
         ClasificadorBETO(checkpoint, dispositivo_beto), recomendador,
         extractor=Extractor(), localizador=localizador, reloj=reloj, recoger_datos=True,
-        preguntar_ubicacion=preguntar_ubicacion,
+        preguntar_ubicacion=preguntar_ubicacion, interprete=interprete,
     )

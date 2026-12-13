@@ -277,3 +277,92 @@ class PruebasRespuestasCortas(unittest.TestCase):
         from orquestador.gestor import fecha_en_texto
         self.assertEqual(fecha_en_texto(date(2026, 5, 25), HOY), "25 de mayo")
         self.assertEqual(fecha_en_texto(date(2027, 1, 10), HOY), "10 de enero de 2027")
+
+
+class InterpreteDoble:
+    """Devuelve lecturas fijas por frase; cuenta las llamadas."""
+
+    def __init__(self, lecturas):
+        self.lecturas, self.llamadas = lecturas, []
+
+    def interpretar(self, texto, **contexto):
+        from orquestador.interprete import Interpretacion
+        self.llamadas.append(texto)
+        tipo, actividad, lugar = self.lecturas.get(texto, ("otra", "", ""))
+        return Interpretacion(tipo, actividad, lugar)
+
+
+class RecomendadorConCatalogo(RecomendadorDoble):
+    def nombres_actividades(self):
+        return ["Yoga", "Taichí"]
+
+
+class PruebasInterprete(unittest.TestCase):
+    def gestor(self, lecturas, prediccion=("intencion_desconocida", .3)):
+        from orquestador.gestor import Prediccion
+        self.clasificador = ClasificadorDoble()
+        self.clasificador.prediccion = Prediccion(*prediccion)
+        self.recomendador = RecomendadorConCatalogo()
+        self.interprete = InterpreteDoble(lecturas)
+        g = Orquestador(self.clasificador, self.recomendador, preguntar_ubicacion=True,
+                        reloj=lambda: HOY, interprete=self.interprete)
+        return g, g.crear_sesion()
+
+    def test_no_interviene_si_se_entiende(self):
+        g, s = self.gestor({}, ("solicitar_actividad", .99))
+        g.procesar(s, "Quiero hacer yoga")
+        self.assertEqual(self.interprete.llamadas, [])
+
+    def test_pide_actividad_valida(self):
+        g, s = self.gestor({"kiero tai chi": ("pedir_actividad", "Taichí", "")})
+        r = g.procesar(s, "kiero tai chi")
+        self.assertEqual(r.motivo, "pedir_ubicacion")
+        self.assertEqual(s.peticion, "Taichí")
+
+    def test_actividad_inventada_se_ignora(self):
+        g, s = self.gestor({"acolera": ("pedir_actividad", "Acolería", "")})
+        r = g.procesar(s, "acolera")
+        self.assertFalse(s.peticion)
+        self.assertNotEqual(r.motivo, "pedir_ubicacion")
+
+    def test_aceptar_por_interpretacion_pide_un_si_claro(self):
+        g, s = self.gestor({"Fi.": ("aceptar", "", "")}, ("solicitar_actividad", .99))
+        g.procesar(s, "Quiero hacer yoga")
+        g.procesar(s, "me da igual")
+        from orquestador.gestor import Prediccion
+        self.clasificador.prediccion = Prediccion("intencion_desconocida", .3)
+        r = g.procesar(s, "Fi.")
+        self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
+        self.assertEqual(r.texto, "¿Te apunto a Yoga? Dime sí.")
+
+    def test_lugar_mal_oido(self):
+        g, s = self.gestor({"Y en Malía.": ("dar_lugar", "", "Malilla")}, ("solicitar_actividad", .99))
+        g.procesar(s, "Quiero hacer yoga")
+        g.procesar(s, "me da igual")
+        from orquestador.gestor import Prediccion
+        self.clasificador.prediccion = Prediccion("intencion_desconocida", .3)
+        g.procesar(s, "Y en Malía.")
+        self.assertEqual(self.recomendador.llamadas[-1][1].get("barrio"), "Malilla")
+
+    def test_corrige_actividad_sin_resultado(self):
+        g, s = self.gestor({"Quiero hacer tayshi": ("pedir_actividad", "Taichí", "")}, ("solicitar_actividad", .99))
+        base = self.recomendador.buscar
+
+        def buscar(peticion, filtros, rechazados):  # solo encuentra lo que se nombra bien
+            if peticion == "Taichí":
+                return ResultadoBusqueda(self.recomendador.propuestas[1], "propuesta")
+            base(peticion, filtros, rechazados)
+            return ResultadoBusqueda(None, "mejor_tipo_no_disponible")
+        self.recomendador.buscar = buscar
+        g.procesar(s, "Quiero hacer tayshi")
+        r = g.procesar(s, "me da igual")
+        self.assertEqual(r.texto, "Creo que dices Taichí. Tengo Taichí en Patraix. ¿Te interesa?")
+        # Solo una corrección por petición: no entra en bucle.
+        self.assertEqual(self.interprete.llamadas.count("Quiero hacer tayshi"), 1)
+
+    def test_nunca_en_fase_de_datos(self):
+        g, s = self.gestor({})
+        for estado in (Estado.ESPERA_AUTORIZACION_DATOS, Estado.ESPERA_DATO, Estado.ESPERA_CONFIRMACION_DATO):
+            s.estado = estado
+            self.assertIsNone(g._interpretar(s, "algo raro"))
+        self.assertEqual(self.interprete.llamadas, [])

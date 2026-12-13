@@ -138,6 +138,7 @@ class Sesion:
     intentos_ubicacion: int = 0
     motivo_previo: str | None = None  # motivo de la última respuesta
     tema: str | None = None  # actividad de la que se habla, para recordarla en las respuestas
+    actividad_corregida: bool = False  # el intérprete ya corrigió la actividad de esta petición
 
     @property
     def recogiendo_datos(self) -> bool:
@@ -182,6 +183,24 @@ SALUDO = re.compile(r"(?:(?:hola|holi|buenas|buenos dias|buenas tardes|buenas no
 
 def es_saludo(texto: str) -> bool:
     return bool(SALUDO.fullmatch(normalizar_respuesta(texto)))
+
+
+# Intérprete LLM: dónde puede intervenir y ante qué respuestas (nunca en la fase de datos).
+ESTADOS_INTERPRETE = frozenset({"inicio", "espera_ubicacion", "espera_preferencia", "espera_aceptacion"})
+MOTIVOS_INTERPRETE = frozenset({
+    "confianza_insuficiente", "respuesta_ambigua", "peticion_ambigua", "intencion_no_permitida_en_estado",
+    "intencion_incoherente", "falta_peticion_inicial", "abstencion_semantica", "extraccion_ambigua",
+    "referencia_a_propuesta", "ubicacion_no_entendida", "peticion_fuera_de_alcance",
+})
+SIN_RESULTADO_INTERPRETABLE = frozenset({"mejor_tipo_no_disponible", "sin_oferta_disponible", "sin_referencia",
+                                         "abstencion_semantica"})
+GENERICAS_PETICION = {"quiero", "hacer", "apuntarme", "actividad", "actividades", "algo", "cosa", "cosas",
+                      "curso", "cursos", "taller", "talleres", "clase", "clases", "gustaria", "busco", "ser"}
+
+
+def palabras_distintivas_peticion(texto: str) -> set[str]:
+    """Palabras con contenido; sin ellas («quiero hacer actividades») no hay nada que corregir."""
+    return {p for p in normalizar_respuesta(texto).split() if len(p) >= 4 and p not in GENERICAS_PETICION}
 
 
 # Respuestas que terminan en «¿Buscamos otra?».
@@ -362,7 +381,8 @@ class Orquestador:
                  localizador: Localizador | None = None,
                  reloj: Callable[[], date] = date.today,
                  recoger_datos: bool = False,
-                 preguntar_ubicacion: bool = False):
+                 preguntar_ubicacion: bool = False,
+                 interprete: Any = None):
         if not math.isfinite(confianza_minima) or not 0 <= confianza_minima <= 1:
             raise ValueError("La confianza mínima debe estar entre 0 y 1.")
         self.clasificador = clasificador
@@ -373,6 +393,8 @@ class Orquestador:
         self.recoger_datos = recoger_datos
         # Antes de la primera búsqueda, pregunta dónde está el usuario para proponer lo más cercano.
         self.preguntar_ubicacion = preguntar_ubicacion
+        # Intérprete LLM local de respaldo (opcional): solo traduce frases que no se entienden.
+        self.interprete = interprete
         self.localizador = localizador
         self.reloj = reloj
         # Barrera operativa provisional, no umbral calibrado de BETO.
@@ -487,6 +509,11 @@ class Orquestador:
             logger.exception("Error en el recomendador (sesión %s)", s.id)
             return self._responder(s, "No he podido consultar las actividades. Puedes repetir o cancelar.",
                                    "error_recomendador")
+        if (resultado.propuesta is None and resultado.motivo in SIN_RESULTADO_INTERPRETABLE
+                and resultado.candidata_aclaracion is None):
+            corregida = self._corregir_actividad(s)
+            if corregida:
+                return corregida
         s.tema = self._tema(s, resultado)
         if resultado.propuesta is None:
             texto = ("No he encontrado un resultado que pueda verificar para esa petición. "
@@ -854,6 +881,7 @@ class Orquestador:
         self._reiniciar_busqueda(s)
         s.peticion = texto
         s.filtros = extraidos or {}
+        s.actividad_corregida = False
         return self._buscar(s)
 
     def _cambiar_desde_datos(self, s: Sesion, texto: str, literal: str) -> Respuesta | None:
@@ -924,6 +952,93 @@ class Orquestador:
 
     def procesar(self, s: Sesion, texto: str,
                  filtros: dict[str, Any] | None = None, *, revision_vista: int | None = None) -> Respuesta:
+        """Procesa una intervención; si no se entiende y hay intérprete, le pide una segunda lectura."""
+        estado_previo = s.estado
+        r = self._procesar_base(s, texto, filtros, revision_vista=revision_vista)
+        if (self.interprete is not None and estado_previo in ESTADOS_INTERPRETE
+                and s.estado in ESTADOS_INTERPRETE and r.motivo in MOTIVOS_INTERPRETE):
+            return self._con_interprete(s, texto, estado_previo) or r
+        return r
+
+    # --- Intérprete LLM (opción B): traduce, valida y nunca acepta sin un «sí» claro ---
+
+    def _nombres_actividades(self) -> list[str]:
+        nombres = getattr(self.recomendador, "nombres_actividades", None)
+        try:
+            return list(nombres()) if nombres else []
+        except Exception:
+            return []
+
+    def _actividad_valida(self, nombre: str) -> str | None:
+        import difflib
+        if not nombre:
+            return None
+        catalogo = {ubicacion.clave(n): n for n in self._nombres_actividades()}
+        k = ubicacion.clave(nombre)
+        if k in catalogo:
+            return catalogo[k]
+        parecida = difflib.get_close_matches(k, list(catalogo), n=1, cutoff=.85)
+        return catalogo[parecida[0]] if parecida else None
+
+    @staticmethod
+    def _lugar_valido(lugar: str) -> dict[str, Any] | None:
+        return (ubicacion.interpretar(lugar) or ubicacion.aproximado(lugar)) if lugar else None
+
+    def _interpretar(self, s: Sesion, texto: str, pregunta: str | None = None):
+        if s.estado in ESTADOS_DATOS:
+            return None
+        try:
+            return self.interprete.interpretar(
+                texto, pregunta=pregunta if pregunta is not None else (s.pregunta or ""), tema=s.tema,
+                actividades=self._nombres_actividades(), barrios=[n for _, n, _ in ubicacion._barrios()])
+        except Exception:
+            logger.exception("Error en el intérprete (sesión %s)", s.id)
+            return None
+
+    def _corregir_actividad(self, s: Sesion) -> Respuesta | None:
+        """Búsqueda sin resultado: ¿la petición era una actividad del catálogo mal oída?"""
+        if (self.interprete is None or s.actividad_corregida or not s.peticion
+                or not palabras_distintivas_peticion(s.peticion)):
+            return None
+        s.actividad_corregida = True
+        lectura = self._interpretar(s, s.peticion, "¿Qué actividad te gustaría hacer?")
+        nombre = self._actividad_valida(lectura.actividad) if lectura and lectura.tipo == "pedir_actividad" else None
+        if not nombre or ubicacion.clave(nombre) in ubicacion.clave(s.peticion):
+            return None
+        s.peticion = nombre
+        r = self._buscar(s)
+        # Decir siempre lo que se ha entendido, para que el usuario pueda corregirlo.
+        return self._responder(s, r.texto, r.motivo, r.siguiente_modulo, detallado=True,
+                               texto_usuario=f"Creo que dices {nombre}. {r.texto}")
+
+    def _con_interprete(self, s: Sesion, texto: str, estado_previo: Estado) -> Respuesta | None:
+        lectura = self._interpretar(s, texto)
+        if lectura is None:
+            return None
+        if lectura.tipo == "pedir_actividad" and s.estado != Estado.ESPERA_UBICACION:
+            nombre = self._actividad_valida(lectura.actividad)
+            if nombre:
+                return self._iniciar_peticion(s, nombre, Prediccion("solicitar_actividad", self.confianza_minima), None)
+        if lectura.tipo == "dar_lugar" and s.peticion:
+            lugar = self._lugar_valido(lectura.lugar)
+            if lugar:
+                s.ubicacion, s.ubicacion_preguntada = lugar, True
+                for clave_lugar in LUGAR:
+                    s.filtros.pop(clave_lugar, None)
+                return self._buscar(s)
+        if lectura.tipo == "aceptar" and s.estado == Estado.ESPERA_ACEPTACION and s.propuesta:
+            # Nunca se acepta por interpretación: se pide un sí claro.
+            return self._responder(s, f"¿Te apunto a {s.propuesta.nombre}? Dime sí.", "confirmar_aceptacion",
+                                   detallado=True)
+        if lectura.tipo == "rechazar" and s.estado == Estado.ESPERA_ACEPTACION and s.propuesta:
+            return self._rechazar(s)
+        if lectura.tipo == "saludo" and s.estado in (Estado.INICIO, Estado.ESPERA_PREFERENCIA):
+            pregunta = f"¿Seguimos con {s.tema}?" if s.tema else "¿Qué actividad te gustaría hacer?"
+            return self._responder(s, f"¡Hola! {pregunta}", "saludo")
+        return None
+
+    def _procesar_base(self, s: Sesion, texto: str,
+                       filtros: dict[str, Any] | None = None, *, revision_vista: int | None = None) -> Respuesta:
         """Procesa una intervención de voz ya transcrita.
 
         Los filtros son atributos estructurados por un componente de extracción,

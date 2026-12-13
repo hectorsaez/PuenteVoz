@@ -34,11 +34,11 @@ CONFIGS = {
     "A+B": {"beto": "models/BETO-A", "interprete": "local"},
 }
 UV = ["uv", "run", "-q", "--with", "torch", "--with", "transformers>=4.48,<5",
-      "--with", "sentence-transformers>=3.3,<6", "python"]
+      "--with", "sentence-transformers>=3.3,<6", "--with", "bitsandbytes", "--with", "accelerate", "python"]
 
 
 def interprete_disponible() -> bool:
-    return (RAIZ / "models/llm").is_dir() and any((RAIZ / "models/llm").iterdir())
+    return (RAIZ / "models/llm/qwen2.5-1.5b-instruct-q4km-fp16/config.json").is_file()
 
 
 def ejecutar(banco: str, nombre: str, cfg: dict) -> dict | None:
@@ -75,7 +75,8 @@ def pasa(conv: dict) -> bool:
 def tabla(banco: str, resultados: dict[str, dict]) -> list[str]:
     base = {c["id"]: pasa(c) for c in resultados["base"]["conversaciones"]} if "base" in resultados else {}
     categorias = sorted({c["categoria"] for r in resultados.values() for c in r["conversaciones"]})
-    cab = ["Config", "Éxito", "Acc. indebidas", "Regresiones", "p50 ms", "p95 ms", "VRAM MiB"] + categorias
+    cab = ["Config", "Éxito", "Acc. indebidas", "Regresiones", "p50 ms", "p95 ms", "Turnos LLM",
+           "p95 LLM ms", "VRAM MiB"] + categorias
     filas = ["| " + " | ".join(cab) + " |", "|" + "---|" * len(cab)]
     for nombre, r in resultados.items():
         m, convs = r["metricas"], r["conversaciones"]
@@ -87,7 +88,8 @@ def tabla(banco: str, resultados: dict[str, dict]) -> list[str]:
         filas.append("| " + " | ".join([
             nombre, f"{m['exito']:.0%}", str(m["acciones_indebidas"]),
             str(len(regresiones)) + (f" ({', '.join(regresiones)})" if regresiones else ""),
-            str(m["latencia_ms_p50"]), str(m["latencia_ms_p95"]), str(m.get("vram_max_mib", "—")),
+            str(m["latencia_ms_p50"]), str(m["latencia_ms_p95"]), str(m.get("turnos_con_llm", "—")),
+            str(m.get("latencia_llm_ms_p95", "—")), str(m.get("vram_max_mib", "—")),
         ] + por_cat) + " |")
     return [f"### Banco «{banco}»", ""] + filas + [""]
 

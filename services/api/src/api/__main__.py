@@ -80,6 +80,10 @@ def main():
     p.add_argument("--dispositivo", choices=["auto", "cpu", "cuda"], default="auto")
     p.add_argument("--modelo-e5-local", type=Path)
     p.add_argument("--sin-web", action="store_true", help="Solo catálogo municipal, sin búsqueda en internet.")
+    p.add_argument("--interprete", choices=["ninguno", "local"],
+                   default=os.environ.get("PUENTEVOZ_INTERPRETE", "ninguno"),
+                   help="local: intérprete LLM de respaldo en GPU (Qwen2.5-1.5B en models/llm). "
+                        "Solo entra cuando no se entiende una frase; local y sin red.")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--ssl-certfile", type=Path)
@@ -125,6 +129,10 @@ def main():
         args.checkpoint_beto, args.catalogo, Calibracion.desde_benchmark(args.resumen_benchmark),
         "cuda" if args.dispositivo == "cuda" else "cpu", modelo_e5_local=ruta_e5, web=not args.sin_web,
         preguntar_ubicacion=True)
+    if args.interprete == "local":
+        from orquestador.interprete import InterpreteLocal
+        gestor.interprete = InterpreteLocal(dispositivo="cuda" if args.dispositivo == "cuda" else "cpu")
+        print("Intérprete LLM local activado (Qwen2.5-1.5B).", flush=True)
     stt = STT(args.stt, args.dispositivo, prompt=prompt_con_catalogo(args.stt_prompt, args.catalogo) if args.stt_prompt else None, beam_size=args.haces)
     transcriptor = transcriptor_de_stt(stt, leer_audio)
     if args.depurar:
