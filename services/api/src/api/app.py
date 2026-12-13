@@ -25,9 +25,19 @@ WEB = Path(__file__).parent / "web"
 PREGUNTA_INICIAL = "¿En qué puedo ayudarte?"
 
 
+class CampoMunicipal(BaseModel):
+    etiqueta: Annotated[str, StringConstraints(min_length=1, max_length=100)]
+    tipo: Literal["text", "email", "tel", "number", "date", "textarea", "select", "checkbox", "radio", "file"]
+
+
 class FormularioMunicipal(BaseModel):
     apertura: UUID
-    campos: list[Annotated[str, StringConstraints(max_length=100)]] = Field(max_length=40)
+    campos: list[Annotated[str, StringConstraints(max_length=100)] | CampoMunicipal] = Field(max_length=40)
+    fallo: Literal["extension_no_disponible", "portal_sin_respuesta", "campos_no_verificados"] | None = None
+
+
+class ReanudacionFormulario(BaseModel):
+    extension_disponible: bool
 
 
 class AvisoMunicipal(BaseModel):
@@ -160,7 +170,8 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
     def formulario_municipal(sesion_id: str, formulario: FormularioMunicipal):
         s, cerrojo = almacen.obtener(sesion_id)
         with cerrojo:
-            respuesta = gestor.recibir_formulario_municipal(s, str(formulario.apertura), tuple(formulario.campos))
+            campos = tuple(c if isinstance(c, str) else (c.etiqueta, c.tipo) for c in formulario.campos)
+            respuesta = gestor.recibir_formulario_municipal(s, str(formulario.apertura), campos, formulario.fallo)
             if respuesta is None:
                 raise HTTPException(409, "La apertura del formulario ya no está activa.")
             s.revision_dialogo += 1
@@ -175,6 +186,16 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
             respuesta = gestor.informar_bloqueo_municipal(s, str(aviso.apertura), aviso.bloqueo, copia)
             if respuesta is None:
                 raise HTTPException(409, "La apertura del formulario ya no está activa.")
+            s.revision_dialogo += 1
+            return {**respuesta.como_dict(), "revision": s.revision_dialogo}
+
+    @app.post("/api/sesiones/{sesion_id}/reanudar-formulario", dependencies=[Depends(autorizar)])
+    def reanudar_formulario(sesion_id: str, peticion: ReanudacionFormulario):
+        s, cerrojo = almacen.obtener(sesion_id)
+        with cerrojo:
+            respuesta = gestor.reanudar_formulario(s, peticion.extension_disponible)
+            if respuesta is None:
+                raise HTTPException(409, "No hay un formulario pendiente por falta de extensión.")
             s.revision_dialogo += 1
             return {**respuesta.como_dict(), "revision": s.revision_dialogo}
 

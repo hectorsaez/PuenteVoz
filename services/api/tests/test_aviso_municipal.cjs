@@ -56,7 +56,7 @@ test("un permiso coincide con el aviso exacto, se usa una vez y luego retoma la 
   assert.equal(await m.aprobar(aviso.id), false);
   assert.equal(m.acciones(), 1);
   await m.mutacion();
-  assert.deepEqual(Array.from(m.senales.find(x => x.tipo === "resultado").campos), ["Nombre", "Correo electrónico"]);
+  assert.deepEqual(Array.from(m.senales.find(x => x.tipo === "resultado").campos, c => c.etiqueta ?? c), ["Nombre", "Correo electrónico"]);
 });
 test("no pulsa si el texto cambió después de la confirmación", async () => {
   const m = await modal({texto:permitir});
@@ -107,7 +107,7 @@ test("el mismo texto en otro modal, sin cruz o con una declaración no autoriza 
 
 test("si la ficha correcta ya se cargó tras el aviso informativo, lee etiquetas sin pulsar", async () => {
   const m = await modal({texto: requisitos, idDialogo: "modal-del-portal", detras: true, cierre: true});
-  assert.deepEqual(Array.from(m.senales.find(x => x.tipo === "resultado").campos), ["Nombre", "Correo electrónico"]);
+  assert.deepEqual(Array.from(m.senales.find(x => x.tipo === "resultado").campos, c => c.etiqueta ?? c), ["Nombre", "Correo electrónico"]);
   assert.equal(m.senales.some(x => x.tipo === "bloqueo"), false);
   assert.equal(m.cierres(), 0);
   assert.equal(m.acciones(), 0);

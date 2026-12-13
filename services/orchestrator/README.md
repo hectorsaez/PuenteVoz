@@ -7,7 +7,9 @@ conversacional determinista. Recibe texto ya transcrito, conserva el contexto
 por sesión, extrae preferencias mediante reglas y, tras una aceptación
 explícita, conecta con `resolver_pagina.resolver_actividad_catalogo` para
 localizar el portal municipal. El servidor puede usar NuExtract3 ajustado como respaldo
-de las reglas durante el dictado, con validación y confirmación de cada dato.
+al interpretar las etiquetas y al resolver el dictado de cada campo, con validación y
+confirmación de cada dato. «Esa clase no» descarta la ficha y conserva las preferencias.
+Una negativa explícita al tipo de actividad excluye también sus otras fichas.
 
 No es un nuevo modelo de IA: la elección de qué módulo invocar depende de
 la intención, de las transiciones permitidas y de los controles de aplicación.

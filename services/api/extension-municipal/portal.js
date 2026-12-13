@@ -21,6 +21,27 @@ function esVisible(el) {
   return el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible";
 }
 
+function obligatorio(el) {
+  return el.required || el.hasAttribute?.("required") || el.getAttribute("aria-required") === "true" ||
+    el.labels?.[0]?.classList?.contains("required");
+}
+
+function describirCampo(el, etiqueta = etiquetaDeCampo(el)) {
+  if (!etiqueta) return null;
+  const tipo = el.tagName === "SELECT" ? "select" : el.tagName === "TEXTAREA" ? "textarea" : el.type;
+  return {etiqueta: obligatorio(el) && !etiqueta.endsWith("*") ? etiqueta.slice(0, 98) + " *" : etiqueta,
+    tipo: ["email", "tel", "number", "date", "textarea", "select", "checkbox", "radio", "file"].includes(tipo) ? tipo : "text"};
+}
+
+function controlAdmitido(el) {
+  return !["hidden", "password", "submit", "button", "reset", "image", "search"].includes(el.type) &&
+    (!["radio", "checkbox", "file"].includes(el.type) || obligatorio(el));
+}
+
+function camposUnicos(candidatos) {
+  return candidatos.length === 1 ? [...new Map(candidatos[0].map(c => [c.etiqueta, c])).values()].slice(0, 40) : [];
+}
+
 function camposDeFormularioDirecto(nombre, centro) {
   const texto = el => normalizar(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
   const encabezados = [...document.querySelectorAll("h1,h2,h3,h4")].filter(esVisible);
@@ -44,13 +65,13 @@ function camposDeFormularioDirecto(nombre, centro) {
       const oculto = el.closest("[hidden],[aria-hidden=true]");
       return !el.disabled && !el.readOnly && (!prueba || esVisible(el)) &&
         (!oculto || oculto === form || !form.contains(oculto)) &&
-        !["hidden", "password", "file", "submit", "button", "reset", "image", "search", "radio", "checkbox"].includes(el.type);
-    }).map(prueba ? etiquetaDeClaseDePrueba : etiquetaDeCampo).filter(Boolean);
-    return campos.some(e => /^nombre\b/.test(normalizar(e))) &&
-      campos.some(e => (prueba ? /^(?:movil|telefono)\b/ : /\b(?:nif|dni|telefono|correo|email)\b/).test(normalizar(e)))
+        controlAdmitido(el);
+    }).map(el => describirCampo(el, prueba ? etiquetaDeClaseDePrueba(el) : etiquetaDeCampo(el))).filter(Boolean);
+    return campos.some(c => /\b(?:nombre|nom|apellidos)\b/.test(normalizar(c.etiqueta))) &&
+      campos.some(c => (prueba ? /^(?:movil|telefono)\b/ : /\b(?:nif|dni|telefono|correo|email)\b/).test(normalizar(c.etiqueta)))
       ? [campos] : [];
   });
-  return candidatos.length === 1 ? [...new Set(candidatos[0])].slice(0, 40) : [];
+  return camposUnicos(candidatos);
 }
 function textoFicha(boton) {
   const fila = boton.closest("tr");
@@ -69,19 +90,18 @@ function etiquetaDeCampo(el) {
     el.closest?.("td")?.previousElementSibling;
   const texto = el.labels?.[0]?.innerText || el.getAttribute("aria-label") ||
     referencias.map(id => document.getElementById(id)?.innerText || "").join(" ") ||
-    local?.querySelector?.("label,.label")?.innerText || local?.innerText || "";
+    local?.querySelector?.("label,.label")?.innerText || local?.innerText ||
+    el.getAttribute("placeholder") || ({email: "Correo electrónico", tel: "Teléfono"})[el.type] || "";
   const etiqueta = texto.replace(/\s+/g, " ").trim().slice(0, 100);
-  if (!etiqueta || /contrase(?:n|ñ)a|captcha|localizador|usuario|solicitante$/.test(
+  if (!etiqueta || /\b(?:contrasena|captcha|localizador|usuario|iban)\b|^solicitante$/.test(
     normalizar(etiqueta.replace(/\*$/, "").trim()))) return "";
   return etiqueta;
 }
 
 function etiquetaDeClaseDePrueba(el) {
-  const etiqueta = etiquetaDeCampo(el) ||
-    (el.tagName === "TEXTAREA" ? "Mensaje" : (el.getAttribute("placeholder") || "").trim());
+  const etiqueta = el.tagName === "TEXTAREA" ? "Mensaje" : etiquetaDeCampo(el);
   if (!/^(?:nombre(?: y apellidos)?|movil|telefono(?: movil)?|mensaje)\s*\*?$/i.test(normalizar(etiqueta))) return "";
-  const obligatorio = el.required || el.getAttribute("aria-required") === "true";
-  return obligatorio && !etiqueta.endsWith("*") ? etiqueta + " *" : etiqueta;
+  return etiqueta;
 }
 
 function camposDeSolicitud(nombre, centro) {
@@ -108,14 +128,13 @@ function camposDeSolicitud(nombre, centro) {
     if (form.querySelector && [...form.querySelectorAll("input[type=password]")].some(esVisible)) return false;
     return true;
   }).map(form => [...form.querySelectorAll("input,select,textarea")].filter(el => {
-    if (el.disabled || el.readOnly ||
-        ["hidden", "password", "file", "submit", "button", "reset", "image", "search", "radio", "checkbox"].includes(el.type)) return false;
+    if (el.disabled || el.readOnly || !controlAdmitido(el)) return false;
     const menu = el.tagName === "SELECT" && el.closest?.(".ui-selectonemenu");
     return esVisible(el) || (menu && esVisible(menu));
-  }).map(etiquetaDeCampo).filter(Boolean)).filter(campos =>
-    campos.some(e => /^nombre\b/.test(normalizar(e))) &&
-    campos.some(e => /\b(?:nif|dni|telefono|correo)\b/.test(normalizar(e))));
-  return candidatos.length === 1 ? [...new Set(candidatos[0])].slice(0, 40) : [];
+  }).map(el => describirCampo(el)).filter(Boolean)).filter(campos =>
+    campos.some(c => /\b(?:nombre|nom|apellidos)\b/.test(normalizar(c.etiqueta))) &&
+    campos.some(c => /\b(?:nif|dni|telefono|correo|email)\b/.test(normalizar(c.etiqueta))));
+  return camposUnicos(candidatos);
 }
 
 function enlaceDeSolicitud(nombre, centro) {
@@ -203,7 +222,7 @@ async function abrirActividad() {
   const {nombre, centro} = trabajo;
   if (trabajo.directo) {
     const campos = camposDeFormularioDirecto(nombre, centro);
-    return extensionMunicipal.runtime.sendMessage({tipo: "resultado", campos});
+    return extensionMunicipal.runtime.sendMessage({tipo: "resultado", campos, fallo: campos.length ? null : "campos_no_verificados"});
   }
   let enviada = trabajo.enviada, continuada = trabajo.continuada, categoriaPulsada = false;
   let terminada = false, avisoEnviado = null, temporizador;
@@ -225,12 +244,12 @@ async function abrirActividad() {
     ahora.elemento.click();
     responder(true);
   });
-  function terminar(campos) {
+  function terminar(campos, fallo = campos.length ? null : "campos_no_verificados") {
     if (terminada) return;
     terminada = true;
     observador.disconnect();
     clearTimeout(temporizador);
-    return extensionMunicipal.runtime.sendMessage({tipo: "resultado", campos});
+    return extensionMunicipal.runtime.sendMessage({tipo: "resultado", campos, fallo});
   }
   async function revisar() {
     if (terminada) return;
@@ -289,7 +308,11 @@ async function abrirActividad() {
     }
   }
   const observador = new MutationObserver(revisar);
-  temporizador = setTimeout(() => terminar([]), 16000);
+  temporizador = setTimeout(() => {
+    const sigueEnListado = location.href?.includes("/actividades.xhtml") &&
+      !/solicitud avanzada|sollicitud avancada/.test(normalizar(document.title || ""));
+    return terminar([], enviada && sigueEnListado ? "portal_sin_respuesta" : "campos_no_verificados");
+  }, 16000);
   observador.observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true});
   await revisar();
 }

@@ -47,11 +47,17 @@ Si tienes Piper disponible, usa `bash scripts/servidor_pruebas_voz.sh --con-voz`
 
 ### NuExtract3 como respaldo del dictado
 
-Tras autorizar el uso de datos, PuenteVoz intenta resolver cada campo con las reglas
-contextuales. NuExtract3 solo interviene ante un dictado pendiente de teléfono, DNI,
-documento, código postal o correo. La inferencia se ejecuta en el servidor local con
-el campo esperado y la transcripción del turno. El gestor valida el resultado y pide
-confirmación antes de incorporarlo al borrador.
+Tras autorizar el uso de datos, PuenteVoz intenta resolver cada campo dictable del
+formulario con las reglas contextuales. Si el dictado queda sin resolver, NuExtract3
+recibe únicamente el campo esperado y la transcripción de ese turno. El gestor valida
+el resultado y pide confirmación antes de incorporarlo al borrador. El ajuste fino se
+evaluó con teléfono, DNI, documento, código postal y correo. Los demás campos y el
+reconocimiento de etiquetas utilizan el mismo adaptador con una plantilla específica.
+
+La lectura del formulario combina el nombre accesible de los controles con las marcas de
+obligatoriedad del portal. Las reglas reconocen etiquetas conocidas y NuExtract3 ayuda
+con las ambiguas. PuenteVoz lee primero los campos obligatorios. Los consentimientos y
+firmas aparecen para que la persona los revise en el portal.
 
 En el servidor con GPU NVIDIA y CUDA, ejecuta desde la raíz del proyecto con el ZIP
 del adaptador ajustado en la ruta indicada:
@@ -225,7 +231,10 @@ desde el gestor de extensiones. Después recarga la demo.
 Para reproducir el caso del catálogo, añade `--sin-web --port 8000` al comando de arranque.
 El catálogo se consulta sin claves de búsqueda. La lectura del portal municipal requiere internet.
 
-Para consultar los nuevos portales, recarga la extensión **0.10.0** y permite el acceso al sitio cuando el navegador lo pida.
+Recarga la extensión **0.11.0** para leer los tipos de control y las marcas de obligatoriedad.
+Si falta la extensión, PuenteVoz pide revisar el permiso y conserva la ficha al recargar la
+pestaña. Si el portal tarda en responder, ofrece un reintento con confirmación. Si la página
+carga pero los campos no se pueden verificar, propone buscar otra actividad.
 En Torrent, prueba con «Quiero ir a la charla de comunicación y gestión de conflictos en Torrent».
 Tras aceptar la actividad, pide «muéstrame el formulario» y confirma la apertura. La extensión lee las etiquetas de la ficha pública.
 La convocatoria de Xirivella y los formularios de Alboraia, Quart de Poblet, Manises y Burjassot

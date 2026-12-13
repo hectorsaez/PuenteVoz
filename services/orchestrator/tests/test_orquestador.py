@@ -29,12 +29,13 @@ class RecomendadorDoble:
         self.abierta = True
         self.error = False
 
-    def buscar(self, peticion, filtros, tipos_rechazados):
+    def buscar(self, peticion, filtros, tipos_rechazados, *, fichas_rechazadas=frozenset()):
         self.llamadas.append((peticion, filtros, tipos_rechazados))
+        self.fichas_rechazadas = fichas_rechazadas
         if self.error:
             raise RuntimeError("error controlado")
         for p in self.propuestas:
-            if self.abierta and p.tipo not in tipos_rechazados:
+            if self.abierta and p.tipo not in tipos_rechazados and p.id not in fichas_rechazadas:
                 return ResultadoBusqueda(p, "propuesta")
         return ResultadoBusqueda(None, "sin_oferta_disponible")
 
@@ -111,7 +112,8 @@ class PruebasGestor(unittest.TestCase):
         self.assertEqual(respuesta.estado, Estado.ESPERA_ACEPTACION)
         self.assertEqual(respuesta.propuesta.id, "b")
         self.assertIsNone(respuesta.siguiente_modulo)
-        self.assertEqual(self.recomendador.llamadas[-1][2], {"yoga"})
+        self.assertEqual(self.recomendador.llamadas[-1][2], set())
+        self.assertEqual(self.recomendador.fichas_rechazadas, {"a"})
 
     def test_rechazar_todas(self):
         self.proponer()
@@ -240,6 +242,27 @@ class PruebasAdaptador(unittest.TestCase):
         r = self.buscar([actividad("a", "yoga"), actividad("b", "yoga"),
                          actividad("c", "taichi")], [.91, .90, .85])
         self.assertEqual(r.propuesta.id, "a")
+
+    def test_rechazar_ficha_conserva_otro_yoga_y_rechazar_tipo_excluye_los_dos(self):
+        fichas = [actividad("yoga-17", "yoga"), actividad("yoga-18", "yoga"), actividad("taichi-19", "taichi")]
+        for ficha, hora in zip(fichas, (17, 18, 19), strict=True):
+            ficha["horarios"] = [f"Lunes {hora}:00"]
+        modelo = ClasificadorDoble()
+        adaptador = RecomendadorE5(MotorDoble(fichas, [.96, .93, .86]), Calibracion(.8377, .0145))
+        gestor = Orquestador(modelo, adaptador)
+        sesion = gestor.crear_sesion()
+        primera = gestor.procesar(sesion, "Quiero hacer yoga", {"horario": "tarde"})
+        self.assertEqual(primera.propuesta.id, "yoga-17")
+        segunda = gestor.procesar(sesion, "Esa clase no")
+        self.assertEqual(segunda.propuesta.id, "yoga-18")
+        self.assertEqual(sesion.filtros["horario"], "tarde")
+        self.assertEqual(sesion.tipos_rechazados, set())
+        otra = gestor.procesar(sesion, "No quiero yoga")
+        self.assertEqual(sesion.opciones_listadas, ["taichi"])
+        self.assertIn("taichi", otra.texto)
+        self.assertIsNone(otra.apertura_municipal)
+        self.assertEqual(gestor.procesar(sesion, "La primera").propuesta.id, "taichi-19")
+        self.assertEqual(sesion.tipos_rechazados, {"yoga"})
 
     def test_rechaza_puntuacion_o_margen_insuficiente(self):
         a = [actividad("a", "yoga"), actividad("b", "taichi")]

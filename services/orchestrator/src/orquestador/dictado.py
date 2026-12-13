@@ -8,15 +8,15 @@ import re
 from collections.abc import Callable
 from datetime import date
 
-from extractor import (INTENCIONES_DATOS, NUMEROS, Extractor, Resultado, _digitos, _quitar_prefijo,
+from extractor import (DATOS_ADMITIDOS, EXPRESION_EXCLUIDA, INCIERTO, INTENCIONES_DATOS, NUMEROS,
+                       Extractor, Resultado, _digitos, _quitar_prefijo,
                        aclaracion, documento_dictado)
 from geografia_valencia import clave, normalizar
-from nuextract3 import CAMPOS
 
-from .datos import AUTORIZO, BORRAR_DATOS, ES_CORRECTO, NO_CORRECTO, OMITIR
+from .datos import AUTORIZO, BORRAR_DATOS, ES_CORRECTO, NO_CORRECTO, OFERTA_NO, OMITIR
 
 logger = logging.getLogger(__name__)
-CONTROLES = AUTORIZO | ES_CORRECTO | NO_CORRECTO | OMITIR | BORRAR_DATOS | {
+CONTROLES = AUTORIZO | ES_CORRECTO | NO_CORRECTO | OFERTA_NO | OMITIR | BORRAR_DATOS | {
     "gracias", "repite por favor", "hola", "buenos dias", "buenas tardes", "buenas noches",
 }
 ABSTENCION = re.compile(
@@ -43,6 +43,8 @@ ROTULOS = {
     "codigo postal": "codigo_postal", "correo electronico": "email", "correo": "email", "email": "email",
     "nombre completo": "nombre", "nombre": "nombre", "apellidos": "apellidos", "direccion": "direccion",
     "fecha de nacimiento": "fecha_nacimiento", "edad": "edad",
+    "primer apellido": "primer_apellido", "segundo apellido": "segundo_apellido", "localidad": "localidad",
+    "provincia": "provincia", "numero de plazas": "numero_plazas", "preferencia de contacto": "preferencia_contacto",
 }
 ROTULO = re.compile(r"\b(?:mi|mis) (" + "|".join(ROTULOS) + r")\b")
 UNIDADES = tuple(NUMEROS)
@@ -69,6 +71,20 @@ def _cardinal(numero: int) -> str:
 
 BLOQUES = {_cardinal(n): str(n) for n in range(10, 1000)}
 PALABRAS_NUMERICAS = NUMEROS.keys() | set(HASTA_VEINTE + DECENAS + CENTENAS) | {"cien"}
+CAMPOS_NUMERICOS = {"telefono", "dni", "documento", "codigo_postal", "edad", "numero_plazas", "fecha_nacimiento"}
+
+
+def _valor_json(bruto: str | None, campo: str) -> str | None:
+    if not isinstance(bruto, str):
+        return None
+    try:
+        pares = json.loads(bruto, object_pairs_hook=tuple)
+    except ValueError:
+        return None
+    if not isinstance(pares, tuple) or len(pares) != 1:
+        return None
+    clave_salida, valor = pares[0]
+    return valor if clave_salida == campo and isinstance(valor, str) else None
 
 
 def _limpiar_dictado(texto: str) -> str:
@@ -94,13 +110,37 @@ class ExtractorDictado:
         self.reglas = Extractor()
         self.respaldo = respaldo
 
+    def clasificar_campos(self, etiquetas: list[str], codigos: tuple[str, ...]) -> dict[str, str]:
+        clasificar = getattr(self.respaldo, "clasificar_campos", None)
+        return clasificar(etiquetas, codigos) if clasificar and etiquetas else {}
+
+    def extraer_campo_formulario(self, texto: str, etiqueta: str, tipo: str) -> str | None:
+        literal = clave(texto)
+        if (not literal or literal in CONTROLES or ABSTENCION.search(literal) or INCIERTO.search(literal)
+                or EXPRESION_EXCLUIDA.search(literal) or re.search(r"\b(?:cancelar|saltar|omitir|o bien)\b", literal)):
+            return None
+        limpio = _limpiar_dictado(texto)
+        if any(m[1] not in clave(etiqueta) for m in ROTULO.finditer(clave(limpio))):
+            return None
+        if _valor_control(limpio, tipo):
+            return limpio
+        inferir = getattr(self.respaldo, "extraer_campo", None)
+        if not inferir:
+            return None
+        try:
+            valor = _valor_json(inferir(texto, etiqueta, tipo), "valor")
+        except Exception as error:
+            logger.warning("Falló el respaldo NuExtract3 (%s).", type(error).__name__)
+            return None
+        return valor if valor and _valor_control(valor, tipo) else None
+
     def extraer(self, texto: str, intencion: str, *, campo_esperado: str | None = None,
                 contexto: str = "", confianza: float | None = None,
                 fecha_referencia: date | None = None) -> Resultado:
         opciones = dict(campo_esperado=campo_esperado, contexto=contexto, confianza=confianza,
                         fecha_referencia=fecha_referencia)
         r = self.reglas.extraer(texto, intencion, **opciones)
-        if campo_esperado not in CAMPOS or intencion not in INTENCIONES_DATOS:
+        if campo_esperado not in DATOS_ADMITIDOS or intencion not in INTENCIONES_DATOS:
             return r
         if r.estado != "extraido" and r.motivos not in {("valor_no_validado",), ("valor_ambiguo",)}:
             return r
@@ -110,7 +150,13 @@ class ExtractorDictado:
 
         dictado = _limpiar_dictado(texto)
         rotulos = {ROTULOS[m[1]] for m in ROTULO.finditer(normalizar(dictado))}
-        compatibles = {"dni", "documento"} if campo_esperado in {"dni", "documento"} else {campo_esperado}
+        compatibles = {campo_esperado}
+        if campo_esperado in {"dni", "documento"}:
+            compatibles.update({"dni", "documento"})
+        if campo_esperado == "nombre_completo":
+            compatibles.update({"nombre", "apellidos"})
+        if campo_esperado in {"primer_apellido", "segundo_apellido"}:
+            compatibles.add("apellidos")
         if rotulos and not (rotulos & compatibles):
             return aclaracion("otro_campo_dictado")
         if ALTERNATIVA_NUMERICA.search(dictado):
@@ -120,7 +166,7 @@ class ExtractorDictado:
         else:
             if r.estado == "extraido":
                 return r
-            if campo_esperado != "email":
+            if campo_esperado in CAMPOS_NUMERICOS:
                 dictado = _normalizar_bloques(dictado)
             if dictado != texto:
                 r = self.reglas.extraer(dictado, intencion, **opciones)
@@ -130,7 +176,7 @@ class ExtractorDictado:
                 return r
             # Un dictado literal rechazado requiere otro intento, no completar cifras o letras.
             sin_rotulo = _quitar_prefijo(normalizar(dictado))
-            if campo_esperado != "email" and (_digitos(sin_rotulo) is not None or (
+            if campo_esperado in {"telefono", "codigo_postal", "dni", "documento"} and (_digitos(sin_rotulo) is not None or (
                     campo_esperado in {"dni", "documento"} and documento_dictado(sin_rotulo))):
                 return r
         if self.respaldo is None:
@@ -138,30 +184,38 @@ class ExtractorDictado:
         if campo_esperado == "email":
             if "@" not in texto and not re.search(r"\b(?:a\s?r+o[bv]a|punto)\b", literal):
                 return r
-        elif not any(p.isdecimal() or p in PALABRAS_NUMERICAS or p.startswith("veinti")
-                     for p in re.findall(r"\d+|[a-z]+", literal)):
+        elif campo_esperado in CAMPOS_NUMERICOS and not any(
+                p.isdecimal() or p in PALABRAS_NUMERICAS or p.startswith("veinti")
+                for p in re.findall(r"\d+|[a-z]+", literal)):
             return r
         try:
-            bruto = self.respaldo(texto, campo_esperado)
+            valor = _valor_json(self.respaldo(texto, campo_esperado), campo_esperado)
         except Exception as error:
             logger.warning("Falló el respaldo NuExtract3 (%s).", type(error).__name__)
             return r
-        if not isinstance(bruto, str):
-            return r
-        try:
-            pares = json.loads(bruto, object_pairs_hook=tuple)
-        except ValueError:
-            return r
-        if not isinstance(pares, tuple) or len(pares) != 1:
-            return r
-        clave_salida, valor = pares[0]
-        if clave_salida != campo_esperado or not isinstance(valor, str):
+        if valor is None:
             return r
         if campo_esperado in {"dni", "documento"}:
             formato = r"[0-9]{8}[A-Z]" if campo_esperado == "dni" else r"(?:[0-9]{8}|[XYZ][0-9]{7})[A-Z]"
             if not re.fullmatch(formato, valor):
                 return r
         validado = self.reglas.extraer(valor, intencion, **opciones)
-        if validado.datos.get(campo_esperado) != valor:
+        if validado.estado != "extraido" or str(validado.datos.get(campo_esperado)) != valor:
             return r
         return validado
+
+
+def _valor_control(valor: str, tipo: str) -> bool:
+    literal = clave(valor)
+    if (not literal or len(valor) > 160 or literal in CONTROLES or INCIERTO.search(literal)
+            or ABSTENCION.search(literal) or EXPRESION_EXCLUIDA.search(literal)):
+        return False
+    if tipo == "number":
+        return bool(re.fullmatch(r"-?\d+(?:[.,]\d+)?", valor))
+    if tipo == "date":
+        try:
+            return date.fromisoformat(valor).isoformat() == valor
+        except ValueError:
+            return False
+    return (tipo in {"text", "textarea", "select"} and "?" not in valor and "\n" not in valor
+            and not re.search(r"\b(?:quiero|puedes|necesito|prefiero no|cancelar|o)\b", literal))

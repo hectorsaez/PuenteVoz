@@ -64,6 +64,39 @@ def test_nuextract_recibe_solo_el_turno_de_dictado_y_exige_confirmar_el_valor():
     inferir.assert_called_once()
 
 
+def test_formulario_clasifica_etiquetas_y_dicta_un_campo_fuera_del_banco_original():
+    class PortalNuevo:
+        def localizar(self, propuesta):
+            return ResultadoLocalizacion(propuesta.url_fuente, "formulario_verificado", (
+                ("Nacimiento (obligatorio)", "date"), ("Talla de camiseta*", "text"),
+                ("Acepto las condiciones*", "checkbox"), ("Apellidos (opcional)", "text"),
+            ))
+
+    infiere = Mock(return_value='{"fecha_nacimiento":"1950-12-04"}')
+    infiere.clasificar_campos.return_value = {"Nacimiento": "fecha_nacimiento"}
+    infiere.extraer_campo.return_value = '{"valor":"mediana"}'
+    g = Orquestador(Beto(), Recomendador(), extractor=ExtractorDictado(infiere), localizador=PortalNuevo(),
+                    recoger_datos=True)
+    s = g.crear_sesion()
+    g.procesar(s, "Quiero renovar el DNI")
+    formulario = g.procesar(s, "Sí")
+    assert formulario.campos_formulario == ("Nacimiento*", "Talla de camiseta*", "Acepto las condiciones*", "Apellidos")
+    assert "obligatorios" in formulario.texto and "Nacimiento" in formulario.texto
+    assert infiere.clasificar_campos.call_args.args[0] == ["Nacimiento", "Talla de camiseta"]
+    infiere.assert_not_called()
+    g.procesar(s, "Sí")
+    assert "fecha de nacimiento" in g.procesar(s, "Sí autorizo").texto
+    dicho = "Un momento, nací el día cuatro de diciembre de mil novecientos cincuenta"
+    nacimiento = g.procesar(s, dicho)
+    assert nacimiento.estado.value == "espera_confirmacion_dato" and not s.datos
+    infiere.assert_called_once_with(dicho, "fecha_nacimiento")
+    assert "Talla de camiseta" in g.procesar(s, "Sí").texto
+    talla = g.procesar(s, "Quiero que ponga mediana")
+    assert "mediana" in talla.texto and "Talla de camiseta*" not in talla.campos_confirmados
+    assert "Talla de camiseta*" in g.procesar(s, "Sí").campos_confirmados
+    assert "Acepto las condiciones" in g.procesar(s, "Saltar").texto
+
+
 def test_el_registro_se_oculta_solo_mientras_se_dictan_datos_personales_y_cerrar_la_sesion_los_borra():
     beto, vistos, dichos = Beto(), [], iter(["quiero renovar el dni", "sí", "sí", "sí autorizo", "Ana García López"])
 

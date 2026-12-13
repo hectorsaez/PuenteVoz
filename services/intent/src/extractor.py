@@ -17,7 +17,7 @@ from geografia_valencia import (BARRIOS_POR_ALIAS, DISTRITOS_POR_ALIAS, DISTRITO
 INTENCIONES_ACTIVIDAD = {"solicitar_actividad", "proporcionar_preferencia"}
 INTENCIONES_DATOS = {"proporcionar_dato", "corregir_dato"}
 DATOS_ADMITIDOS = {
-    "nombre", "apellidos", "nombre_completo", "dni", "documento", "fecha_nacimiento", "edad",
+    "nombre", "apellidos", "primer_apellido", "segundo_apellido", "nombre_completo", "dni", "documento", "fecha_nacimiento", "edad",
     "telefono", "email", "direccion", "codigo_postal", "localidad", "provincia",
     "numero_plazas", "preferencia_contacto",
 }
@@ -133,7 +133,7 @@ def _fecha_literal(texto: str) -> date | None:
 
 def _quitar_prefijo(texto: str) -> str:
     return re.sub(
-        r"^(?:no\s*[,.:]\s*)?(?:(?:mis?\s+(?:nombre completo|nombre|apellidos|documento|numero de (?:telefono|documento)|dni|nie|"
+        r"^(?:no\s*[,.:]\s*)?(?:(?:mis?\s+(?:nombre completo|nombre|(?:primer|segundo) apellido|apellidos|documento|numero de (?:telefono|documento|plazas)|dni|nie|"
         r"fecha de nacimiento|telefono|movil|correo electronico|correo|email|direccion|"
         r"codigo postal|c\s*\.?\s*p\.?|localidad|provincia|edad)|el correcto|la correcta|el nuevo|la nueva)"
         r"\s+(?:es|son)\s+|me llamo\s+|naci el\s+|vivo en\s+|tengo\s+|"
@@ -308,7 +308,7 @@ class Extractor:
                 or rubro in {"si", "vale", "de acuerdo", "gracias", "correcto"}):
             return aclaracion("valor_ambiguo")
         valor: Any = None
-        if campo in {"nombre", "apellidos", "nombre_completo", "localidad", "provincia"}:
+        if campo in {"nombre", "apellidos", "primer_apellido", "segundo_apellido", "nombre_completo", "localidad", "provincia"}:
             palabras = original.split()
             minimo = 2 if campo == "nombre_completo" else 1
             maximo = {"nombre": 3, "apellidos": 5, "nombre_completo": 6}.get(campo, 5)

@@ -138,11 +138,16 @@ async function mensaje(msg, emisor) {
   }
   if (msg.tipo === "resultado" && Array.isArray(msg.campos)) {
     const campos = trabajo.enviada
-      ? msg.campos.filter(c => typeof c === "string" && c.length <= 100).slice(0, 40) : [];
+      ? msg.campos.filter(c => typeof c === "string" ? c.length <= 100 : c &&
+        typeof c.etiqueta === "string" && c.etiqueta.length <= 100 &&
+        ["text", "email", "tel", "number", "date", "textarea", "select", "checkbox", "radio", "file"].includes(c.tipo))
+        .slice(0, 40).map(c => typeof c === "string" ? c : {etiqueta: c.etiqueta, tipo: c.tipo}) : [];
     // Un temporizador del listado no debe cancelar una solicitud ya abierta en su hija.
     if (!campos.length && trabajo.hija != null && trabajo.hija !== emisor.tab.id) return null;
     await retirar(Number(id));
-    await extensionMunicipal.tabs.sendMessage(trabajo.origen, {tipo: "formulario", apertura: trabajo.apertura, campos}).catch(() => {});
+    const fallo = !campos.length && (msg.fallo === "portal_sin_respuesta" ? msg.fallo : "campos_no_verificados");
+    await extensionMunicipal.tabs.sendMessage(trabajo.origen, {tipo: "formulario", apertura: trabajo.apertura, campos,
+      ...(fallo ? {fallo} : {})}).catch(() => {});
   }
   return null;
 }

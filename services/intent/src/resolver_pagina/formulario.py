@@ -47,12 +47,23 @@ def campos_visibles(pagina, nombre, centro=None):
         if not relacionado(nombre, texto) or not coincide_sede(centro, texto):
             continue
         etiquetas = form.locator("input:visible:not([type=hidden]), select:visible, textarea:visible").evaluate_all(
-            """els => els.filter(e => !e.disabled && !e.readOnly &&
-                !['submit','button','reset','image','search','checkbox','radio'].includes(e.type))
-                .map(e => (e.labels?.[0]?.innerText || e.getAttribute('aria-label') || '').trim())
+            r"""els => els.filter(e => !e.disabled && !e.readOnly &&
+                !['submit','button','reset','image','search','password'].includes(e.type) &&
+                (!['checkbox','radio','file'].includes(e.type) || e.required || e.getAttribute('aria-required') === 'true'))
+                .map(e => {
+                  const referencias = (e.getAttribute('aria-labelledby') || '').split(/\s+/);
+                  const etiqueta = (e.labels?.[0]?.innerText || e.getAttribute('aria-label') ||
+                      referencias.map(id => document.getElementById(id)?.innerText || '').join(' ').trim() ||
+                      e.getAttribute('placeholder') || ({email:'Correo electrónico',tel:'Teléfono'})[e.type] || '')
+                      .replace(/\s+/g,' ').trim().slice(0,98);
+                  const obligatorio = e.required || e.getAttribute('aria-required') === 'true';
+                  const tipo = e.tagName === 'SELECT' ? 'select' : e.tagName === 'TEXTAREA' ? 'textarea' :
+                    (['email','tel','number','date','checkbox','radio','file'].includes(e.type) ? e.type : 'text');
+                  return etiqueta ? [obligatorio && !etiqueta.endsWith('*') ? etiqueta + ' *' : etiqueta, tipo] : null;
+                })
                 .filter(Boolean)""")
         if etiquetas:
-            candidatos.append(tuple(dict.fromkeys(etiquetas)))
+            candidatos.append(tuple(dict.fromkeys(tuple(c) for c in etiquetas)))
     return candidatos[0] if len(candidatos) == 1 else ()
 
 
@@ -65,9 +76,10 @@ def inspeccionar(nombre, url, *, centro=None):
     if not permitido(url):
         return url, "solo_pagina", ()
     try:
-        from playwright.sync_api import sync_playwright
+        from playwright.sync_api import TimeoutError as TiempoAgotado, sync_playwright
     except ImportError:
         return url, "navegador_no_disponible", ()
+    estado_error = "navegador_no_disponible"
     try:
         with sync_playwright() as pw:
             navegador = pw.chromium.launch()
@@ -83,7 +95,9 @@ def inspeccionar(nombre, url, *, centro=None):
                 return ruta.abort()
 
             pagina.context.route("**/*", filtrar)
+            estado_error = "portal_sin_respuesta"
             pagina.goto(url, wait_until="domcontentloaded", timeout=10000)
+            estado_error = "formulario_no_verificado"
             for paso in range(2):
                 if not url_autorizada(pagina.url, frozenset({origen})):
                     return url, "solo_pagina", ()
@@ -99,7 +113,11 @@ def inspeccionar(nombre, url, *, centro=None):
                 href = enlaces.evaluate("a => a.href")
                 if not url_autorizada(href, frozenset({origen})) or href == pagina.url:
                     break
+                estado_error = "portal_sin_respuesta"
                 pagina.goto(href, wait_until="domcontentloaded", timeout=10000)
-            return url, "solo_pagina", ()
+                estado_error = "formulario_no_verificado"
+            return url, "formulario_no_verificado", ()
+    except TiempoAgotado:
+        return url, "portal_sin_respuesta", ()
     except Exception:
-        return url, "formulario_no_verificado", ()
+        return url, estado_error, ()

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PuenteVoz · Formularios",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Identifica formularios admitidos y devuelve sus campos a PuenteVoz.",
   "permissions": ["storage"],
   "background": {"service_worker": "sesion.js"},

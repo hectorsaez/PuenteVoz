@@ -125,3 +125,18 @@ def test_dictado_conserva_dni_sin_letra_y_no_usa_el_modelo_para_preferencias():
     assert hibrido.extraer("12345678", "proporcionar_dato", campo_esperado="dni").datos == {"dni": "12345678Z"}
     assert "codigo_postal" in hibrido.extraer("código postal 46010", "proporcionar_preferencia").filtros
     inferir.assert_not_called()
+
+
+@pytest.mark.parametrize(("campo", "dicho", "salida", "valor"), [
+    ("edad", "Un momento, ahora sí: setenta y dos", "72", 72),
+    ("localidad", "Un momento, ahora sí: Benetússer", "Benetússer", "Benetússer"),
+    ("direccion", "Un momento, ahora sí: calle Mayor número cinco", "Calle Mayor 5", "Calle Mayor 5"),
+    ("primer_apellido", "Un momento, ahora sí: González", "González", "González"),
+    ("preferencia_contacto", "Un momento, ahora sí: por correo", "email", "email"),
+    ("edad", "Un momento, ahora sí: ciento treinta", "130", None),
+])
+def test_nuextract_resuelve_y_valida_campos_fuera_del_banco(campo, dicho, salida, valor):
+    inferir = Mock(return_value='{"' + campo + '": "' + salida + '"}')
+    resultado = ExtractorDictado(inferir).extraer(dicho, "proporcionar_dato", campo_esperado=campo)
+    inferir.assert_called_once_with(dicho, campo)
+    assert resultado.datos.get(campo) == valor
