@@ -76,6 +76,15 @@ PREGUNTA_HORARIO = re.compile(
 )
 PREGUNTA_PRECIO = re.compile(INTRO_DETALLE + r"(?:cuanto (?:cuesta|vale)|(?:si )?es (?:gratis|gratuit[oa]))"
                              + FIN_DETALLE)
+PREGUNTA_PLAZO = re.compile(
+    INTRO_DETALLE + r"(?:hasta (?:cuando|que dia) (?:me puedo|puedo|se puede|hay que) (?:apuntar|inscribir)(?:me|se)?|"
+    r"hasta cuando (?:es|esta abierto|dura) el plazo|cuando (?:termina|acaba|cierra|se cierra) "
+    r"(?:el plazo|la inscripcion)|(?:que|cual es el) plazo(?: hay| tengo)?(?: para apuntarme)?)" + FIN_DETALLE
+)
+PREGUNTA_PLAZAS = re.compile(
+    INTRO_DETALLE + r"(?:(?:aun |todavia )?(?:quedan|hay) plazas(?: libres)?|(?:esta|estara) (?:llen[oa]|complet[oa]))"
+    + FIN_DETALLE
+)
 REPETIR_RESPUESTA = re.compile(
     r"(?:por favor )?(?:(?:me )?(?:lo )?(?:puedes|podrias) (?:repetir|decir)(?:me)?(?:lo)?|"
     r"(?:me )?(?:lo )?repites|repite(?:me)?(?:lo)?|(?:(?:habla|hablame) )?mas (?:despacio|lento))"

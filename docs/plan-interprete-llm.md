@@ -245,3 +245,50 @@ cuánto cueste afinar el prompt del intérprete.
 - **Banco de desarrollo**: de 64 % a 80 % en las 25 conversaciones originales, sin LLM. Con LLM
   igual (los fallos que quedan, «acolera», «a Corena», «Benímarcab», «26.011», «Sin de ritmo», no
   los arregla ninguno de los dos). 0 acciones indebidas.
+
+## Registro de la fase 3 (13/12/2026)
+
+- **Antes de medir**: se unió `main` (commit `cf6cdf7`) y se instalaron los pesos oficiales del equipo
+  (release `modelos-2026-12-07`). Desde entonces **Base = BETO oficial**; BETO-A sigue partiendo del BETO
+  base de Hugging Face más las paráfrasis.
+- **Banco ciego** (`datasets/dialogo_real/banco_ciego.json`): sesión en la tablet con Whisper
+  large-v3-turbo. 11 conversaciones (varias tareas por conversación; no se hicieron las tareas 3, 4, 5,
+  9, 10 y 14), 30 turnos con expectativa, sacadas de la columna «Correcto».
+
+| Config | Ciego | Acc. indebidas | Regresiones | p95 turno con LLM | Desarrollo |
+|---|---|---|---|---|---|
+| Base | 64 % | 0 | — | — | 79 % |
+| A | 55 % | 0 | 1 | — | 85 % |
+| B | **82 %** | 0 | 0 | ~1,4 s | 79 % |
+| A+B | 73 % | 0 | 1 | ~1,8 s | 85 % |
+
+- **Criterio A+B frente a A**: +18 puntos, 0 acciones indebidas, p95 < 2,5 s y cabe en la GPU (4,3 GB de
+  6 con Whisper Turbo, BETO, E5 y el LLM). **Se cumple.**
+- **Pero B supera a A+B** en el banco ciego: BETO-A pierde una conversación que el BETO oficial resuelve
+  (`c09`). Con 11 conversaciones, una conversación son 9 puntos: la diferencia A/oficial no es concluyente.
+- Fallan en todas las configuraciones: `c07` (vive en Mislata) y `c10` (código postal cifra a cifra).
+- **Latencia**: el turno con LLM ronda 1,4–2,2 s, más que en la fase 2 (~0,8 s). A eso hay que sumar
+  Whisper Turbo en el servidor real.
+- **Whisper Turbo** se sale del idioma en frases cortas (islandés, portugués) y repite nombres del prompt.
+  Se añadieron filtros (`es_otro_idioma`, `es_repeticion`) y la opción `PUENTEVOZ_GUARDAR_AUDIO=1` para
+  guardar el audio de las pruebas y comparar small y Turbo con voz real.
+
+## Fase 4 — Integración (13/12/2026)
+
+- **Decisión**: BETO oficial + intérprete Qwen (configuración B). BETO-A no mejoró al oficial en el banco
+  ciego y así no nos separamos del modelo del equipo.
+- `scripts/servidor_android.sh` (y por tanto `iniciar_servidor.sh`) arranca con el intérprete activado;
+  `PUENTEVOZ_INTERPRETE=ninguno` lo apaga. Solo se carga en GPU: sin CUDA o si el modelo no carga, el
+  servidor sigue sin él y lo dice al arrancar («Intérprete LLM: …»). Antes, con `--dispositivo auto`, se
+  cargaba en CPU por error.
+- Prueba de extremo a extremo con audio: «Vale, me interesa» no se reconocía como sí (solo se aceptaban
+  frases exactas) y el corrector fonético lo convertía en «Baile en línea». Ahora, en `espera_aceptacion`,
+  una frase hecha solo de piezas afirmativas y sin negaciones cuenta como sí (`es_afirmacion`).
+- Medición final: desarrollo Base 79 % / B 79 %; ciego Base 64 % / **B 82 %**; 0 acciones indebidas,
+  0 regresiones; turno con LLM p95 ≈ 0,9–1,3 s (la medida de 1,4–2,2 s se tomó con otras pruebas en
+  paralelo). VRAM del servidor: ~2,6 GB con Whisper small; ~4,3 GB con Turbo.
+- **Propuestas más humanas** (decisión del usuario, 13/12/2026): por voz, una idea y una pregunta
+  («Tengo Ajedrez en Campanar. Es gratis. ¿Te interesa?»); en pantalla, todos los detalles. Fechas en
+  palabras («15 de enero de 2027», sin año si es el actual). Dirección, hora, precio, plazo («¿Hasta
+  cuándo me puedo apuntar?») y plazas se responden si se preguntan. Cambia el formato que trajo `main`:
+  hay que comentarlo con el equipo.

@@ -101,11 +101,22 @@ if [[ "${PUENTEVOZ_MODO_PRIVADO:-0}" != "1" && -f datasets/actividades/eventos_p
   echo "Modo pruebas: catálogo con $(python3 -c 'import json; print(len(json.load(open("datasets/actividades/eventos_prueba.json"))))') eventos de prueba."
 fi
 
-# Intérprete LLM local (opción B), desactivado por defecto: PUENTEVOZ_INTERPRETE=local
+# Audio de las pruebas (con permiso de quien habla): PUENTEVOZ_GUARDAR_AUDIO=1. Nunca en modo privado.
+extras_audio=()
+if [[ "${PUENTEVOZ_GUARDAR_AUDIO:-0}" == "1" ]]; then
+  if [[ "${PUENTEVOZ_MODO_PRIVADO:-0}" == "1" ]]; then
+    echo "Error: PUENTEVOZ_GUARDAR_AUDIO no se permite en modo privado." >&2
+    exit 1
+  fi
+  extras_audio=(--guardar-audio)
+fi
+
+# Intérprete LLM local (Qwen2.5-1.5B en GPU), activado por defecto desde la fase 3 del plan A+B
+# (docs/plan-interprete-llm.md). Para arrancar sin él: PUENTEVOZ_INTERPRETE=ninguno
+INTERPRETE="${PUENTEVOZ_INTERPRETE:-local}"
 extras_llm=()
-if [[ "${PUENTEVOZ_INTERPRETE:-ninguno}" == "local" ]]; then
+if [[ "$INTERPRETE" == "local" ]]; then
   extras_llm=(--with bitsandbytes --with accelerate)
-  echo "Intérprete LLM local: activado (Qwen2.5-1.5B en GPU, 4 bits)."
 fi
 
 PYTHONPATH=services/api/src:services/asr/src:services/intent/src:services/orchestrator/src:services/tts/src:shared \
@@ -119,4 +130,6 @@ python -m api \
   --host "$HOST" \
   --port "$PUERTO" \
   "${movil[@]}" \
+  "${extras_audio[@]}" \
+  --interprete "$INTERPRETE" \
   "$@"

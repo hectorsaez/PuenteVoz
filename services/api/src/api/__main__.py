@@ -70,6 +70,28 @@ def mensaje_listo(url_local, url_movil=None, ip=None, token=None):
     return "\n".join(lineas) + "\n"
 
 
+def cargar_interprete(gestor, modo, dispositivo):
+    """Activa el intérprete LLM local (Qwen2.5-1.5B) y devuelve una línea para el arranque.
+
+    Solo en GPU: en CPU competiría con Whisper y frenaría todo el servidor. Si no hay GPU o el
+    modelo no carga, PuenteVoz sigue igual sin él (el intérprete solo es un respaldo).
+    """
+    if modo != "local":
+        return "desactivado."
+    if dispositivo == "cpu":
+        return "desactivado (necesita GPU con CUDA)."
+    try:
+        import torch
+        if not torch.cuda.is_available():
+            return "desactivado (necesita GPU con CUDA)."
+        from orquestador.interprete import InterpreteLocal
+        gestor.interprete = InterpreteLocal(dispositivo="cuda")
+    except Exception as e:  # falta el modelo, bitsandbytes o memoria de GPU
+        logging.getLogger(__name__).warning("No se pudo cargar el intérprete LLM: %s", e)
+        return f"desactivado (no se pudo cargar: {type(e).__name__})."
+    return "Qwen2.5-1.5B en GPU (4 bits), solo para frases que BETO no entiende."
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--checkpoint-beto", required=True, type=Path)
@@ -80,6 +102,9 @@ def main():
                    help="Vocabulario esperado para Whisper (cadena vacía = sin prompt).")
     p.add_argument("--haces", type=int, help="Haces de la búsqueda de Whisper (5 por defecto, 1 para turbo-mlx).")
     p.add_argument("--medir-stt", action="store_true", help="Registra la duración del STT en cada turno.")
+    p.add_argument("--guardar-audio", action="store_true",
+                   help="Solo pruebas, con permiso de quien habla: guarda el audio y la transcripción de cada "
+                        "turno en data/audio_pruebas/. No se permite con --modo-privado.")
     p.add_argument("--depurar", action="store_true",
                    help="Registra transcripciones y predicciones de BETO (contiene lo que dice el usuario).")
     p.add_argument("--dispositivo", choices=["auto", "cpu", "cuda"], default="auto")
@@ -111,6 +136,8 @@ def main():
         p.error("--ssl-certfile y --ssl-keyfile van juntos.")
     if args.sin_token and args.host not in ("127.0.0.1", "localhost"):
         p.error("--sin-token solo se permite escuchando en 127.0.0.1.")
+    if args.guardar_audio and args.modo_privado:
+        p.error("--guardar-audio no se permite en modo privado.")
     usa_mlx = args.stt == "turbo-mlx"
     haces = args.haces if args.haces is not None else (1 if usa_mlx else 5)
     if usa_mlx and (haces != 1 or args.dispositivo != "auto"):
@@ -138,16 +165,19 @@ def main():
         args.checkpoint_beto, args.catalogo, Calibracion.desde_benchmark(args.resumen_benchmark),
         "cuda" if args.dispositivo == "cuda" else "cpu", modelo_e5_local=ruta_e5, web=not args.sin_web,
         preguntar_ubicacion=True)
-    if args.interprete == "local":
-        from orquestador.interprete import InterpreteLocal
-        gestor.interprete = InterpreteLocal(dispositivo="cuda" if args.dispositivo == "cuda" else "cpu")
-        print("Intérprete LLM local activado (Qwen2.5-1.5B).", flush=True)
+    estado_interprete = cargar_interprete(gestor, args.interprete, args.dispositivo)
+    print(f"Intérprete LLM: {estado_interprete}", flush=True)
     if usa_mlx:
         print("Cargando Whisper Turbo en Metal. Si es el primer arranque, se descargarán los pesos.", flush=True)
     stt = STT(args.stt, args.dispositivo,
               prompt=prompt_con_catalogo(args.stt_prompt, args.catalogo) if args.stt_prompt else None,
               beam_size=haces)
-    transcriptor = transcriptor_de_stt(stt, leer_audio, medir=args.medir_stt)
+    carpeta_audio = None
+    if args.guardar_audio:
+        from datetime import datetime
+        carpeta_audio = Path("data/audio_pruebas") / f"{datetime.now():%Y-%m-%d_%H%M%S}"
+        print(f"Guardando el audio de cada turno en {carpeta_audio} (modo pruebas).", flush=True)
+    transcriptor = transcriptor_de_stt(stt, leer_audio, medir=args.medir_stt, guardar=carpeta_audio)
     if args.depurar or args.medir_stt:
         logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     if args.medir_stt:

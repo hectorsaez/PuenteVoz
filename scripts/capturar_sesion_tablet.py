@@ -36,20 +36,24 @@ LEER = ("JSON.stringify([...document.querySelectorAll('.burbuja')]"
         ".map(e => [e.classList.contains('usuario') ? 'usuario' : 'sistema', e.innerText.trim()]))")
 
 
+class SinWebView(Exception):
+    """La app no está abierta (o se está reiniciando)."""
+
+
 def conectar() -> str:
     """Redirige el socket de depuración del WebView y devuelve la URL WebSocket de la página."""
     sockets = subprocess.run([ADB, "shell", "cat", "/proc/net/unix"], capture_output=True, text=True,
                              check=True).stdout
     nombres = re.findall(r"webview_devtools_remote_\d+", sockets)
     if not nombres:
-        sys.exit("No encuentro el WebView: ¿está la app PuenteVoz abierta y la tablet conectada?")
+        raise SinWebView("No encuentro el WebView: ¿está la app PuenteVoz abierta y la tablet conectada?")
     subprocess.run([ADB, "forward", f"tcp:{PUERTO}", f"localabstract:{nombres[0]}"], check=True,
                    capture_output=True)
     import urllib.request
     with urllib.request.urlopen(f"http://localhost:{PUERTO}/json") as r:
         paginas = [p for p in json.load(r) if p.get("type") == "page"]
     if not paginas:
-        sys.exit("El WebView no tiene ninguna página abierta.")
+        raise SinWebView("El WebView no tiene ninguna página abierta.")
     return paginas[0]["webSocketDebuggerUrl"]
 
 
@@ -60,29 +64,47 @@ async def capturar(cada: float) -> None:
     conversaciones: list[list[list[str]]] = []
     actual: list[list[str]] = []
     print(f"Capturando en {destino.relative_to(RAIZ)} (Ctrl+C para terminar)…", flush=True)
-    async with websockets.connect(conectar(), max_size=None) as ws:
-        n = 0
-        while True:
-            n += 1
-            await ws.send(json.dumps({"id": n, "method": "Runtime.evaluate",
-                                      "params": {"expression": LEER, "returnByValue": True}}))
-            while True:
-                r = json.loads(await ws.recv())
-                if r.get("id") == n:
-                    break
-            burbujas = json.loads(r["result"]["result"].get("value") or "[]")
-            if burbujas[:len(actual)] != actual and actual:
-                # El chat se ha vaciado o cambiado: empieza una conversación nueva.
-                conversaciones.append(actual)
-                print(f"  conversación {len(conversaciones)} cerrada ({len(actual)} burbujas)", flush=True)
-            if burbujas != actual:
-                for quien, texto in burbujas[len(actual):] if burbujas[:len(actual)] == actual else burbujas:
-                    print(f"  [{quien}] {texto}", flush=True)
-                actual = burbujas
-            todas = conversaciones + ([actual] if actual else [])
-            destino.write_text(json.dumps({"capturado": datetime.now().isoformat(timespec="seconds"),
-                                           "conversaciones": todas}, ensure_ascii=False, indent=1),
-                               encoding="utf-8")
+    avisado = False
+    while True:
+        # Si la app se cierra o se reinicia, se espera y se reconecta sin perder lo capturado.
+        try:
+            url = conectar()
+        except (SinWebView, subprocess.CalledProcessError, OSError) as e:
+            if not avisado:
+                print(f"  (esperando a la app: {e})", flush=True)
+                avisado = True
+            await asyncio.sleep(cada)
+            continue
+        if avisado:
+            print("  (app conectada)", flush=True)
+            avisado = False
+        try:
+            async with websockets.connect(url, max_size=None) as ws:
+                n = 0
+                while True:
+                    n += 1
+                    await ws.send(json.dumps({"id": n, "method": "Runtime.evaluate",
+                                              "params": {"expression": LEER, "returnByValue": True}}))
+                    while True:
+                        r = json.loads(await ws.recv())
+                        if r.get("id") == n:
+                            break
+                    burbujas = json.loads(r["result"]["result"].get("value") or "[]")
+                    if burbujas[:len(actual)] != actual and actual:
+                        # El chat se ha vaciado o cambiado: empieza una conversación nueva.
+                        conversaciones.append(actual)
+                        print(f"  conversación {len(conversaciones)} cerrada ({len(actual)} burbujas)", flush=True)
+                    if burbujas != actual:
+                        for quien, texto in burbujas[len(actual):] if burbujas[:len(actual)] == actual else burbujas:
+                            print(f"  [{quien}] {texto}", flush=True)
+                        actual = burbujas
+                    todas = conversaciones + ([actual] if actual else [])
+                    destino.write_text(json.dumps({"capturado": datetime.now().isoformat(timespec="seconds"),
+                                                   "conversaciones": todas}, ensure_ascii=False, indent=1),
+                                       encoding="utf-8")
+                    await asyncio.sleep(cada)
+        except (websockets.exceptions.ConnectionClosed, OSError, KeyError) as e:
+            print(f"  (conexión con la app perdida: {type(e).__name__}; reintentando)", flush=True)
             await asyncio.sleep(cada)
 
 
@@ -91,7 +113,8 @@ def a_banco(ruta: Path) -> None:
     a partir de las tareas, no de lo que respondió el sistema)."""
     captura = json.loads(ruta.read_text(encoding="utf-8"))
     conversaciones = []
-    for i, conv in enumerate(captura["conversaciones"], 1):
+    habladas = [c for c in captura["conversaciones"] if any(quien == "usuario" for quien, _ in c)]
+    for i, conv in enumerate(habladas, 1):
         turnos = [{"dice": texto, "esperado": {}, "respondio_base": None} for quien, texto in conv
                   if quien == "usuario"]
         # Guardar lo que respondió el sistema solo como referencia para revisar.

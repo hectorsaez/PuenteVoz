@@ -103,8 +103,9 @@ class InterpreteLocal:
             self.tok = AutoTokenizer.from_pretrained(ruta)
             q = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
                                    bnb_4bit_compute_dtype=torch.float16)
-            self.modelo = AutoModelForCausalLM.from_pretrained(ruta, quantization_config=q,
-                                                               device_map="cuda").eval()
+            # use_kernels=False: sin él, transformers ≥5 pide kernels a la Hub y falla sin red.
+            self.modelo = AutoModelForCausalLM.from_pretrained(ruta, quantization_config=q, device_map="cuda",
+                                                               use_kernels=False).eval()
         elif ruta.is_dir():
             self.tok = AutoTokenizer.from_pretrained(ruta)
             self.modelo = AutoModelForCausalLM.from_pretrained(ruta, dtype=torch.float32).to(dispositivo).eval()

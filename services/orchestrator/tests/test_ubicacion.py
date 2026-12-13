@@ -193,7 +193,7 @@ class PruebasPruebaTablet(unittest.TestCase):
         r = gestor.procesar(s, "Y en Campanar.")
         self.assertEqual(recomendador.llamadas[-1][1]["cerca_de"]["barrio"], "Campanar")
         # El doble propone en Patraix: debe decir que en Campanar no hay.
-        self.assertEqual(r.texto, "En Campanar no hay Yoga. Te propongo Yoga. Se realiza en Patraix. ¿Te interesa?")
+        self.assertEqual(r.texto, "En Campanar no hay Yoga. Te propongo Yoga. Es en Patraix. ¿Te interesa?")
 
     def test_si_tras_plazo_pide_otra_actividad(self):
         gestor = Orquestador(ClasificadorDoble(), RecomendadorPlazo())
@@ -357,7 +357,7 @@ class PruebasInterprete(unittest.TestCase):
         self.recomendador.buscar = buscar
         g.procesar(s, "Quiero hacer tayshi")
         r = g.procesar(s, "me da igual")
-        self.assertEqual(r.texto, "Creo que dices Taichí. Te propongo Taichí. Se realiza en Patraix. ¿Te interesa?")
+        self.assertEqual(r.texto, "Creo que dices Taichí. Te propongo Taichí. Es en Patraix. ¿Te interesa?")
         # Solo una corrección por petición: no entra en bucle.
         self.assertEqual(self.interprete.llamadas.count("Quiero hacer tayshi"), 1)
 
@@ -458,3 +458,24 @@ class PruebasParecido(unittest.TestCase):
         from orquestador.parecido import actividad_parecida
         for frase in ("me da igual", "pon la radio", "Benimaclet", "no", "quiero hacer deporte", "pintura"):
             self.assertIsNone(actividad_parecida(frase, self.NOMBRES), frase)
+
+
+class PruebasAfirmacion(unittest.TestCase):
+    def test_afirmaciones_compuestas(self):
+        from orquestador.gestor import es_afirmacion, normalizar_respuesta as n
+        for f in ("Vale, me interesa.", "Sí, claro, de acuerdo.", "Venga, vale.", "Pues sí, me interesa mucho."):
+            self.assertTrue(es_afirmacion(n(f)), f)
+        for f in ("No me interesa.", "Vale, pero otra.", "Vale, yoga.", "Bueno.", "Me gustaría.", "Sí, en Benimaclet."):
+            self.assertFalse(es_afirmacion(n(f)), f)
+
+
+class PruebasPreguntasDetalle(unittest.TestCase):
+    def test_plazo_y_plazas(self):
+        from orquestador.lenguaje_dialogo import PREGUNTA_PLAZAS, PREGUNTA_PLAZO
+        from orquestador.gestor import normalizar_respuesta as n
+        for f in ("¿Hasta cuándo me puedo apuntar?", "¿Cuándo termina el plazo?", "¿Qué plazo hay?",
+                  "Dime hasta cuándo puedo inscribirme"):
+            self.assertTrue(PREGUNTA_PLAZO.fullmatch(n(f)), f)
+        for f in ("¿Quedan plazas?", "¿Todavía hay plazas libres?", "¿Está lleno?"):
+            self.assertTrue(PREGUNTA_PLAZAS.fullmatch(n(f)), f)
+        self.assertFalse(PREGUNTA_PLAZO.fullmatch(n("Quiero apuntarme")))

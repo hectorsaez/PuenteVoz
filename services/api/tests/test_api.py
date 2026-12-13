@@ -169,6 +169,26 @@ def test_adaptador_convierte_audio_ilegible_en_valueerror():
     assert transcriptor_de_stt(Stt(), lambda b: ([0.0] * 3, 16000))(b"ok") == "3@16000"
 
 
+def test_guardar_audio_deja_wav_y_transcripcion(tmp_path):
+    import json
+    from api.audio import transcriptor_de_stt
+
+    class Modelo:
+        ultimo_crudo = "Það er gott."
+
+    class Stt:
+        nombre, modelo = "turbo", Modelo()
+
+        def transcribir(self, x, sr):
+            return ""
+
+    carpeta = tmp_path / "audio"
+    assert transcriptor_de_stt(Stt(), lambda b: ([0.0] * 3, 16000), guardar=carpeta)(b"RIFF") == ""
+    turno = json.loads((carpeta / "turnos.jsonl").read_text(encoding="utf-8"))
+    assert turno["texto"] == "" and turno["whisper_crudo"] == "Það er gott." and turno["stt"] == "turbo"
+    assert (carpeta / turno["audio"]).read_bytes() == b"RIFF"
+
+
 # --- Voz de las respuestas ---
 
 def sistema_con_voz(texto="quiero pintar", sintetizador=None):
@@ -199,7 +219,9 @@ def test_voz_sintetiza_la_ultima_respuesta_de_la_sesion():
     assert pedidos == ["¿En qué puedo ayudarte?"]
     texto = c.post(f"/api/sesiones/{sid}/audio", content=WAV, headers=auth()).json()["respuesta"]["texto"]
     c.get(f"/api/sesiones/{sid}/voz", headers=auth())
-    assert pedidos[-1] == texto
+    # La voz es la versión corta de la propuesta (una idea y una pregunta); la pantalla, la completa.
+    assert texto.startswith("Te propongo Taller de pintura.")
+    assert pedidos[-1] == "Tengo Taller de pintura en Centro Norte. ¿Te interesa?"
 
 
 def test_lee_una_propuesta_mas_breve_y_conserva_los_detalles_en_pantalla():
@@ -216,7 +238,7 @@ def test_lee_una_propuesta_mas_breve_y_conserva_los_detalles_en_pantalla():
         propuesta = c.post(ruta + "/audio", content=b"Quiero pintar.", headers=auth()).json()["respuesta"]["texto"]
         voz = c.get(ruta + "/voz", headers=auth()).content.decode()
         assert "Pintura con materiales" in propuesta and "Jueves a las 17:00" in propuesta
-        assert "Tiene varios horarios" in voz and "Es gratuita" in voz and "¿Te interesa?" in voz
+        assert voz == "Tengo Taller de pintura en Centro Norte. Es gratis. ¿Te interesa?"
         assert len(voz.split()) < len(propuesta.split())
         c.post(ruta + "/audio", content="¿Puedes repetirlo?".encode(), headers=auth()).raise_for_status()
         assert c.get(ruta + "/voz", headers=auth()).content.decode() == voz
@@ -235,7 +257,8 @@ def test_repetir_mas_despacio_se_aplica_al_audio_de_esa_respuesta():
             repetir = c.post(ruta + "/audio", content=frase.encode(), headers=auth()).json()["respuesta"]
             assert repetir["texto"] == primera["texto"] and repetir["motivo"] == "repetir_respuesta"
             assert c.get(ruta + "/voz", headers=auth()).content == b"lento"
-        assert pedidos == [primera["texto"], primera["texto"]]
+        corta = "Tengo Taller de pintura en Centro Norte. ¿Te interesa?"
+        assert pedidos == [corta, corta]
         c.post(ruta + "/audio", content="¿Y dónde es?".encode(), headers=auth()).raise_for_status()
         assert c.get(ruta + "/voz", headers=auth()).content == b"normal"
 
@@ -378,3 +401,23 @@ def test_aviso_municipal_aprobado_solo_despues_de_mostrarlo_y_una_vez():
     r = cli.post(ruta + "/formulario-municipal", json={
         "apertura": apertura, "campos": ["Nombre"]}, headers=auth()).json()
     assert r["campos_formulario"] == ["Nombre"] and r["bloqueo_municipal"] is None
+
+
+def test_interprete_se_desactiva_sin_romper_el_arranque(monkeypatch):
+    import sys
+    import types
+    from api.__main__ import cargar_interprete
+
+    gestor = types.SimpleNamespace(interprete=None)
+    assert cargar_interprete(gestor, "ninguno", "auto") == "desactivado."
+    assert "GPU" in cargar_interprete(gestor, "local", "cpu") and gestor.interprete is None
+
+    torch_falso = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: True))
+    monkeypatch.setitem(sys.modules, "torch", torch_falso)
+
+    class Roto:
+        def __init__(self, **_):
+            raise FileNotFoundError("sin modelo")
+
+    monkeypatch.setitem(sys.modules, "orquestador.interprete", types.SimpleNamespace(InterpreteLocal=Roto))
+    assert "FileNotFoundError" in cargar_interprete(gestor, "local", "auto") and gestor.interprete is None

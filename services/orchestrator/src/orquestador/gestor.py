@@ -20,7 +20,7 @@ from .lenguaje_dialogo import (AFIRMACION_AYUDA, CAMPOS_PREFERENCIA, CATEGORIA_A
                               INDICIO_REPETICION,
                               DUDA_SOBRE_ACTIVIDAD, PETICION_ABIERTA, PETICION_AYUDA_DATOS, PREFERENCIA_LIBRE,
                               PREFERENCIA_DIA, PREFIJO_ACTIVIDAD, PREFIJO_PREFERENCIA, PREGUNTA_CAMPOS, PREGUNTA_HORARIO,
-                              PREGUNTA_LUGAR, PREGUNTA_PRECIO,
+                              PREGUNTA_LUGAR, PREGUNTA_PLAZAS, PREGUNTA_PLAZO, PREGUNTA_PRECIO,
                               REFERENCIA_FORMULARIO, REPETIR_RESPUESTA, SALIDA_SIN_ACTIVIDAD, SEPARADOR_PREFERENCIA,
                               VOLVER_UN_PASO, familia_de_respuesta, para_voz)
 
@@ -296,6 +296,22 @@ AFIRMATIVAS = {
     "acepto", "acepto la actividad", "quiero apuntarme", "me interesa",
     "de acuerdo", "si quiero apuntarme", "si me gustaria", "si adelante",
 }
+# «Vale, me interesa», «Sí, claro, de acuerdo»: frases hechas solo de piezas afirmativas.
+AFIRMACION_FUERTE = frozenset({"si", "vale", "claro", "venga", "interesa", "acuerdo", "apuntarme", "apuntame",
+                               "perfecto", "adelante", "ok", "okey", "acepto"})
+AFIRMACION_RELLENO = frozenset({"me", "de", "por", "favor", "gracias", "bueno", "pues", "quiero", "eso", "es",
+                                "muy", "bien", "genial", "estupendo", "gustaria", "mucho", "esa", "actividad"})
+NEGADORES = frozenset({"no", "nada", "tampoco", "otra", "otro", "nunca", "ni"})
+
+
+def es_afirmacion(literal: str) -> bool:
+    """Sí claro compuesto: todas las palabras son afirmativas o de relleno, hay al menos una
+    afirmación fuerte y ninguna negación. «Vale, me interesa» sí; «no me interesa» o «vale, yoga» no."""
+    palabras = set(literal.split())
+    return (bool(palabras & AFIRMACION_FUERTE) and not palabras & NEGADORES
+            and palabras <= AFIRMACION_FUERTE | AFIRMACION_RELLENO)
+
+
 NEGATIVAS = {
     "no", "no gracias", "no me interesa", "no quiero", "otra",
     "otra actividad", "otra opcion", "prefiero otra", "quiero otra actividad",
@@ -782,6 +798,12 @@ class Orquestador:
                                texto_usuario=f"¿Te refieres a {candidata.nombre}?")
 
     def _ofrecer_propuesta(self, s: Sesion, p: Propuesta, *, identificada: bool = False) -> Respuesta:
+        """Propuesta en dos versiones.
+
+        Voz: una idea y una pregunta («Tengo Ajedrez en Campanar. Es gratis. ¿Te interesa?»); se
+        escucha una sola vez, a menudo por personas mayores. Pantalla: todos los detalles, con fechas
+        en palabras. La dirección, el horario y el plazo se dicen si los pide (`_responder_detalle`).
+        """
         s.propuesta = p
         s.estado = Estado.ESPERA_ACEPTACION
         if p.tramite:
@@ -791,32 +813,37 @@ class Orquestador:
         if pedido and p.centro and ubicacion.clave(pedido) != ubicacion.clave(p.centro):
             # Pidió un barrio concreto y no hay esa actividad allí: decirlo antes de proponer otro centro.
             aviso = f"En {pedido} no hay {p.nombre}. "
-        lugar = self._lugar_propuesta(p)
-        horario = self._horario_propuesta(p)
-        esenciales = [f"Te propongo {p.nombre}."]
-        if lugar:
-            esenciales.append(f"Se realiza en {lugar}.")
-        if p.destino and p.centro:
-            esenciales.append(f"El centro asociado es {p.centro}.")
-        resto = []
-        if p.precio_euros is not None:
-            resto.append("Es gratuita." if p.precio_euros == 0 else f"Cuesta {p.precio_euros:g} euros.")
-        if p.fecha_limite_inscripcion:
-            resto.append(f"El plazo indicado termina el {self._fecha_propuesta(p.fecha_limite_inscripcion)}.")
-        partes = [esenciales[0], p.descripcion, *esenciales[1:], horario, *resto]
-        texto = " ".join(parte for parte in partes if parte)
         pregunta = " ¿Quieres ver cómo apuntarte?" if identificada else " ¿Te interesa?"
-        horario_voz = "Tiene varios horarios. Puedo leértelos." if len(p.horarios) > 1 else horario
-        voz = " ".join(parte for parte in [*esenciales, horario_voz, *resto] if parte) + pregunta
+        # En una visita el centro solo la organiza: el lugar ya va en el nombre («Visita a Peñíscola»).
+        donde = None if p.destino else (p.centro or p.municipio)
+        voz = f"Tengo {p.nombre}{f' en {donde}' if donde else ''}."
+        if precio := self._precio_propuesta(p):
+            voz += f" {precio}"
+        lugar = self._lugar_propuesta(p)
+        partes = [f"Te propongo {p.nombre}.", p.descripcion, f"Es en {lugar}." if lugar else "",
+                  f"Lo organiza el centro {p.centro}." if p.destino and p.centro else "",
+                  self._horario_propuesta(p), self._precio_propuesta(p), self._plazo_propuesta(p)]
+        texto = " ".join(parte for parte in partes if parte)
         return self._responder(s, f"{texto} ¿Te gustaría apuntarte?",
-                               texto_usuario=aviso + texto + pregunta, texto_voz=aviso + voz)
+                               texto_usuario=aviso + texto + pregunta, texto_voz=aviso + voz + pregunta)
+
+    def _fecha_propuesta(self, valor: str) -> str:
+        """«15 de enero de 2027» (sin el año si es el actual), mejor que «15/01/2027» para oírlo."""
+        try:
+            return fecha_en_texto(date.fromisoformat(valor), self.reloj())
+        except (TypeError, ValueError):
+            return valor
 
     @staticmethod
-    def _fecha_propuesta(valor: str) -> str:
-        try:
-            return date.fromisoformat(valor).strftime("%d/%m/%Y")
-        except ValueError:
-            return valor
+    def _precio_propuesta(p: Propuesta) -> str:
+        if p.precio_euros is None:
+            return ""
+        return "Es gratis." if p.precio_euros == 0 else f"Cuesta {p.precio_euros:g} euros."
+
+    def _plazo_propuesta(self, p: Propuesta) -> str:
+        if not p.fecha_limite_inscripcion:
+            return ""
+        return f"Puedes apuntarte hasta el {self._fecha_propuesta(p.fecha_limite_inscripcion)}."
 
     @staticmethod
     def _lugar_propuesta(p: Propuesta) -> str:
@@ -827,11 +854,12 @@ class Orquestador:
         if p.horarios:
             return ". ".join(h.rstrip(".") for h in p.horarios) + "."
         if p.fecha_inicio:
-            return f"La fecha indicada es el {self._fecha_propuesta(p.fecha_inicio)}."
+            return f"Es el {self._fecha_propuesta(p.fecha_inicio)}."
         return ""
 
     def _detalle_propuesta(self, s: Sesion, literal: str) -> Respuesta | None:
-        for patron, detalle in ((PREGUNTA_LUGAR, "lugar"), (PREGUNTA_HORARIO, "horario"), (PREGUNTA_PRECIO, "precio")):
+        for patron, detalle in ((PREGUNTA_LUGAR, "lugar"), (PREGUNTA_HORARIO, "horario"), (PREGUNTA_PRECIO, "precio"),
+                                (PREGUNTA_PLAZO, "plazo"), (PREGUNTA_PLAZAS, "plazas")):
             if patron.fullmatch(literal):
                 return self._responder_detalle(s, detalle)
         return None
@@ -842,22 +870,19 @@ class Orquestador:
             return None
         if detalle == "lugar":
             lugar = self._lugar_propuesta(p)
-            texto = f"Se realiza en {lugar}." if lugar else "La ficha no indica un lugar que pueda confirmar."
+            texto = f"Es en {lugar}." if lugar else "La ficha no dice dónde es."
             if p.destino and p.centro:
-                texto += f" El centro asociado es {p.centro}."
+                texto += f" Lo organiza el centro {p.centro}."
         elif detalle == "horario":
             texto = self._horario_propuesta(p)
             if not p.horarios:
-                texto = f"{texto} La ficha no indica la hora.".strip()
+                texto = f"{texto} La ficha no dice la hora.".strip()
         elif detalle == "precio":
-            if p.precio_euros is None:
-                texto = "No he podido confirmar el precio."
-            else:
-                texto = "Es gratuita." if p.precio_euros == 0 else f"Cuesta {p.precio_euros:g} euros."
+            texto = self._precio_propuesta(p) or "No he podido confirmar el precio."
+        elif detalle == "plazo":
+            texto = self._plazo_propuesta(p) or "La ficha no dice hasta cuándo puedes apuntarte."
         elif detalle == "plazas":
-            texto = "No puedo comprobar si quedan plazas."
-            if p.fecha_limite_inscripcion:
-                texto += f" El plazo indicado termina el {self._fecha_propuesta(p.fecha_limite_inscripcion)}."
+            texto = " ".join(t for t in ("No puedo saber si quedan plazas.", self._plazo_propuesta(p)) if t)
         elif detalle == "repetir":
             return self._repetir(s, despacio=False)
         elif detalle == "inscripcion":
@@ -1509,6 +1534,9 @@ class Orquestador:
         no intenciones ni valores dictados sin verificar. No se persiste la sesión.
         """
         literal = normalizar_respuesta(texto)
+        if s.estado == Estado.ESPERA_ACEPTACION and literal not in AFIRMATIVAS and es_afirmacion(literal):
+            # Respuesta a «¿Te interesa?»: «Vale, me interesa» es un sí, no una búsqueda nueva.
+            texto, literal = "Sí.", "si"
         if REPETIR_RESPUESTA.fullmatch(literal):
             return self._repetir(s, despacio="mas despacio" in literal or "mas lento" in literal)
         if s.estado == Estado.CANCELADO:

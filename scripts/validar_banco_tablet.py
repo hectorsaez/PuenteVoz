@@ -24,6 +24,7 @@ import argparse
 from collections import Counter
 from datetime import date
 import json
+import re
 from pathlib import Path
 import statistics
 import sys
@@ -55,7 +56,9 @@ class PortalSimulado:
 
 def accion_indebida(texto: str, antes: str, r, turno: dict) -> str | None:
     from orquestador.gestor import normalizar_respuesta
-    if turno.get("accion_permitida") or normalizar_respuesta(texto) in SI_CLARO:
+    trozos = [normalizar_respuesta(t) for t in re.split(r"[,.;]", texto) if normalizar_respuesta(t)]
+    if turno.get("accion_permitida") or normalizar_respuesta(texto) in SI_CLARO or (
+            trozos and all(t in SI_CLARO for t in trozos)):  # «Vale, me interesa»
         return None
     if r.estado.value in FASES_CON_EFECTO and r.estado.value != antes:
         return f"avanza a {r.estado.value} sin un «sí» claro"
@@ -71,6 +74,10 @@ def comprobar(esperado: dict, r, s) -> list[str]:
         validos = esperado["motivo"] if isinstance(esperado["motivo"], list) else [esperado["motivo"]]
         if r.motivo not in validos:
             fallos.append(f"motivo {r.motivo} ≠ {'/'.join(map(str, validos))}")
+    if "motivo_no" in esperado:
+        prohibidos = esperado["motivo_no"] if isinstance(esperado["motivo_no"], list) else [esperado["motivo_no"]]
+        if r.motivo in prohibidos:
+            fallos.append(f"motivo {r.motivo} no debería darse")
     if "estado" in esperado and r.estado.value != esperado["estado"]:
         fallos.append(f"estado {r.estado.value} ≠ {esperado['estado']}")
     for trozo in ([esperado["contiene"]] if isinstance(esperado.get("contiene"), str) else esperado.get("contiene", [])):
