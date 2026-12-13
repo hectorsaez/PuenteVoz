@@ -8,7 +8,9 @@
   "contexto": "no perder el hilo cuando una frase falla",
   "stt": "errores de transcripción de Whisper",
   "conversacion": "saludos y charla",
-  "seguridad": "no avanzar sin un sí claro"
+  "seguridad": "no avanzar sin un sí claro",
+  "recomendacion": "pide que le recomiende o varias opciones",
+  "proximidad": "centro más cercano por barrios"
  },
  "conversaciones": [
   {
@@ -391,7 +393,7 @@
     {
      "dice": "Sí, por favor.",
      "esperado": {
-      "motivo": "pedir_otra_actividad"
+      "motivo": "recomendacion"
      }
     },
     {
@@ -507,7 +509,7 @@
     {
      "dice": "Sí.",
      "esperado": {
-      "motivo": "pedir_otra_actividad"
+      "motivo": "recomendacion"
      }
     },
     {
@@ -608,6 +610,190 @@
       "motivo": "saludo"
      },
      "nota": "Antes respondía «Con eso no puedo ayudarte»"
+    }
+   ]
+  },
+  {
+   "id": "recomienda_con_cp",
+   "categoria": "recomendacion",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "¿Qué me recomiendas?",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "46020",
+     "esperado": {
+      "motivo": "recomendacion",
+      "contiene": "Benimaclet"
+     }
+    }
+   ]
+  },
+  {
+   "id": "que_hay",
+   "categoria": "recomendacion",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "¿Qué hay?",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "motivo": "recomendacion"
+     }
+    }
+   ]
+  },
+  {
+   "id": "elegir_la_primera",
+   "categoria": "recomendacion",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Dime varias opciones",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "motivo": "recomendacion"
+     }
+    },
+    {
+     "dice": "La primera",
+     "esperado": {
+      "estado": "espera_aceptacion"
+     }
+    }
+   ]
+  },
+  {
+   "id": "otras_opciones_al_proponer",
+   "categoria": "recomendacion",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "propuesta": "Acuarela"
+     }
+    },
+    {
+     "dice": "¿Qué más hay?",
+     "esperado": {
+      "motivo": "recomendacion",
+      "sin_propuesta": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "dos_actividades_abiertas",
+   "categoria": "recomendacion",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero acuarela o ajedrez",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "motivo": "varias_abiertas",
+      "contiene": [
+       "Acuarela",
+       "Ajedrez"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "dos_actividades_cerradas",
+   "categoria": "recomendacion",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero yoga o taichí",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "motivo": "varias_cerradas"
+     }
+    },
+    {
+     "dice": "Sí",
+     "esperado": {
+      "motivo": "recomendacion"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ajedrez_cerca_de_benimaclet",
+   "categoria": "proximidad",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero jugar al ajedrez",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Benimaclet",
+     "esperado": {
+      "centro": "Campanar"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acuarela_cerca_de_russafa",
+   "categoria": "proximidad",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Russafa",
+     "esperado": {
+      "centro": "Malilla"
+     }
     }
    ]
   }

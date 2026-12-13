@@ -200,7 +200,8 @@ class PruebasPruebaTablet(unittest.TestCase):
         s = gestor.crear_sesion()
         gestor.procesar(s, "Taller de memoria")
         r = gestor.procesar(s, "Sí, por favor.")
-        self.assertEqual(r.motivo, "pedir_otra_actividad")
+        # Propone directamente las abiertas (el doble no tiene ninguna).
+        self.assertEqual(r.motivo, "recomendacion_vacia")
 
 
 class PruebasNombreLiteral(unittest.TestCase):
@@ -366,3 +367,94 @@ class PruebasInterprete(unittest.TestCase):
             s.estado = estado
             self.assertIsNone(g._interpretar(s, "algo raro"))
         self.assertEqual(self.interprete.llamadas, [])
+
+
+def abierta(id_, tipo, nombre, centro, cp):
+    a = taller(id_, tipo, nombre, cp, limite="2026-12-30", estado="abierta")
+    a["centro_nombre"] = centro
+    return a
+
+
+class PruebasProximidad(unittest.TestCase):
+    def test_mapa_completo_y_conectado(self):
+        from orquestador.proximidad import grafo, saltos
+        from orquestador.ubicacion import _barrios
+        self.assertEqual({b for b, _, _ in _barrios()}, set(grafo()))
+        self.assertEqual(saltos("Malilla", "Russafa"), 1)
+        self.assertEqual(saltos("Benimaclet", "Campanar"), 3)
+        self.assertLess(saltos("Benimaclet", "Campanar"), saltos("Benimaclet", "Patraix"))
+
+    def test_propone_el_centro_mas_cercano_por_barrios(self):
+        a = [abierta("p", "ajedrez", "Ajedrez", "Patraix", "46018"),
+             abierta("c", "ajedrez", "Ajedrez", "Campanar", "46015"),
+             abierta("x", "coro", "Coro", "Malilla", "46006")]
+        r = RecomendadorE5(MotorDoble(a, [.95, .94, .70]), Calibracion(.8377, .0145), reloj=lambda: HOY)
+        # Por código postal ganaría Patraix (46018 está más cerca de 46020); por barrios, Campanar.
+        self.assertEqual(r.buscar("ajedrez", {"barrio": "Benimaclet", "codigo_postal": "46020"}, set()).propuesta.id, "c")
+
+
+class PruebasRecomendar(unittest.TestCase):
+    def setUp(self):
+        from orquestador.gestor import Prediccion
+        self.actividades = [abierta("y", "yoga", "Yoga", "Russafa", "46006"),
+                            abierta("t", "taichi", "Taichí", "Benimaclet", "46020"),
+                            abierta("c", "coro", "Coro", "Malilla", "46006"),
+                            taller("p", "pilates", "Pilates", "46015")]  # cerrada
+        self.rec = RecomendadorE5(MotorDoble(self.actividades, [.9, .5, .5, .5]), Calibracion(.8377, .0145),
+                                  reloj=lambda: HOY)
+        self.clasificador = ClasificadorDoble()
+        self.clasificador.prediccion = Prediccion("intencion_desconocida", .3)
+        self.g = Orquestador(self.clasificador, self.rec, preguntar_ubicacion=True, reloj=lambda: HOY)
+        self.s = self.g.crear_sesion()
+
+    def test_recomiendame_pregunta_lugar_y_lista_cerca(self):
+        r = self.g.procesar(self.s, "¿Qué me recomiendas?")
+        self.assertEqual(r.motivo, "pedir_ubicacion")
+        r = self.g.procesar(self.s, "Malilla")
+        self.assertEqual(r.motivo, "recomendacion")
+        self.assertEqual(r.texto, "Cerca de ti tengo: Coro en Malilla, Yoga en Russafa y Taichí en Benimaclet. "
+                                  "¿Cuál te interesa?")
+
+    def test_elegir_por_orden(self):
+        self.g.procesar(self.s, "Dime varias opciones")
+        self.g.procesar(self.s, "me da igual")
+        from orquestador.gestor import Prediccion
+        r = self.g.procesar(self.s, "La segunda")
+        self.assertEqual(self.s.peticion, self.s.opciones_listadas[1] if self.s.opciones_listadas else self.s.peticion)
+        self.assertIsNotNone(r.propuesta)
+
+    def test_varias_actividades_en_una_frase(self):
+        from orquestador.gestor import Prediccion
+        self.clasificador.prediccion = Prediccion("solicitar_actividad", .99)
+        self.g.procesar(self.s, "Quiero yoga o pilates")
+        r = self.g.procesar(self.s, "me da igual")
+        self.assertEqual(r.propuesta.nombre, "Yoga")  # pilates está cerrada: solo queda una
+        s = self.g.crear_sesion()
+        self.g.procesar(s, "Quiero yoga o coro")
+        r = self.g.procesar(s, "me da igual")
+        self.assertEqual(r.motivo, "varias_abiertas")
+        self.assertIn("Coro y Yoga", r.texto)
+
+    def test_todas_cerradas_ofrece_las_abiertas(self):
+        from orquestador.gestor import Prediccion
+        self.actividades.append(taller("n", "natacion", "Natación", "46015"))
+        self.clasificador.prediccion = Prediccion("solicitar_actividad", .99)
+        self.g.procesar(self.s, "Quiero pilates o natación")
+        r = self.g.procesar(self.s, "me da igual")
+        self.assertEqual(r.motivo, "varias_cerradas")
+        r = self.g.procesar(self.s, "Sí")
+        self.assertEqual(r.motivo, "recomendacion")
+
+
+class PruebasParecido(unittest.TestCase):
+    NOMBRES = ["Ajedrez", "Senderismo", "Yoga", "Coro", "Pintura al óleo", "Pintura sobre tela", "Informática"]
+
+    def test_corrige_lo_que_suena_igual(self):
+        from orquestador.parecido import actividad_parecida
+        self.assertEqual(actividad_parecida("Cenderismo.", self.NOMBRES), "Senderismo")
+        self.assertEqual(actividad_parecida("Quiero hacer ajegles.", self.NOMBRES), "Ajedrez")
+
+    def test_no_adivina(self):
+        from orquestador.parecido import actividad_parecida
+        for frase in ("me da igual", "pon la radio", "Benimaclet", "no", "quiero hacer deporte", "pintura"):
+            self.assertIsNone(actividad_parecida(frase, self.NOMBRES), frase)

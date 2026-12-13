@@ -14,6 +14,7 @@ import time
 import unicodedata
 
 from . import ubicacion
+from .parecido import actividad_parecida
 from .lenguaje_dialogo import familia_de_respuesta, para_voz
 
 from .datos import (AUTORIZO, BORRAR_DATOS, CAMPOS_SOLICITUD, ES_CORRECTO, NO_CORRECTO, OFERTA_NO, OMITIR,
@@ -139,6 +140,8 @@ class Sesion:
     motivo_previo: str | None = None  # motivo de la última respuesta
     tema: str | None = None  # actividad de la que se habla, para recordarla en las respuestas
     actividad_corregida: bool = False  # el intérprete ya corrigió la actividad de esta petición
+    quiere_recomendacion: bool = False  # pidió «recomiéndame algo»; se lista tras saber el lugar
+    opciones_listadas: list[str] = field(default_factory=list)  # para «la primera», «la segunda»…
 
     @property
     def recogiendo_datos(self) -> bool:
@@ -203,8 +206,32 @@ def palabras_distintivas_peticion(texto: str) -> set[str]:
     return {p for p in normalizar_respuesta(texto).split() if len(p) >= 4 and p not in GENERICAS_PETICION}
 
 
-# Respuestas que terminan en «¿Buscamos otra?».
-OFRECE_OTRA = frozenset({"plazo_cerrado", "plazo_no_abierto", "fuera_de_cobertura"})
+RECOMENDAR = re.compile(
+    r"\b(recomienda\w*|recomendar\w*|recomendacion\w*|sugier\w+|sugerencia\w*|aconseja\w*|"
+    r"que (hay|teneis|tienes|tienen|me ofreces|ofreceis|actividades hay|opciones hay)|"
+    r"(varias|mas|otras|algunas) opciones|que mas (hay|tienes|teneis)|dime opciones|"
+    r"no se (que|cual) (hacer|elegir|escoger)|sorprendeme|lo que tengas)\b")
+ORDINALES = {"primer": 0, "primera": 0, "primero": 0, "segunda": 1, "segundo": 1,
+             "tercera": 2, "tercero": 2, "tercer": 2, "ultima": -1, "ultimo": -1}
+
+
+def pide_recomendacion(texto: str) -> bool:
+    return bool(RECOMENDAR.search(normalizar_respuesta(texto)))
+
+
+def ordinal(texto: str) -> int | None:
+    palabras = normalizar_respuesta(texto).split()
+    if len(palabras) > 5:
+        return None
+    return next((ORDINALES[p] for p in palabras if p in ORDINALES), None)
+
+
+def lista_en_texto(elementos: list[str]) -> str:
+    return elementos[0] if len(elementos) == 1 else ", ".join(elementos[:-1]) + " y " + elementos[-1]
+
+
+# Respuestas que terminan en «¿Buscamos otra?» o «¿Te digo las que sí?».
+OFRECE_OTRA = frozenset({"plazo_cerrado", "plazo_no_abierto", "fuera_de_cobertura", "varias_cerradas"})
 LUGAR = frozenset({"municipio", "centro_id", "centro", "codigo_postal", "barrio"})
 MESES_TEXTO = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
                "septiembre", "octubre", "noviembre", "diciembre")
@@ -501,6 +528,12 @@ class Orquestador:
         s.estado = Estado.ESPERA_PREFERENCIA
         # Lo dicho en la petición («en Malilla») manda sobre la ubicación general.
         filtros = dict(s.filtros) if LUGAR & s.filtros.keys() else {**s.ubicacion, **s.filtros}
+        if s.quiere_recomendacion:
+            return self._recomendar(s)
+        varias = getattr(self.recomendador, "nombra_actividades", None)
+        nombres = varias(s.peticion) if varias and s.peticion else []
+        if len(nombres) >= 2:
+            return self._varias(s, nombres, filtros)
         try:
             resultado = self.recomendador.buscar(
                 s.peticion, filtros, set(s.tipos_rechazados)
@@ -567,6 +600,48 @@ class Orquestador:
             return f"La inscripción de {lista} {cuando}. ¿Buscamos otra?"
         cuando = f"abre el {fecha}" if fecha else "aún no ha abierto"
         return f"La inscripción de {lista} {cuando}. ¿Buscamos otra?"
+
+    def _filtros_lugar(self, s: Sesion) -> dict[str, Any]:
+        return dict(s.filtros) if LUGAR & s.filtros.keys() else {**s.ubicacion, **s.filtros}
+
+    def _abiertas(self, s: Sesion, **kwargs) -> list[dict[str, Any]]:
+        abiertas = getattr(self.recomendador, "abiertas", None)
+        try:
+            return abiertas(self._filtros_lugar(s), **kwargs) if abiertas else []
+        except Exception:
+            logger.exception("Error al listar actividades abiertas (sesión %s)", s.id)
+            return []
+
+    def _recomendar(self, s: Sesion) -> Respuesta:
+        """«Recomiéndame algo» / «¿qué hay?»: hasta tres actividades abiertas, la más cercana primero."""
+        excluir = {s.propuesta.nombre} if s.propuesta else set()
+        s.quiere_recomendacion = False
+        self._desvincular_propuesta(s)
+        s.estado = Estado.ESPERA_PREFERENCIA
+        opciones = self._abiertas(s, excluir=excluir)[:3]
+        s.opciones_listadas = [o["nombre"] for o in opciones]
+        if not opciones:
+            return self._responder(s, "Ahora no hay inscripciones abiertas. ¿Buscamos una actividad en concreto?",
+                                   "recomendacion_vacia")
+        con_lugar = bool(s.ubicacion) and all(o.get("centro") for o in opciones)
+        partes = [f"{o['nombre']} en {o['centro']}" if con_lugar else o["nombre"] for o in opciones]
+        inicio = "Cerca de ti tengo" if con_lugar else "Tengo abiertas"
+        return self._responder(s, f"{inicio}: {lista_en_texto(partes)}. ¿Cuál te interesa?", "recomendacion",
+                               detallado=True)
+
+    def _varias(self, s: Sesion, nombres: list[str], filtros: dict[str, Any]) -> Respuesta:
+        """El usuario nombra varias actividades: decir cuáles están abiertas."""
+        abiertas = self._abiertas(s, nombres=set(nombres))
+        if len(abiertas) == 1:
+            s.peticion = abiertas[0]["nombre"]
+            return self._buscar(s)
+        s.opciones_listadas = [o["nombre"] for o in abiertas[:3]]
+        s.tema = None
+        if not abiertas:
+            return self._responder(s, f"{lista_en_texto(nombres[:3])} tienen la inscripción cerrada. "
+                                      "¿Te digo las que están abiertas?", "varias_cerradas", detallado=True)
+        return self._responder(s, f"De esas, tengo abiertas {lista_en_texto(s.opciones_listadas)}. "
+                                  "¿Cuál prefieres?", "varias_abiertas", detallado=True)
 
     def _preguntar_ubicacion(self, s: Sesion) -> Respuesta:
         s.estado = Estado.ESPERA_UBICACION
@@ -955,10 +1030,24 @@ class Orquestador:
         """Procesa una intervención; si no se entiende y hay intérprete, le pide una segunda lectura."""
         estado_previo = s.estado
         r = self._procesar_base(s, texto, filtros, revision_vista=revision_vista)
-        if (self.interprete is not None and estado_previo in ESTADOS_INTERPRETE
-                and s.estado in ESTADOS_INTERPRETE and r.motivo in MOTIVOS_INTERPRETE):
+        if not (estado_previo in ESTADOS_INTERPRETE and s.estado in ESTADOS_INTERPRETE
+                and r.motivo in MOTIVOS_INTERPRETE):
+            return r
+        # Segunda lectura de lo no entendido: primero por cómo suena (sin LLM), después el intérprete.
+        if s.estado != Estado.ESPERA_UBICACION:
+            nombre = actividad_parecida(texto, self._nombres_actividades())
+            if nombre:
+                nueva = self._iniciar_peticion(s, nombre, Prediccion("solicitar_actividad", self.confianza_minima), None)
+                s.actividad_corregida = True
+                return self._anunciar(s, nombre, nueva)
+        if self.interprete is not None:
             return self._con_interprete(s, texto, estado_previo) or r
         return r
+
+    def _anunciar(self, s: Sesion, nombre: str, r: Respuesta) -> Respuesta:
+        """Decir lo que se ha entendido, para que el usuario pueda corregirlo."""
+        return self._responder(s, r.texto, r.motivo, r.siguiente_modulo, detallado=True,
+                               texto_usuario=f"Creo que dices {nombre}. {r.texto}")
 
     # --- Intérprete LLM (opción B): traduce, valida y nunca acepta sin un «sí» claro ---
 
@@ -997,19 +1086,17 @@ class Orquestador:
 
     def _corregir_actividad(self, s: Sesion) -> Respuesta | None:
         """Búsqueda sin resultado: ¿la petición era una actividad del catálogo mal oída?"""
-        if (self.interprete is None or s.actividad_corregida or not s.peticion
-                or not palabras_distintivas_peticion(s.peticion)):
+        if s.actividad_corregida or not s.peticion or not palabras_distintivas_peticion(s.peticion):
             return None
         s.actividad_corregida = True
-        lectura = self._interpretar(s, s.peticion, "¿Qué actividad te gustaría hacer?")
-        nombre = self._actividad_valida(lectura.actividad) if lectura and lectura.tipo == "pedir_actividad" else None
+        nombre = actividad_parecida(s.peticion, self._nombres_actividades())
+        if nombre is None and self.interprete is not None:
+            lectura = self._interpretar(s, s.peticion, "¿Qué actividad te gustaría hacer?")
+            nombre = self._actividad_valida(lectura.actividad) if lectura and lectura.tipo == "pedir_actividad" else None
         if not nombre or ubicacion.clave(nombre) in ubicacion.clave(s.peticion):
             return None
         s.peticion = nombre
-        r = self._buscar(s)
-        # Decir siempre lo que se ha entendido, para que el usuario pueda corregirlo.
-        return self._responder(s, r.texto, r.motivo, r.siguiente_modulo, detallado=True,
-                               texto_usuario=f"Creo que dices {nombre}. {r.texto}")
+        return self._anunciar(s, nombre, self._buscar(s))
 
     def _con_interprete(self, s: Sesion, texto: str, estado_previo: Estado) -> Respuesta | None:
         lectura = self._interpretar(s, texto)
@@ -1058,6 +1145,25 @@ class Orquestador:
             return self._borrar_datos(s)
         if s.estado == Estado.ESPERA_UBICACION:
             return self._recibir_ubicacion(s, texto)
+        if s.estado == Estado.ESPERA_PREFERENCIA and s.opciones_listadas:
+            n = ordinal(texto)
+            if n is not None and -len(s.opciones_listadas) <= n < len(s.opciones_listadas):
+                elegida = s.opciones_listadas[n]
+                return self._iniciar_peticion(s, elegida, Prediccion("solicitar_actividad", self.confianza_minima), None)
+        nombra = getattr(self.recomendador, "nombra_actividad", None)
+        if (s.estado in (Estado.INICIO, Estado.ESPERA_PREFERENCIA, Estado.ESPERA_ACEPTACION)
+                and pide_recomendacion(texto) and not (nombra and nombra(texto))):
+            s.quiere_recomendacion = True
+            if self.preguntar_ubicacion and not s.ubicacion_preguntada and not s.ubicacion:
+                return self._preguntar_ubicacion(s)
+            return self._recomendar(s)
+        varias = getattr(self.recomendador, "nombra_actividades", None)
+        if (s.estado in (Estado.INICIO, Estado.ESPERA_PREFERENCIA, Estado.ESPERA_ACEPTACION)
+                and varias and len(varias(texto)) >= 2):
+            # «Yoga o pilates»: el extractor no admite disyunciones; se buscan por nombre.
+            self._reiniciar_busqueda(s)
+            s.peticion, s.filtros, s.actividad_corregida = texto, {}, False
+            return self._buscar(s)
         if s.estado in (Estado.INICIO, Estado.ESPERA_PREFERENCIA) and es_saludo(texto):
             pregunta = f"¿Seguimos con {s.tema}?" if s.tema else "¿Qué actividad te gustaría hacer?"
             cortesia = "Muy bien, gracias. " if re.search(r"\bcomo (estas|esta|te va)\b", normalizar_respuesta(texto)) else ""
@@ -1078,8 +1184,8 @@ class Orquestador:
                 # «¿Busco allí?» → sí: misma petición en València.
                 s.ubicacion = {"municipio": ubicacion.VALENCIA}
                 return self._buscar(s)
-            return self._responder(s, "Vale. ¿Qué otra actividad quieres? Por ejemplo, ajedrez o yoga.",
-                                   "pedir_otra_actividad")
+            # «¿Buscamos otra?» → sí: proponer directamente las que están abiertas.
+            return self._recomendar(s)
         if s.estado == Estado.ESPERA_PREFERENCIA and s.candidata_aclaracion is not None:
             candidata = s.candidata_aclaracion
             if (literal in AFIRMATIVAS | NEGATIVAS and revision_vista is not None

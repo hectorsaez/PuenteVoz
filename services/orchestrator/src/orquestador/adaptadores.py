@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+from . import proximidad
 from .gestor import (ABRIR_FORMULARIO, ACCION_NO_DISPONIBLE, CONSULTAR_CAMPOS, PETICION_AMBIGUA,
                      Prediccion, Propuesta, ResultadoBusqueda, ResultadoLocalizacion, normalizar_respuesta)
 
@@ -209,17 +210,6 @@ def palabras_distintivas(texto: str) -> set[str]:
     return {p for p in normalizar_respuesta(texto).split() if len(p) >= 4 and p not in GENERICAS}
 
 
-def distancia_postal(a: dict[str, Any], cp: str | None) -> tuple[int, int]:
-    """Cercanía aproximada sin coordenadas: mismo código postal y, si no, el más próximo."""
-    if not cp:
-        return (0, 0)
-    propio = str(a.get("codigo_postal") or "")
-    if propio == cp:
-        return (0, 0)
-    if propio.isdigit() and cp.isdigit():
-        return (1, abs(int(propio) - int(cp)))
-    return (2, 0)
-
 
 class RecomendadorE5:
     """Adapta el índice existente y aplica umbral, margen y disponibilidad.
@@ -313,9 +303,9 @@ class RecomendadorE5:
                     return plazo
             return ResultadoBusqueda(None, "mejor_tipo_no_disponible" if disponibles else "sin_oferta_disponible")
         mejor = opciones[0][0]
-        cp = filtros.get("codigo_postal")
-        # Entre las ofertas del mismo tipo, la más cercana; la puntuación decide el resto.
-        _, a = min(opciones, key=lambda t: (distancia_postal(t[1], cp), -t[0]))
+        # Entre las ofertas del mismo tipo, la más cercana (mapa de barrios; si no, código
+        # postal); la puntuación decide el resto.
+        _, a = min(opciones, key=lambda t: (proximidad.distancia(t[1], filtros), -t[0]))
         score = mejor
         margen = score - siguiente if siguiente is not None else 0.0
         propuesta = Propuesta(a["id"], tipo_top, a["nombre"], a.get("centro_nombre"),
@@ -338,6 +328,34 @@ class RecomendadorE5:
                             break
             return ResultadoBusqueda(None, "abstencion_semantica", propuesta if comunes else None)
         return ResultadoBusqueda(propuesta, "propuesta")
+
+    def abiertas(self, filtros: dict[str, Any], excluir: set[str] = frozenset(),
+                 nombres: set[str] | None = None) -> list[dict[str, Any]]:
+        """Actividades con inscripción abierta, una por nombre (su centro más cercano), de cerca a lejos."""
+        hoy = self.reloj()
+        mejores: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
+        for a in self.motor.actividades:
+            nombre = a.get("nombre", "")
+            if (nombre in excluir or (nombres is not None and nombre not in nombres)
+                    or not self._fuente_permitida(a)
+                    or not self.reglas.compatible(a, filtros, permitir_pruebas=False, fecha_referencia=hoy)):
+                continue
+            d = proximidad.distancia(a, filtros)
+            if nombre not in mejores or d < mejores[nombre][0]:
+                mejores[nombre] = (d, a)
+        orden = sorted(mejores.values(), key=lambda t: (t[0], t[1]["nombre"].casefold()))
+        return [{"nombre": a["nombre"], "centro": a.get("centro_nombre"), "barrios": d[0]} for d, a in orden]
+
+    def nombra_actividades(self, texto: str) -> list[str]:
+        """Todas las actividades del catálogo que la frase nombra («yoga o pilates»)."""
+        dichas = {p[:5] for p in palabras_distintivas(texto)}
+        encontradas = []
+        for nombre in self.nombres_actividades():
+            propias = {p[:5] for p in palabras_distintivas(nombre)}
+            if propias and propias <= dichas and nombre not in encontradas:
+                encontradas.append(nombre)
+        # «Pintura al óleo» y «Pintura sobre tela» no son dos peticiones si solo se dijo «pintura».
+        return encontradas
 
     def nombres_actividades(self) -> list[str]:
         """Nombres distintos del catálogo (los cortos: los títulos largos de eventos no ayudan al intérprete)."""
@@ -487,6 +505,14 @@ class RecomendadorCompuesto:
     def nombres_actividades(self):
         nombres = getattr(self.respaldo, "nombres_actividades", None)
         return nombres() if nombres else []
+
+    def abiertas(self, *args, **kwargs):
+        abiertas = getattr(self.respaldo, "abiertas", None)
+        return abiertas(*args, **kwargs) if abiertas else []
+
+    def nombra_actividades(self, texto):
+        nombra = getattr(self.respaldo, "nombra_actividades", None)
+        return nombra(texto) if nombra else []
 
     @staticmethod
     def _url_municipal(url):

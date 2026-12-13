@@ -226,3 +226,22 @@ cuánto cueste afinar el prompt del intérprete.
   «acolera» (dice Arte floral) y «a Corena» (dice Coro), aunque lo anuncia y no acepta nada.
 - **Pendiente**: banco ciego (decide A frente a A+B) y comprobar que todo cabe con Whisper
   cargado en el servidor real.
+
+## Mejoras tras la fase 2 (13/12/2026)
+
+- **Corrector fonético sin LLM** (`orquestador/parecido.py`): compara cómo suena la frase con los
+  nombres del catálogo («Cenderismo» → Senderismo, «ajegles» → Ajedrez). Umbral 0,7 y margen
+  0,08; no adivina si hay empate. Se anuncia igual que el intérprete («Creo que dices…»). Va
+  antes del LLM, así que el LLM entra la mitad de veces (7 de 80 turnos).
+- **Recomendaciones**: «¿qué me recomiendas?», «¿qué hay?», «dime varias opciones» → pregunta el
+  lugar y dice hasta tres actividades abiertas, la más cercana primero. Se elige con «la primera»,
+  «la segunda»… o diciendo el nombre. Un «sí» a «¿Buscamos otra?» también las propone.
+- **Varias actividades en una frase** («yoga o pilates»): si solo una está abierta, la propone; si
+  hay varias, las nombra; si están todas cerradas, ofrece las abiertas.
+- **Mapa de proximidad** (`datasets/actividades/barrios_vecinos.csv` + `orquestador/proximidad.py`):
+  qué barrios con centro lindan entre sí. La distancia es el número de barrios por cruzar; hasta 2
+  se considera cerca. Sustituye la resta de códigos postales, que daba saltos absurdos
+  (Benimaclet 46020 → Patraix 46018). El mapa está hecho a mano y es revisable.
+- **Banco de desarrollo**: de 64 % a 80 % en las 25 conversaciones originales, sin LLM. Con LLM
+  igual (los fallos que quedan, «acolera», «a Corena», «Benímarcab», «26.011», «Sin de ritmo», no
+  los arregla ninguno de los dos). 0 acciones indebidas.
