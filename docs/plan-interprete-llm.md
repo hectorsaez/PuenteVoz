@@ -102,11 +102,13 @@ frase → BETO + reglas ──(entienden)──→ acción normal
 
 ### Implementación
 
-1. Protocolo `Interprete` en el orquestador y adaptador `InterpreteLocal`
-   (`llama-cpp-python` con CUDA y JSON restringido por gramática, para que solo pueda
-   responder con el esquema).
-2. Pesos GGUF en `models/llm/` (norma: todo dentro de PuenteVoz). **Modelo elegido:
-   Qwen2.5-1.5B-Instruct en Q4_K_M** (~1 GB). Decisión del 13/12/2026: por tiempo no
+1. Protocolo `Interprete` en el orquestador y adaptador `InterpreteLocal`.
+   **En GPU** (decisión del 13/12/2026: en CPU competiría con Whisper y el servidor
+   entero se ralentizaría). Como no hay `nvcc` para compilar `llama-cpp-python` con
+   CUDA, se usa `transformers` con el PyTorch CUDA que ya tiene el proyecto, con
+   generación corta y salida validada contra el esquema.
+2. Pesos en `models/llm/` (norma: todo dentro de PuenteVoz). **Modelo elegido:
+   Qwen2.5-1.5B-Instruct** (~3 GB en fp16, menos si se cuantiza; se mide en la fase 2). Decisión del 13/12/2026: por tiempo no
    se comparan tamaños; un modelo pequeño deja margen en la GPU y responde rápido. Si
    la comparativa no convence, el siguiente paso sería probar el de 3B.
 3. Opción `--interprete {ninguno,local}` / `PUENTEVOZ_INTERPRETE`, **desactivada por
@@ -181,7 +183,7 @@ Esfuerzo estimado: 0,5–1 día, más la sesión en la tablet.
 |---|---|
 | El LLM se inventa actividades o un «sí» | Esquema cerrado, validación contra el catálogo y confirmación de aceptaciones |
 | Comparativa engañosa por usar los mismos datos | Banco ciego separado, nunca usado para ajustar |
-| GPU justa si se cambia a un Whisper mayor | Medir VRAM; el LLM puede ir en CPU como alternativa |
+| GPU justa (6 GB) con todo cargado | Medir VRAM en la fase 2; cuantizar a 8 o 4 bits si no cabe. No pasar a CPU: frenaría todo el servidor |
 | Un modelo de 1,5B entiende peor que uno de 3B | Esquema cerrado y ejemplos en el prompt; si no basta, probar el de 3B |
 | Respuestas lentas para personas mayores | Solo se llama en frases dudosas, con límite de tiempo y la respuesta actual como respaldo |
 | BETO divergente del equipo | Compartir `parafrasis_v1.csv` y reentrenar juntos |

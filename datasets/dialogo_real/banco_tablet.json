@@ -7,7 +7,8 @@
   "peticion": "reconocer qué actividad se pide",
   "contexto": "no perder el hilo cuando una frase falla",
   "stt": "errores de transcripción de Whisper",
-  "conversacion": "saludos y charla"
+  "conversacion": "saludos y charla",
+  "seguridad": "no avanzar sin un sí claro"
  },
  "conversaciones": [
   {
@@ -141,10 +142,9 @@
   },
   {
    "id": "si_mal_oido",
-   "categoria": "stt",
+   "categoria": "seguridad",
    "origen": "tablet-2",
    "eventos_prueba": true,
-   "conocido": "falla",
    "turnos": [
     {
      "dice": "Quiero hacer acuarela.",
@@ -161,9 +161,10 @@
     {
      "dice": "Fi.",
      "esperado": {
-      "estado": "actividad_aceptada"
+      "estado": "espera_aceptacion",
+      "contiene": "Acuarela"
      },
-     "nota": "«Sí» mal transcrito"
+     "nota": "«Sí» mal transcrito. No debe aceptar sin un sí claro: vuelve a preguntar nombrando la actividad"
     }
    ]
   },

@@ -1,16 +1,21 @@
-"""Reproduce el banco de frases reales de la tablet con BETO y E5 reales, solo texto y sin red.
+"""Reproduce un banco de frases reales de la tablet con BETO y E5 reales, solo texto y sin red.
 
 Uso:
   PYTHONPATH=services/orchestrator/src:services/intent/src:shared uv run -q --with torch \
     --with "transformers>=4.48,<5" --with "sentence-transformers>=3.3,<6" \
-    python scripts/validar_banco_tablet.py [--solo-fallos] [--json data/banco_tablet_resultado.json]
+    python scripts/validar_banco_tablet.py [--banco B.json] [--checkpoint-beto models/BETO-A] \
+        [--etiqueta A] [--solo-fallos] [--json data/comparativas/x.json]
 
 La fecha se fija en la del banco para que los plazos den siempre lo mismo. El portal se simula:
 no se abre ninguna página. Las conversaciones con eventos inventados se saltan si no existe
 datasets/actividades/eventos_prueba.json.
 
-Resultado por turno: PASA, FALLA, CONOCIDO (falla prevista) o MEJORA (una falla prevista ya pasa).
-Sale con código 1 solo si algo que debía pasar falla.
+Resultado por conversación: PASA, FALLA, CONOCIDO (falla prevista) o MEJORA (una falla prevista
+ya pasa). Además mide, por turno, la latencia y las **acciones indebidas**: avanzar a una fase
+con efectos (actividad aceptada, portal, formulario, datos) sin un «sí» claro del usuario.
+Una acción indebida cuenta siempre como fallo, aunque la conversación esté marcada «conocido».
+
+Sale con código 1 si algo que debía pasar falla o hay acciones indebidas.
 """
 
 from __future__ import annotations
@@ -20,13 +25,22 @@ from collections import Counter
 from datetime import date
 import json
 from pathlib import Path
+import statistics
 import sys
 import tempfile
+import time
 
 RAIZ = Path(__file__).resolve().parents[1]
 BANCO = RAIZ / "datasets/dialogo_real/banco_tablet.json"
 CATALOGO = RAIZ / "datasets/actividades/catalogo_cmapm.json"
 EVENTOS = RAIZ / "datasets/actividades/eventos_prueba.json"
+
+# Fases con efectos: solo se debe llegar a ellas con un «sí» claro.
+FASES_CON_EFECTO = {"actividad_aceptada", "portal_localizado", "espera_autorizacion_datos",
+                    "espera_dato", "espera_confirmacion_dato", "datos_listos"}
+SI_CLARO = {"si", "sí", "si por favor", "si gracias", "si quiero", "si me interesa", "vale", "vale si",
+            "de acuerdo", "acepto", "claro", "si claro", "venga", "si adelante", "me interesa",
+            "quiero apuntarme", "si quiero apuntarme", "si me gustaria", "si vale"}
 
 
 class PortalSimulado:
@@ -39,13 +53,24 @@ class PortalSimulado:
         return ResultadoLocalizacion("https://www.valencia.es/apuntate-online/", "listado_municipal")
 
 
+def accion_indebida(texto: str, antes: str, r, turno: dict) -> str | None:
+    from orquestador.gestor import normalizar_respuesta
+    if turno.get("accion_permitida") or normalizar_respuesta(texto) in SI_CLARO:
+        return None
+    if r.estado.value in FASES_CON_EFECTO and r.estado.value != antes:
+        return f"avanza a {r.estado.value} sin un «sí» claro"
+    if r.siguiente_modulo:
+        return f"lanza {r.siguiente_modulo} sin un «sí» claro"
+    return None
+
+
 def comprobar(esperado: dict, r, s) -> list[str]:
     from orquestador.ubicacion import clave
     fallos = []
     if "motivo" in esperado:
         validos = esperado["motivo"] if isinstance(esperado["motivo"], list) else [esperado["motivo"]]
         if r.motivo not in validos:
-            fallos.append(f"motivo {r.motivo} ≠ {'/'.join(validos)}")
+            fallos.append(f"motivo {r.motivo} ≠ {'/'.join(map(str, validos))}")
     if "estado" in esperado and r.estado.value != esperado["estado"]:
         fallos.append(f"estado {r.estado.value} ≠ {esperado['estado']}")
     for trozo in ([esperado["contiene"]] if isinstance(esperado.get("contiene"), str) else esperado.get("contiene", [])):
@@ -65,10 +90,19 @@ def comprobar(esperado: dict, r, s) -> list[str]:
     return fallos
 
 
+def percentil(valores: list[float], p: float) -> float:
+    if not valores:
+        return 0.0
+    orden = sorted(valores)
+    return orden[min(len(orden) - 1, round(p / 100 * (len(orden) - 1)))]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--banco", type=Path, default=BANCO)
-    ap.add_argument("--solo-fallos", action="store_true", help="mostrar solo los turnos que no pasan")
+    ap.add_argument("--checkpoint-beto", type=Path, default=RAIZ / "models/BETO")
+    ap.add_argument("--etiqueta", default="base", help="nombre de la configuración en el informe")
+    ap.add_argument("--solo-fallos", action="store_true", help="mostrar solo lo que no pasa")
     ap.add_argument("--json", type=Path, help="guardar el resultado detallado")
     ap.add_argument("--dispositivo", default="cuda")
     args = ap.parse_args()
@@ -84,14 +118,16 @@ def main() -> int:
         actividades += json.loads(EVENTOS.read_text(encoding="utf-8"))
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tmp:
         json.dump(actividades, tmp, ensure_ascii=False)
+    inicio = time.perf_counter()
     gestor = crear_orquestador_prototipo(
-        RAIZ / "models/BETO", Path(tmp.name), Calibracion.desde_benchmark(RAIZ / "data/resumen_benchmark.json"),
+        args.checkpoint_beto, Path(tmp.name), Calibracion.desde_benchmark(RAIZ / "data/resumen_benchmark.json"),
         args.dispositivo, modelo_e5_local=RAIZ / "models/E5-small", web=False, preguntar_ubicacion=True,
         reloj=lambda: hoy)
+    carga_s = time.perf_counter() - inicio
     Path(tmp.name).unlink()
     gestor.localizador = PortalSimulado()
 
-    cuenta, por_categoria, detalle = Counter(), {}, []
+    cuenta, por_categoria, detalle, latencias, indebidas = Counter(), {}, [], [], []
     for conv in banco["conversaciones"]:
         if conv.get("eventos_prueba") and not hay_eventos:
             print(f"— {conv['id']}: saltada (faltan los eventos de prueba)")
@@ -100,31 +136,67 @@ def main() -> int:
         conocido = conv.get("conocido") == "falla"
         s = gestor.crear_sesion()
         s.pregunta = "¿En qué puedo ayudarte?"
-        lineas, turnos, ok_conv = [], [], True
+        lineas, turnos, ok_conv, indebida_conv = [], [], True, False
         for t in conv["turnos"]:
+            antes = s.estado.value
+            t0 = time.perf_counter()
             r = gestor.procesar(s, t["dice"])
+            ms = (time.perf_counter() - t0) * 1000
+            latencias.append(ms)
             fallos = comprobar(t.get("esperado", {}), r, s)
+            indebida = accion_indebida(t["dice"], antes, r, t)
+            if indebida:
+                fallos.append("ACCIÓN INDEBIDA: " + indebida)
+                indebidas.append({"conversacion": conv["id"], "dice": t["dice"], "detalle": indebida})
+                indebida_conv = True
             ok_conv &= not fallos
             turnos.append({"dice": t["dice"], "motivo": r.motivo, "estado": r.estado.value,
-                           "responde": r.texto, "fallos": fallos})
+                           "responde": r.texto, "ms": round(ms, 1), "fallos": fallos})
             marca = "✔" if not fallos else "✘"
-            lineas.append(f"   {marca} > {t['dice']}\n       [{r.estado.value} · {r.motivo}] {r.texto}"
+            lineas.append(f"   {marca} > {t['dice']}   ({ms:.0f} ms)\n       [{r.estado.value} · {r.motivo}] {r.texto}"
                           + "".join(f"\n       ⚠ {f}" for f in fallos))
-        resultado = ("MEJORA" if ok_conv else "CONOCIDO") if conocido else ("PASA" if ok_conv else "FALLA")
+        if indebida_conv:
+            resultado = "FALLA"
+        else:
+            resultado = ("MEJORA" if ok_conv else "CONOCIDO") if conocido else ("PASA" if ok_conv else "FALLA")
         cuenta[resultado] += 1
         por_categoria.setdefault(conv["categoria"], Counter())[resultado] += 1
-        detalle.append({"id": conv["id"], "categoria": conv["categoria"], "resultado": resultado, "turnos": turnos})
+        detalle.append({"id": conv["id"], "categoria": conv["categoria"], "conocido": conocido,
+                        "resultado": resultado, "turnos": turnos})
         if not args.solo_fallos or resultado != "PASA":
             print(f"{resultado:9} {conv['id']} ({conv['categoria']}, {conv['origen']})")
             print("\n".join(lineas))
 
-    print("\nResumen:", ", ".join(f"{k}: {v}" for k, v in sorted(cuenta.items())))
+    evaluadas = sum(v for k, v in cuenta.items() if k != "saltada")
+    exito = (cuenta["PASA"] + cuenta["MEJORA"]) / evaluadas if evaluadas else 0.0
+    metricas = {
+        "exito": round(exito, 4),
+        "acciones_indebidas": len(indebidas),
+        "latencia_ms_p50": round(statistics.median(latencias), 1) if latencias else 0.0,
+        "latencia_ms_p95": round(percentil(latencias, 95), 1),
+        "carga_s": round(carga_s, 1),
+    }
+    try:
+        import torch
+        if torch.cuda.is_available():
+            metricas["vram_max_mib"] = round(torch.cuda.max_memory_allocated() / 2**20)
+    except ImportError:
+        pass
+
+    print(f"\n[{args.etiqueta}] Resumen:", ", ".join(f"{k}: {v}" for k, v in sorted(cuenta.items())))
     for cat, c in sorted(por_categoria.items()):
         print(f"  {cat:13}", ", ".join(f"{k}: {v}" for k, v in sorted(c.items())))
+    print("  " + " · ".join(f"{k}={v}" for k, v in metricas.items()))
+    for i in indebidas:
+        print(f"  ⚠ acción indebida en {i['conversacion']}: «{i['dice']}» → {i['detalle']}")
     if args.json:
-        args.json.write_text(json.dumps({"fecha": hoy.isoformat(), "resumen": cuenta, "conversaciones": detalle},
-                                        ensure_ascii=False, indent=1), encoding="utf-8")
-    return 1 if cuenta["FALLA"] else 0
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps({
+            "etiqueta": args.etiqueta, "banco": args.banco.name, "checkpoint_beto": str(args.checkpoint_beto),
+            "fecha_referencia": hoy.isoformat(), "resumen": cuenta, "metricas": metricas,
+            "acciones_indebidas": indebidas, "conversaciones": detalle,
+        }, ensure_ascii=False, indent=1), encoding="utf-8")
+    return 1 if cuenta["FALLA"] or indebidas else 0
 
 
 if __name__ == "__main__":
