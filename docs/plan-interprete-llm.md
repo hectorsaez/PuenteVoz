@@ -1,0 +1,200 @@
+# Plan: BETO con paráfrasis (A) + intérprete LLM local (B)
+
+Fecha: 13/12/2026 · Rama base: `feature/ubicacion-y-plazos`
+
+## Objetivo
+
+Que PuenteVoz entienda frases libres y mal transcritas sin perder la seguridad del
+clasificador. Se combinan dos mejoras:
+
+- **A. BETO reentrenado con paráfrasis**: más formas de decir cada intención,
+  incluidas las erratas típicas de Whisper. Rápido (milisegundos) y sin cambios de
+  arquitectura.
+- **B. Intérprete LLM local de respaldo**: un modelo pequeño en el portátil que solo
+  actúa cuando BETO o las reglas no entienden. Traduce la frase a una estructura
+  cerrada; **nunca decide acciones**.
+
+Se adopta **A+B** solo si las comparativas demuestran que mejora a **A sola** sin
+acciones indebidas ni latencia excesiva.
+
+## Punto de partida (medido)
+
+Banco `datasets/dialogo_real/banco_tablet.json` (25 conversaciones reales):
+**15 pasan, 10 fallos conocidos, 0 regresiones**. Los 10 fallos son de transcripción:
+«acolera», «a Corena», «ajegles», «agentes», «Cenderismo», «Sin de ritmo»,
+«Sin deorismo», «Benímarcab», «Fi.», «Con 26.011».
+
+Hardware: RTX 4050 6 GB (el servidor usa ~2 GB), 16 núcleos, 14 GB de RAM.
+
+---
+
+## Fase 0 — Preparar la medición (antes de tocar modelos)
+
+1. **Separar desarrollo y prueba.**
+   - `banco_tablet.json` pasa a ser el **banco de desarrollo**: se puede mirar y ajustar.
+   - Se crea un **banco ciego** (`banco_ciego.json`): una sesión nueva en la tablet
+     con una lista de *tareas* («apúntate a algo de manualidades cerca de casa»), no de
+     frases, para que se hable con naturalidad. Idealmente, también con alguna persona
+     mayor. Este banco **no se usa nunca para entrenar ni para ajustar prompts**; si no,
+     la comparativa estaría trucada.
+2. **Ampliar el validador** `scripts/validar_banco_tablet.py`:
+   - `--checkpoint-beto` para elegir el BETO (original o A);
+   - `--interprete {ninguno,local}` para activar B;
+   - medir por turno: latencia, si se llamó al LLM y qué devolvió;
+   - comprobar **acciones indebidas**: aceptar, abrir un formulario o cambiar de fase
+     sin un «sí» claro del usuario.
+3. **`scripts/comparar_configuraciones.py`**: ejecuta las configuraciones sobre los
+   bancos y genera una tabla en `data/comparativas/` (ignorado por git) y un resumen en
+   `docs/`.
+4. **Opcional, solo en modo pruebas**: guardar el audio de las pruebas (con permiso de
+   quien habla) para repetir las comparativas también con Whisper. Nunca en modo privado.
+
+Esfuerzo estimado: 0,5–1 día.
+
+## Fase 1 — Opción A: paráfrasis y reentreno de BETO
+
+1. **Paráfrasis por intención** en `datasets/intenciones/parafrasis_v1.csv`:
+   - variantes coloquiales, de personas mayores, con rodeos y con muletillas;
+   - erratas al estilo de Whisper (s/c/z, b/v, letras comidas, palabras partidas);
+   - generación asistida por un LLM en desarrollo y **revisión a mano** de las etiquetas;
+   - sin copiar frases del banco ciego.
+2. **Reentrenar** con `scripts/entrenar_beto_local.py` (mismos hiperparámetros) en
+   `models/BETO-A/`, conservando `models/BETO/` para comparar.
+3. **Controles**: precisión en el test original (no debe bajar), tests unitarios,
+   validadores del equipo y banco de desarrollo.
+4. Avisar a los compañeros: si reentrenan el BETO «oficial», hay que unir los datos.
+
+Esfuerzo estimado: 1–2 días.
+
+## Fase 2 — Opción B: intérprete LLM local
+
+### Diseño
+
+```
+frase → BETO + reglas ──(entienden)──→ acción normal
+              │
+         (no entienden: reparación, confianza baja, sin resultado)
+              ↓
+     Intérprete LLM local ← resumen del estado: actividad en curso,
+              │              última pregunta, lista de barrios y actividades
+              ↓
+     JSON cerrado: {tipo, actividad, lugar, respuesta}
+              ↓
+     Validación: actividad ∈ catálogo, lugar ∈ barrios/municipios,
+                 tipo ∈ lista permitida  ──(no válido)──→ reparación actual
+              ↓
+     El gestor ejecuta como si el usuario lo hubiera dicho claro
+```
+
+- **Cuándo entra**: solo en búsqueda (estados `inicio`, `espera_ubicacion`,
+  `espera_preferencia`, `espera_aceptacion`) y solo si la vía normal falla. **Nunca**
+  en la fase de datos personales.
+- **Qué puede devolver**: `pedir_actividad(actividad)`, `dar_lugar(lugar)`,
+  `aceptar`, `rechazar`, `saludo`, `no_se`. No hay más opciones.
+- **Seguridad**:
+  - un `aceptar` deducido por el LLM (p. ej. «Fi.» → sí) **no acepta directamente**:
+    pide confirmación corta («¿Te apunto a Acuarela? Dime sí»);
+  - la actividad y el lugar deben existir en el catálogo y en la lista de barrios;
+  - si el LLM tarda más del límite (p. ej. 2 s) o falla, se sigue con la respuesta
+    actual. PuenteVoz funciona igual sin LLM.
+- **Privacidad**: todo local y sin red. En modo privado no se registra ni la entrada
+  ni la salida del LLM.
+
+### Implementación
+
+1. Protocolo `Interprete` en el orquestador y adaptador `InterpreteLocal`
+   (`llama-cpp-python` con CUDA y JSON restringido por gramática, para que solo pueda
+   responder con el esquema).
+2. Pesos GGUF en `models/llm/` (norma: todo dentro de PuenteVoz). **Modelo elegido:
+   Qwen2.5-1.5B-Instruct en Q4_K_M** (~1 GB). Decisión del 13/12/2026: por tiempo no
+   se comparan tamaños; un modelo pequeño deja margen en la GPU y responde rápido. Si
+   la comparativa no convence, el siguiente paso sería probar el de 3B.
+3. Opción `--interprete {ninguno,local}` / `PUENTEVOZ_INTERPRETE`, **desactivada por
+   defecto** hasta que la comparativa lo justifique.
+4. Prompt corto con el estado, la lista de actividades del catálogo y los barrios,
+   y ejemplos de erratas.
+5. Tests con un intérprete doble (sin modelo) para la validación y la seguridad.
+
+Esfuerzo estimado: 2–4 días.
+
+## Fase 3 — Comparativas
+
+### Configuraciones
+
+| Nombre | BETO | Intérprete LLM | Papel |
+|---|---|---|---|
+| Base | original | no | referencia actual |
+| **A** | con paráfrasis | no | **candidata 1** |
+| B | original | sí | aísla el efecto del LLM |
+| **A+B** | con paráfrasis | sí | **candidata 2** |
+
+La decisión es entre **A** y **A+B**. Base y B cuestan poco de añadir y explican de
+dónde sale cada mejora.
+
+Solo se mide un modelo (Qwen2.5-1.5B-Instruct).
+
+### Bancos
+
+1. Banco de desarrollo (tablet, 25 conversaciones).
+2. **Banco ciego** (sesión nueva): el que decide.
+3. Validadores existentes del equipo (`scripts/validar_*`): solo para detectar
+   regresiones.
+
+### Métricas
+
+| Métrica | Cómo se mide |
+|---|---|
+| Éxito | % de conversaciones que pasan, total y por categoría |
+| Regresiones | casos que pasaban en Base y ya no |
+| **Acciones indebidas** | aceptar, abrir formulario o avanzar sin un «sí» claro. **Debe ser 0** |
+| Latencia | p50 y p95 por turno, y solo en turnos con LLM |
+| Uso del LLM | % de turnos en que entra |
+| Memoria | VRAM máxima con Whisper, BETO, E5 y el LLM cargados |
+| Arranque | tiempo hasta «PuenteVoz listo» |
+
+### Criterio de decisión (propuesta, a ajustar)
+
+Se adopta **A+B** si, frente a **A**, en el banco ciego:
+
+- mejora el éxito en al menos **10 puntos** (o resuelve al menos la mitad de los
+  fallos de transcripción),
+- **0 acciones indebidas** y 0 regresiones nuevas,
+- latencia **p95 ≤ 2,5 s** por turno,
+- cabe en la GPU junto al resto.
+
+Si no se cumple, se queda **A** y el LLM se reconsidera (otro modelo o solo para la
+búsqueda web).
+
+Esfuerzo estimado: 0,5–1 día, más la sesión en la tablet.
+
+## Fase 4 — Integración
+
+- Documentar el resultado en `docs/` con la tabla de comparativas.
+- Si gana A+B: activar el intérprete en `iniciar_servidor.sh` y añadirlo al mensaje de
+  arranque. Valorar usar el mismo modelo para sustituir la búsqueda web por Claude o
+  Tavily (pendiente desde el modo privado).
+- Una prueba final en la tablet con el servidor real.
+
+## Riesgos
+
+| Riesgo | Mitigación |
+|---|---|
+| El LLM se inventa actividades o un «sí» | Esquema cerrado, validación contra el catálogo y confirmación de aceptaciones |
+| Comparativa engañosa por usar los mismos datos | Banco ciego separado, nunca usado para ajustar |
+| GPU justa si se cambia a un Whisper mayor | Medir VRAM; el LLM puede ir en CPU como alternativa |
+| Un modelo de 1,5B entiende peor que uno de 3B | Esquema cerrado y ejemplos en el prompt; si no basta, probar el de 3B |
+| Respuestas lentas para personas mayores | Solo se llama en frases dudosas, con límite de tiempo y la respuesta actual como respaldo |
+| BETO divergente del equipo | Compartir `parafrasis_v1.csv` y reentrenar juntos |
+
+## Calendario orientativo
+
+| Fase | Duración |
+|---|---|
+| 0. Medición y banco ciego | 0,5–1 día |
+| 1. Opción A | 1–2 días |
+| 2. Opción B | 1,5–3 días |
+| 3. Comparativas | 0,5–1 día + sesión de tablet |
+| 4. Integración | 0,5 días |
+
+Las duraciones son estimaciones; dependen sobre todo de la revisión de paráfrasis y de
+cuánto cueste afinar el prompt del intérprete.
