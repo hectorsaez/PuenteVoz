@@ -1,5 +1,7 @@
 """API de entrada con STT y orquestador sustituidos: sin modelos, sin red."""
 
+from dataclasses import replace
+
 from fastapi.testclient import TestClient
 
 from api import crear_app
@@ -198,6 +200,44 @@ def test_voz_sintetiza_la_ultima_respuesta_de_la_sesion():
     texto = c.post(f"/api/sesiones/{sid}/audio", content=WAV, headers=auth()).json()["respuesta"]["texto"]
     c.get(f"/api/sesiones/{sid}/voz", headers=auth())
     assert pedidos[-1] == texto
+
+
+def test_lee_una_propuesta_mas_breve_y_conserva_los_detalles_en_pantalla():
+    class Catalogo(Recomendador):
+        def buscar(self, *args):
+            encontrada = super().buscar(*args)
+            p = replace(encontrada.propuesta, descripcion="Pintura con materiales de distintas técnicas.",
+                        horarios=("Lunes a las 10:30", "Jueves a las 17:00"), precio_euros=0)
+            return replace(encontrada, propuesta=p)
+
+    gestor = Orquestador(Beto(), Catalogo(), localizador=Localizador())
+    with TestClient(crear_app(bytes.decode, gestor, token=TOKEN, sintetizador=str.encode)) as c:
+        ruta = f"/api/sesiones/{sesion(c)}"
+        propuesta = c.post(ruta + "/audio", content=b"Quiero pintar.", headers=auth()).json()["respuesta"]["texto"]
+        voz = c.get(ruta + "/voz", headers=auth()).content.decode()
+        assert "Pintura con materiales" in propuesta and "Jueves a las 17:00" in propuesta
+        assert "Tiene varios horarios" in voz and "Es gratuita" in voz and "¿Te interesa?" in voz
+        assert len(voz.split()) < len(propuesta.split())
+        c.post(ruta + "/audio", content="¿Puedes repetirlo?".encode(), headers=auth()).raise_for_status()
+        assert c.get(ruta + "/voz", headers=auth()).content.decode() == voz
+
+
+def test_repetir_mas_despacio_se_aplica_al_audio_de_esa_respuesta():
+    pedidos = []
+    gestor = Orquestador(Beto(), Recomendador(), localizador=Localizador())
+    app = crear_app(bytes.decode, gestor, token=TOKEN, servir_web=False,
+                    sintetizador=lambda t: b"normal", sintetizador_lento=lambda t: pedidos.append(t) or b"lento")
+    with TestClient(app) as c:
+        sid = sesion(c)
+        ruta = f"/api/sesiones/{sid}"
+        primera = c.post(ruta + "/audio", content=b"Quiero pintar.", headers=auth()).json()["respuesta"]
+        for frase in ("¿Me lo puedes repetir más despacio?", "Habla más despacio, por favor."):
+            repetir = c.post(ruta + "/audio", content=frase.encode(), headers=auth()).json()["respuesta"]
+            assert repetir["texto"] == primera["texto"] and repetir["motivo"] == "repetir_respuesta"
+            assert c.get(ruta + "/voz", headers=auth()).content == b"lento"
+        assert pedidos == [primera["texto"], primera["texto"]]
+        c.post(ruta + "/audio", content="¿Y dónde es?".encode(), headers=auth()).raise_for_status()
+        assert c.get(ruta + "/voz", headers=auth()).content == b"normal"
 
 
 def test_voz_exige_token_y_sesion_valida():

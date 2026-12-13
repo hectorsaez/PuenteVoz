@@ -1,4 +1,4 @@
-"""Vía principal por búsqueda web: resolver_pagina sustituido, sin red ni modelos."""
+"""Catálogo prioritario y búsqueda web de respaldo, sin red ni modelos."""
 
 from datetime import date
 import unittest
@@ -7,8 +7,13 @@ from orquestador.adaptadores import (LocalizadorCompuesto, LocalizadorWeb,
                                      RecomendadorCompuesto, RecomendadorWeb)
 from orquestador.gestor import (Estado, Orquestador, Prediccion, Propuesta,
                                 ResultadoBusqueda, ResultadoLocalizacion)
+from orquestador.prototipo import dominios_seleccionados
 
 URL = "https://www.circowonderland.example/entradas"
+
+
+def test_solo_las_fuentes_seleccionadas_son_dominios_preferidos():
+    assert dominios_seleccionados() == frozenset({"www.valencia.es"})
 
 
 class BETODoble:
@@ -53,6 +58,11 @@ class PruebasRecomendadorWeb(unittest.TestCase):
         self.assertEqual((r.propuesta.nombre, r.propuesta.url_fuente, r.propuesta.url_tramite),
                          ("Circo Wonderland", URL, URL + "/form"))
         self.assertTrue(r.propuesta.tipo.startswith("web:"))
+        self.assertIsNone(r.propuesta.fecha_inicio)  # la fecha extraída de la petición no es un dato de la ficha
+
+    def test_fecha_indicada_no_se_ignora_en_el_respaldo(self):
+        r = RecomendadorWeb(ResolverDoble(web())).buscar("circo", {"fecha_actividad": "2026-12-29"}, set())
+        self.assertEqual(r.motivo, "no_encontrado")
 
     def test_confirmar_tambien_propone(self):
         self.assertEqual(RecomendadorWeb(ResolverDoble(web("confirmar"))).buscar("x", {}, set()).motivo, "propuesta")
@@ -86,22 +96,42 @@ class PruebasRecomendadorWeb(unittest.TestCase):
 
 
 class PruebasCompuesto(unittest.TestCase):
-    def test_web_tiene_prioridad(self):
-        respaldo = RespaldoDoble()
-        r = RecomendadorCompuesto(RecomendadorWeb(ResolverDoble(web())), respaldo).buscar("x", {}, set())
-        self.assertEqual(r.motivo, "propuesta")
-        self.assertEqual(respaldo.llamadas, 0)
-
-    def test_respaldo_si_la_web_no_encuentra(self):
+    def test_catalogo_tiene_prioridad(self):
         p = Propuesta("c1", "t", "Taller", None, None, "https://www.valencia.es/a", None, .9)
-        respaldo = RespaldoDoble(ResultadoBusqueda(p, "propuesta"))
-        r = RecomendadorCompuesto(RecomendadorWeb(ResolverDoble({"accion": "no_encontrado"})), respaldo).buscar("x", {}, set())
+        resolver = ResolverDoble(web())
+        catalogo = RespaldoDoble(ResultadoBusqueda(p, "propuesta"))
+        r = RecomendadorCompuesto(catalogo, RecomendadorWeb(resolver)).buscar("x", {}, set())
         self.assertIs(r.propuesta, p)
+        self.assertEqual(resolver.llamadas, [])
 
-    def test_plazo_cerrado_web_no_cae_al_catalogo(self):
-        respaldo = RespaldoDoble()
-        r = RecomendadorCompuesto(RecomendadorWeb(ResolverDoble(web("plazo_cerrado"))), respaldo).buscar("x", {}, set())
-        self.assertEqual((r.motivo, respaldo.llamadas), ("plazo_cerrado", 0))
+    def test_web_de_respaldo_si_catalogo_sin_cobertura(self):
+        resolver = ResolverDoble(web())
+        catalogo = RespaldoDoble()
+        r = RecomendadorCompuesto(catalogo, RecomendadorWeb(resolver)).buscar("x", {}, set())
+        self.assertEqual(r.propuesta.url_fuente, URL)
+        self.assertEqual(catalogo.llamadas, 1)
+
+    def test_plazo_cerrado_catalogo_no_busca_en_web(self):
+        resolver = ResolverDoble(web())
+        catalogo = RespaldoDoble(ResultadoBusqueda(None, "plazo_cerrado"))
+        r = RecomendadorCompuesto(catalogo, RecomendadorWeb(resolver)).buscar("x", {}, set())
+        self.assertEqual((r.motivo, resolver.llamadas), ("plazo_cerrado", []))
+
+    def test_sin_claves_conserva_resultado_del_catalogo(self):
+        from resolver_pagina import FaltaClave
+
+        def resolver(*args, **kwargs):
+            raise FaltaClave("prueba")
+
+        local = RespaldoDoble()
+        assert RecomendadorCompuesto(local, RecomendadorWeb(resolver)).buscar("x", {}, set()) is local.resultado
+
+    def test_filtro_de_centro_no_se_descarta_en_la_web(self):
+        resolver = ResolverDoble(web())
+        local = RespaldoDoble()
+        r = RecomendadorCompuesto(local, RecomendadorWeb(resolver)).buscar("yoga", {"centro_id": 6}, set())
+        self.assertIs(r, local.resultado)
+        self.assertEqual(resolver.llamadas, [])
 
     def test_localizador_segun_origen(self):
         class Cat:
@@ -118,7 +148,7 @@ class PruebasFlujo(unittest.TestCase):
     def test_de_la_peticion_al_portal_web(self):
         res = ResolverDoble(web(url_inscripcion=URL + "/form"))
         beto = BETODoble()
-        g = Orquestador(beto, RecomendadorCompuesto(RecomendadorWeb(res), RespaldoDoble()),
+        g = Orquestador(beto, RecomendadorCompuesto(RespaldoDoble(), RecomendadorWeb(res)),
                         localizador=LocalizadorCompuesto(LocalizadorWeb(), None),
                         reloj=lambda: date(2026, 12, 9))
         s = g.crear_sesion()
@@ -173,14 +203,15 @@ def test_abrir_formulario_municipal_por_voz():
     assert repetida.apertura_municipal == apertura.apertura_municipal
 
 
-def test_noticia_municipal_en_web_conduce_al_formulario_de_la_misma_ficha():
+def test_ficha_del_catalogo_conduce_al_formulario_sin_consultar_la_web_general():
     fuente = "https://www.valencia.es/cas/mayores/inicio/-/content/circo-actividades-personas-mayores"
     portal = "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4"
     canonica = Propuesta("c1", "circo_navidad", "Celebración de Navidad: circo Wonderland",
                           None, "2026-12-28", fuente, portal, .9)
     beto = BETODoble()
-    recomendado = RecomendadorCompuesto(RecomendadorWeb(ResolverDoble(web(url=fuente))),
-                                         RespaldoDoble(ResultadoBusqueda(canonica, "propuesta")))
+    resolver = ResolverDoble(web(url=fuente))
+    recomendado = RecomendadorCompuesto(RespaldoDoble(ResultadoBusqueda(canonica, "propuesta")),
+                                         RecomendadorWeb(resolver))
     g = Orquestador(beto, recomendado, localizador=LocalizadorWeb(), reloj=lambda: date(2026, 12, 10))
     s = g.crear_sesion()
     g.procesar(s, "quiero ir al circo")
@@ -193,12 +224,13 @@ def test_noticia_municipal_en_web_conduce_al_formulario_de_la_misma_ficha():
     r = g.recibir_formulario_municipal(s, apertura.apertura_municipal, ("Nombre*", "Correo electrónico"))
     assert r.motivo == "formulario_verificado" and r.url_portal is None
     assert r.campos_formulario == ("Nombre*", "Correo electrónico")
+    assert resolver.llamadas == []
 
 
-def test_no_usa_el_portal_de_otra_actividad_aunque_la_web_sea_municipal():
-    otra = Propuesta("c2", "curso", "Curso", None, None, "https://www.valencia.es/curso",
-                      "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4", .9)
-    fuente = "https://www.valencia.es/circo"
-    r = RecomendadorCompuesto(RecomendadorWeb(ResolverDoble(web(url=fuente))),
-                             RespaldoDoble(ResultadoBusqueda(otra, "propuesta"))).buscar("circo", {}, set())
-    assert r.propuesta.url_fuente == fuente and r.propuesta.url_tramite is None
+def test_la_web_no_sustituye_una_aclaracion_del_catalogo():
+    candidata = Propuesta("c2", "curso", "Curso", None, None, "https://www.valencia.es/curso",
+                          None, .8)
+    catalogo = RespaldoDoble(ResultadoBusqueda(None, "abstencion_semantica", candidata))
+    web_resolver = ResolverDoble(web())
+    r = RecomendadorCompuesto(catalogo, RecomendadorWeb(web_resolver)).buscar("curso", {}, set())
+    assert r.candidata_aclaracion is candidata and web_resolver.llamadas == []

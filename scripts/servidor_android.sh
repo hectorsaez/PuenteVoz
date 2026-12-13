@@ -20,20 +20,17 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-if [[ ! -f .env ]]; then
-  echo "Error: falta el archivo .env con PUENTEVOZ_TOKEN." >&2
-  exit 1
-fi
-
 # Si quien llama ya eligió el modo (p. ej. iniciar_servidor.sh), prevalece sobre .env.
 modo_elegido="${PUENTEVOZ_MODO_PRIVADO-}"
-set -a
-source .env
-set +a
+if [[ -f .env ]]; then
+  set -a
+  source .env
+  set +a
+fi
 [[ -n "$modo_elegido" ]] && PUENTEVOZ_MODO_PRIVADO="$modo_elegido"
 
 if [[ -z "${PUENTEVOZ_TOKEN:-}" ]]; then
-  echo "Error: PUENTEVOZ_TOKEN está vacío en .env." >&2
+  echo "Configura PUENTEVOZ_TOKEN en .env o en el entorno para conectar Android." >&2
   exit 1
 fi
 

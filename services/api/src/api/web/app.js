@@ -194,8 +194,9 @@ document.addEventListener("puentevoz-formulario", event => {
 
 function mostrarRespuesta(r) {
   const municipal = ["listado_municipal", "confirmar_apertura"].includes(r.motivo) || r.apertura_municipal;
-  burbuja(r.texto, "sistema", municipal || r.motivo === "formulario_no_verificado" ? null : r.url_portal,
-          r.motivo === "formulario_verificado" ? "Consultar la fuente" : undefined);
+  const etiquetaPortal = r.motivo === "formulario_no_verificado" ? "Abrir el portal del Ayuntamiento" :
+    r.motivo === "formulario_verificado" ? "Consultar la fuente" : undefined;
+  burbuja(r.texto, "sistema", municipal ? null : r.url_portal, etiquetaPortal);
   if (aperturaMunicipal && !r.apertura_municipal) cerrarApertura();
   const bloqueado = Boolean(r.bloqueo_municipal && aperturaMunicipal?.apertura === r.apertura_municipal);
   $("revisar-portal").hidden = !bloqueado;
@@ -222,12 +223,17 @@ function mostrarRespuesta(r) {
   if (!apertura || aperturaMunicipal?.apertura === apertura) return;
   cerrarApertura();
   aperturaMunicipal = {apertura, limite: setTimeout(() => recibirFormulario(apertura, []), 22000)};
-  if (document.documentElement.dataset.puentevozMunicipal !== "7") {
-    burbuja("Para ver el formulario aquí, activa o actualiza la extensión municipal de PuenteVoz.", "sistema");
+  const {nombre, centro} = r.propuesta;
+  const version = Number(document.documentElement.dataset.puentevozMunicipal);
+  if (!Number.isInteger(version) || version < 7 || (centro && version < 8)) {
+    const texto = Number.isInteger(version)
+      ? "Actualiza la extensión municipal de PuenteVoz para verificar el centro de la actividad."
+      : "La extensión municipal no está disponible en esta pestaña. Revisa su permiso para localhost y recarga PuenteVoz.";
+    burbuja(texto, "sistema");
     recibirFormulario(apertura, []);
     return;
   }
-  document.dispatchEvent(new CustomEvent("puentevoz-abrir", {detail: {apertura, nombre: r.propuesta.nombre, url: r.url_portal}}));
+  document.dispatchEvent(new CustomEvent("puentevoz-abrir", {detail: {apertura, nombre, centro, url: r.url_portal}}));
 }
 
 // --- Conversión a WAV PCM16 mono 16 kHz (sin depender de ffmpeg en el servidor) ---

@@ -38,7 +38,9 @@ async function mensaje(msg, emisor) {
         typeof msg.nombre !== "string" || !msg.nombre.trim() ||
         typeof msg.apertura !== "string" || !/^[a-f0-9-]{36}$/.test(msg.apertura)) return null;
     const tab = await extensionMunicipal.tabs.create({url: "about:blank", active: false});
-    const trabajo = {origen: emisor.tab.id, nombre: msg.nombre.slice(0, 250), apertura: msg.apertura, enviada: false};
+    const centro = typeof msg.centro === "string" ? msg.centro.trim().slice(0, 150) : "";
+    const trabajo = {origen: emisor.tab.id, nombre: msg.nombre.slice(0, 250), centro,
+      apertura: msg.apertura, enviada: false};
     try {
       await trabajos.set({[tab.id]: trabajo});
       await extensionMunicipal.tabs.update(tab.id, {url: destino.href});
@@ -85,7 +87,8 @@ async function mensaje(msg, emisor) {
   const coincidencia = await trabajoMunicipal(emisor, msg.tipo);
   if (!coincidencia) return null;
   const {id, trabajo} = coincidencia;
-  if (msg.tipo === "actividad") return {nombre: trabajo.nombre, enviada: trabajo.enviada, continuada: trabajo.continuada};
+  if (msg.tipo === "actividad") return {nombre: trabajo.nombre, centro: trabajo.centro,
+    enviada: trabajo.enviada, continuada: trabajo.continuada};
   if (msg.tipo === "entrada" && !trabajo.enviada && origen.pathname === listado.pathname) {
     trabajo.enviada = true;
     await trabajos.set({[id]: trabajo});

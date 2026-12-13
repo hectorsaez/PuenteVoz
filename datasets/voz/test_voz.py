@@ -7,8 +7,9 @@ import tempfile
 import types
 import unittest
 import wave
+from contextlib import nullcontext
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pandas as pd
@@ -52,6 +53,53 @@ class PromptYHaces(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mv.STT("small","cpu",beam_size=0)
 
+    def test_stt_auto_elige_turbo_en_cuda_y_base_en_cpu(self):
+        torch = types.ModuleType("torch")
+        torch.cuda = types.SimpleNamespace(is_available=Mock())
+        with patch.dict(sys.modules, {"torch": torch}), patch.object(mv, "Whisper", side_effect=WhisperDoble) as whisper:
+            for cuda, pedido, esperado in ((True, "auto", ("turbo", "cuda")),
+                                          (False, "auto", ("base", "cpu")),
+                                          (True, "cpu", ("base", "cpu")),
+                                          (True, "cuda", ("turbo", "cuda"))):
+                with self.subTest(cuda=cuda, pedido=pedido):
+                    torch.cuda.is_available.return_value = cuda
+                    stt = mv.STT("auto", pedido)
+                    self.assertEqual((stt.nombre, stt.dispositivo), esperado)
+                    whisper.assert_called_with(*esperado)
+
+    def test_turbo_mlx_calienta_gpu_y_aplica_prompt_y_filtro(self):
+        prompt = "Conversación sobre inscripciones en Faitanar."
+        mlx = types.ModuleType("mlx")
+        mlx.core = types.ModuleType("mlx.core")
+        mlx.core.gpu = object()
+        mlx.core.stream = Mock(side_effect=lambda dispositivo: nullcontext())
+        mlx.core.metal = types.SimpleNamespace(is_available=lambda: True)
+        whisper = types.ModuleType("mlx_whisper")
+        whisper.transcribe = Mock(side_effect=[
+            {"text": ""},
+            {"text": "En Faitanar."},
+            {"text": prompt},
+            {"text": "Ruido", "segments": [{"no_speech_prob": .9, "avg_logprob": -2}]},
+        ])
+        with patch.dict(sys.modules, {"mlx": mlx, "mlx.core": mlx.core, "mlx_whisper": whisper}), \
+             patch.object(mv.platform, "system", return_value="Darwin"), \
+             patch.object(mv.platform, "machine", return_value="arm64"):
+            modelo = mv.STT("turbo-mlx", prompt=prompt)
+            self.assertEqual(modelo.dispositivo, "metal")
+            self.assertEqual(modelo.transcribir(onda()), "En Faitanar.")
+            self.assertEqual(modelo.transcribir(onda()), "")
+            self.assertEqual(modelo.transcribir(onda()), "")
+            with self.assertRaises(ValueError):
+                mv.STT("turbo-mlx", beam_size=5)
+
+        arranque, primer_turno, *_ = whisper.transcribe.call_args_list
+        np.testing.assert_array_equal(arranque.args[0], np.zeros(mv.SR))
+        self.assertIsNone(arranque.kwargs["initial_prompt"])
+        self.assertEqual(primer_turno.kwargs["initial_prompt"], prompt)
+        self.assertEqual(primer_turno.kwargs["path_or_hf_repo"], mv.TURBO_MLX_REPO)
+        self.assertEqual(primer_turno.kwargs["language"], "es")
+        self.assertEqual(mlx.core.stream.call_args.args, (mlx.core.gpu,))
+
 
 class Verificacion(unittest.TestCase):
     def test_audio_pcm_y_mono(self):
@@ -83,6 +131,21 @@ class Verificacion(unittest.TestCase):
             m=mv.TTS("piper","cpu")
             self.assertTrue(m.sintetizar_wav("Hola").startswith(b"RIFF"))
             with self.assertRaises(ValueError): m.sintetizar("")
+
+    def test_piper_aumenta_la_duracion_cuando_se_pide_repetir_despacio(self):
+        def voz_wav(texto, wav, **opciones):
+            wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            wav.writeframes(np.full(160, 1000, dtype="<i2").tobytes())
+
+        piper = types.ModuleType("piper")
+        piper.SynthesisConfig = types.SimpleNamespace
+        voz = types.SimpleNamespace(synthesize_wav=Mock(side_effect=voz_wav))
+        with patch.dict(sys.modules, {"piper": piper}):
+            mv.piper_sintetizar(voz, "Hola", despacio=True)
+            mv.piper_sintetizar(voz, "Hola")
+        lenta, normal = voz.synthesize_wav.call_args_list
+        self.assertGreater(lenta.kwargs["syn_config"].length_scale, 1)
+        self.assertEqual(normal.kwargs, {})
 
     def test_metricas(self):
         self.assertEqual(distancia(["a","b"],["a","c"]),1)

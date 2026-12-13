@@ -13,8 +13,8 @@ function boton(indice, texto) {
     closest: () => null, getClientRects: () => [1], click() { this.pulsaciones++; }
   };
 }
-async function abrir(botones, {enviada = false, titulo = "", campos = [], actividad = "", enlace = "", contextoFormulario = "", contextoPanel = "", modales = []} = {}) {
-  const nombre = "Celebración intergeneracional de Navidad: circo Wonderland";
+async function abrir(botones, {enviada = false, titulo = "", campos = [], actividad = "", enlace = "", contextoFormulario = "",
+  contextoPanel = "", modales = [], nombre = "Celebración intergeneracional de Navidad: circo Wonderland", centro} = {}) {
   const mensajes = [];
   const visible = {getClientRects: () => [1]};
   const panel = contextoPanel ? {...visible, innerText: contextoPanel, contains: form => form.enPanel === true} : null;
@@ -24,7 +24,7 @@ async function abrir(botones, {enviada = false, titulo = "", campos = [], activi
       assign: url => mensajes.push({tipo: "navegacion", url})},
     chrome: {runtime: {sendMessage: async msg => {
       mensajes.push(msg);
-      return msg.tipo === "actividad" ? {nombre, enviada} : true;
+      return msg.tipo === "actividad" ? {nombre, centro, enviada} : true;
     }}},
     document: {
       body: {},
@@ -57,6 +57,19 @@ test("dos fichas coincidentes requieren intervención", async () => {
   const botones = [boton(0, "Navidad - Circo"), boton(1, "Circo Wonderland")];
   await abrir(botones);
   assert.deepEqual(botones.map(b => b.pulsaciones), [0, 0]);
+});
+test("distingue entre fichas de yoga de Benicalap y Nou Benicalap", async () => {
+  const botones = [boton(0, "Yoga\nCentro: Nou Benicalap"), boton(1, "Yoga\nCentro: Benicalap")];
+  await abrir(botones, {nombre: "Yoga", centro: "Benicalap"});
+  assert.deepEqual(botones.map(b => b.pulsaciones), [0, 1]);
+});
+test("solo devuelve un formulario con el centro elegido", async () => {
+  const ficha = {enviada: true, nombre: "Yoga", centro: "Benicalap", titulo: "Solicitud avanzada de inscripción",
+    campos: [["Nombre*", "text"], ["Teléfono*", "text"]]};
+  const incorrecto = await abrir([], {...ficha, actividad: "Yoga\nCentro: Nou Benicalap"});
+  const correcto = await abrir([], {...ficha, actividad: "Yoga\nCentro: Benicalap"});
+  assert.equal(incorrecto.some(m => m.tipo === "resultado"), false);
+  assert.deepEqual(Array.from(correcto.find(m => m.tipo === "resultado").campos), ["Nombre*", "Teléfono*"]);
 });
 test("devuelve etiquetas de la solicitud confirmada y omite contraseñas", async () => {
   const mensajes = await abrir([], {enviada: true, actividad: "Navidad - Circo", titulo: "Solicitud avanzada de inscripción",

@@ -84,3 +84,23 @@ la confirmación prevista. El 8/8 anterior y esta tanda cubren casos distintos.
 
 Para reproducirlo, usa el mismo entorno local de arriba con
 `python scripts/validar_acustica_dialogo.py --salida /tmp/puentevoz-acustica.jsonl`.
+
+## Regresión del formulario de Wonderland
+
+En macOS, con los pesos locales de BETO y E5 y la calibración instalada, puedes
+comparar el mismo diálogo por texto y con la voz sintética Mónica. El portal se
+simula y la fecha se fija al 12 de diciembre de 2026. El informe indica en qué
+turno cambió la transcripción o falló la transición esperada.
+
+```bash
+PYTHONPATH=services/api/src:services/orchestrator/src:services/intent/src:shared \
+uv run --offline --no-sync --with-requirements datasets/voz/requirements_stt.txt \
+  --with-requirements datasets/recomendacion/requirements.txt \
+  python scripts/validar_acustica_dialogo.py --caso circo-y-lectura-de-datos \
+  --stt turbo --voz Mónica --salida /tmp/puentevoz-circo-turbo.jsonl
+```
+
+Con `--solo-texto` se ejecuta únicamente el control escrito, sin cargar Whisper.
+Usa una ruta de salida nueva para cada ejecución. El caso verifica que «Muéstramelo»
+pide confirmación, que se puede leer la lista de campos y que «Sí, ayúdame» lleva a
+la autorización antes de dictar y confirmar un nombre ficticio.

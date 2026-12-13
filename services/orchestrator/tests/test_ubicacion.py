@@ -47,7 +47,7 @@ class PruebasPreguntaUbicacion(unittest.TestCase):
         self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
         peticion, filtros, _ = self.recomendador.llamadas[-1]
         self.assertEqual(peticion, "Quiero hacer ejercicio")
-        self.assertEqual(filtros, {"municipio": "València", "codigo_postal": "46015"})
+        self.assertEqual(filtros, {"municipio": "València", "cerca_de": {"codigo_postal": "46015"}})
 
     def test_no_vuelve_a_preguntar_en_la_misma_sesion(self):
         self.gestor.procesar(self.s, "Quiero hacer ejercicio")
@@ -65,7 +65,7 @@ class PruebasPreguntaUbicacion(unittest.TestCase):
     def test_lugar_en_la_peticion_evita_la_pregunta(self):
         r = self.gestor.procesar(self.s, "Quiero hacer yoga en Malilla")
         self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
-        self.assertEqual(self.recomendador.llamadas[-1][1]["barrio"], "Malilla")
+        self.assertEqual(self.recomendador.llamadas[-1][1]["cerca_de"]["barrio"], "Malilla")
 
     def test_respuesta_incomprensible_repregunta_una_vez(self):
         self.gestor.procesar(self.s, "Quiero hacer ejercicio")
@@ -134,16 +134,16 @@ class PruebasAdaptadorPlazoYCercania(unittest.TestCase):
         a = [taller("o1", "pintura_oleo", "Pintura al óleo", "46025"),
              taller("y1", "yoga", "Yoga", "46015", limite="2026-12-20", estado="abierta")]
         r = self.adaptador(a, [.80, .79]).buscar("Quiero hacer algo", {}, set())
-        self.assertEqual(r.motivo, "mejor_tipo_no_disponible")
+        self.assertEqual(r.motivo, "abstencion_semantica")
 
     def test_propone_el_centro_mas_cercano_al_codigo_postal(self):
         a = [taller(f"y{cp}", "yoga", "Yoga", cp, limite="2026-12-20", estado="abierta")
              for cp in ("46025", "46020", "46007")]
         a.append(taller("t", "taichi", "Taichí", "46001", estado="abierta", limite="2026-12-20"))
         scores = [.95, .94, .93, .80]
-        r = self.adaptador(a, scores).buscar("yoga", {"codigo_postal": "46021"}, set())
+        r = self.adaptador(a, scores).buscar("yoga", {"cerca_de": {"codigo_postal": "46021"}}, set())
         self.assertEqual(r.propuesta.id, "y46020")
-        r = self.adaptador(a, scores).buscar("yoga", {"codigo_postal": "46007"}, set())
+        r = self.adaptador(a, scores).buscar("yoga", {"cerca_de": {"codigo_postal": "46007"}}, set())
         self.assertEqual(r.propuesta.id, "y46007")
         r = self.adaptador(a, scores).buscar("yoga", {}, set())
         self.assertEqual(r.propuesta.id, "y46025")  # sin ubicación decide la puntuación
@@ -191,9 +191,9 @@ class PruebasPruebaTablet(unittest.TestCase):
         gestor.procesar(s, "Quiero hacer ejercicio")
         gestor.procesar(s, "me da igual")
         r = gestor.procesar(s, "Y en Campanar.")
-        self.assertEqual(recomendador.llamadas[-1][1]["barrio"], "Campanar")
+        self.assertEqual(recomendador.llamadas[-1][1]["cerca_de"]["barrio"], "Campanar")
         # El doble propone en Patraix: debe decir que en Campanar no hay.
-        self.assertEqual(r.texto, "En Campanar no hay Yoga. La más cercana está en Patraix. ¿Te interesa?")
+        self.assertEqual(r.texto, "En Campanar no hay Yoga. Te propongo Yoga. Se realiza en Patraix. ¿Te interesa?")
 
     def test_si_tras_plazo_pide_otra_actividad(self):
         gestor = Orquestador(ClasificadorDoble(), RecomendadorPlazo())
@@ -343,7 +343,7 @@ class PruebasInterprete(unittest.TestCase):
         from orquestador.gestor import Prediccion
         self.clasificador.prediccion = Prediccion("intencion_desconocida", .3)
         g.procesar(s, "Y en Malía.")
-        self.assertEqual(self.recomendador.llamadas[-1][1].get("barrio"), "Malilla")
+        self.assertEqual(self.recomendador.llamadas[-1][1].get("cerca_de", {}).get("barrio"), "Malilla")
 
     def test_corrige_actividad_sin_resultado(self):
         g, s = self.gestor({"Quiero hacer tayshi": ("pedir_actividad", "Taichí", "")}, ("solicitar_actividad", .99))
@@ -357,7 +357,7 @@ class PruebasInterprete(unittest.TestCase):
         self.recomendador.buscar = buscar
         g.procesar(s, "Quiero hacer tayshi")
         r = g.procesar(s, "me da igual")
-        self.assertEqual(r.texto, "Creo que dices Taichí. Tengo Taichí en Patraix. ¿Te interesa?")
+        self.assertEqual(r.texto, "Creo que dices Taichí. Te propongo Taichí. Se realiza en Patraix. ¿Te interesa?")
         # Solo una corrección por petición: no entra en bucle.
         self.assertEqual(self.interprete.llamadas.count("Quiero hacer tayshi"), 1)
 
@@ -390,7 +390,7 @@ class PruebasProximidad(unittest.TestCase):
              abierta("x", "coro", "Coro", "Malilla", "46006")]
         r = RecomendadorE5(MotorDoble(a, [.95, .94, .70]), Calibracion(.8377, .0145), reloj=lambda: HOY)
         # Por código postal ganaría Patraix (46018 está más cerca de 46020); por barrios, Campanar.
-        self.assertEqual(r.buscar("ajedrez", {"barrio": "Benimaclet", "codigo_postal": "46020"}, set()).propuesta.id, "c")
+        self.assertEqual(r.buscar("ajedrez", {"cerca_de": {"barrio": "Benimaclet", "codigo_postal": "46020"}}, set()).propuesta.id, "c")
 
 
 class PruebasRecomendar(unittest.TestCase):

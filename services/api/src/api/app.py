@@ -92,6 +92,7 @@ class _Almacen:
 
 def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None = None,
               sintetizador: Callable[[str], bytes] | None = None,
+              sintetizador_lento: Callable[[str], bytes] | None = None,
               max_bytes: int = 5 * 2**20, ttl: float = 1800, max_sesiones: int = 100,
               servir_web: bool = True, modo_privado: bool = False,
               redes_permitidas: list[str] | None = None) -> FastAPI:
@@ -184,10 +185,11 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
             raise HTTPException(501, "Este servidor no tiene voz activada.")
         s, cerrojo = almacen.obtener(sesion_id)
         with cerrojo:
-            texto = s.pregunta
+            texto = s.texto_voz or s.pregunta
+            sintetizar = sintetizador_lento if s.voz_lenta and sintetizador_lento else sintetizador
         with cerrojo_voz:
             try:
-                wav = sintetizador(texto)
+                wav = sintetizar(texto)
             except ValueError as e:
                 raise HTTPException(422, f"No he podido sintetizar la respuesta: {e}") from None
         return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})

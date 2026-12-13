@@ -21,9 +21,13 @@ PALABRAS_BUSQUEDA = {"con_entradas": "inscripción entradas registro",
                      "tramite_administrativo": "cita previa sede electrónica trámite oficial"}
 
 
-def buscar(ent: Entidad, max_resultados: int = 8) -> list[dict]:
+def buscar(ent: Entidad, max_resultados: int = 8, *, dominios: frozenset[str] = frozenset()) -> list[dict]:
     q = " ".join(filter(None, [ent.evento, ent.organismo if ent.tipo == "tramite_administrativo" else None,
                                PALABRAS_BUSQUEDA[ent.tipo], ent.ciudad, ent.fecha]))
+    if dominios:
+        resultados = tavily().search(query=q, max_results=max_resultados, search_depth="basic",
+                                     include_domains=sorted(dominios))["results"]
+        return [r for r in resultados if url_autorizada(r["url"], dominios)]
     if ent.tipo == "tramite_administrativo":
         # Los trámites se hacen en la sede oficial, pero las gestorías y guías de terceros dominan
         # una búsqueda abierta. Se juntan dos búsquedas con la misma consulta y cada una con sus
@@ -147,9 +151,17 @@ def leer_pagina_autorizada(url: str, dominios: frozenset[str]) -> tuple[str, str
     return None
 
 
-def verificar(url: str, ent: Entidad) -> bool:
+def verificar(url: str, ent: Entidad, *, exigir_ciudad: bool = False) -> bool:
     h = contenido_pagina(url)
     palabras = [p for p in re.findall(r"\w{4,}", ent.evento.lower())]
+    if exigir_ciudad and ent.ciudad and ent.tipo != "tramite_administrativo":
+        from extractor import CIUDADES, clave
+
+        ciudad = clave(ent.ciudad)
+        variantes = {ciudad, *(alias for alias, canonica in CIUDADES.items() if clave(canonica) == ciudad)}
+        contenido = f" {clave(h)} "
+        if not any(f" {nombre} " in contenido for nombre in variantes):
+            return False
     return bool(PISTAS.search(h)) and (not palabras or any(p in h.lower() for p in palabras))
 
 
