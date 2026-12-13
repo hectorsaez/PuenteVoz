@@ -1,0 +1,75 @@
+barrio_a,barrio_b
+Massarrojos,Carpesa
+Carpesa,Borbotó
+Borbotó,Benifaraig
+Benifaraig,Poble Nou
+Poble Nou,Nou Benicalap
+Poble Nou,Benicalap
+Benicalap,Nou Benicalap
+Benicalap,Campanar
+Benicalap,Els Orriols
+Benicalap,Marxalenes
+Nou Benicalap,Beniferri
+Beniferri,Benimàmet
+Beniferri,Campanar
+Campanar,El Calvari
+Campanar,Les Tendetes
+Campanar,Sant Pau
+El Calvari,Sant Pau
+Les Tendetes,Marxalenes
+Sant Pau,Nou Moles
+Nou Moles,Mare de Déu dels Desemparats
+Nou Moles,La Llum
+Nou Moles,Regne de València
+La Llum,La Fontsanta
+La Llum,Arniches
+La Fontsanta,Arniches
+La Fontsanta,Sant Isidre
+Sant Isidre,Patraix
+Sant Isidre,Sant Marcel·lí
+Patraix,Mare de Déu dels Desemparats
+Patraix,Arrancapins
+Patraix,La Creu Coberta
+La Creu Coberta,Sant Marcel·lí
+La Creu Coberta,Pare Jofré
+Sant Marcel·lí,La Torre
+Arrancapins,Giorgeta-Carmen Gracia
+Giorgeta-Carmen Gracia,Pare Jofré
+Arrancapins,Regne de València
+Arrancapins,Russafa
+Regne de València,El Carme
+El Carme,Trinitat
+El Carme,Marxalenes
+El Carme,Russafa
+Marxalenes,Trinitat
+Marxalenes,Salvador Allende
+Trinitat,Vivers
+Trinitat,Salvador Allende
+Salvador Allende,Els Orriols
+Els Orriols,Benimaclet
+Benimaclet,Sant Josep
+Benimaclet,L’Amistat
+Vivers,Sant Josep
+Sant Josep,L’Amistat
+L’Amistat,Trafalgar
+Trafalgar,El Cabanyal-El Canyamelar
+Trafalgar,El Grau-Port
+Trafalgar,Montolivet
+El Cabanyal-El Canyamelar,La Malva-Rosa
+El Cabanyal-El Canyamelar,El Grau-Port
+El Grau-Port,Natzaret
+Natzaret,La Fonteta de Sant Lluís
+Natzaret,Pinedo
+Russafa,Montolivet
+Russafa,Malilla
+Malilla,Montolivet
+Malilla,La Fonteta de Sant Lluís
+Montolivet,La Fonteta de Sant Lluís
+Malilla,La Torre
+La Torre,Castellar-L’Oliveral
+Castellar-L’Oliveral,El Forn d’Alcedo
+Castellar-L’Oliveral,Pinedo
+Pinedo,El Saler
+El Saler,El Palmar
+El Saler,El Perellonet
+El Palmar,El Perellonet

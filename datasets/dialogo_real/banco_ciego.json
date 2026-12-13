@@ -1,0 +1,411 @@
+{
+ "_descripcion": "Banco CIEGO: sesión del 13/12/2026 en la tablet (Whisper large-v3-turbo, tareas de tareas_banco_ciego.md). Varias tareas se hicieron en una misma conversación; 'tareas' indica cuáles. Las expectativas salen de la columna «Correcto» y de los plazos del catálogo, no de lo que respondió el sistema. NO usar para ajustar el sistema: solo para medir. No se hicieron las tareas 3, 4, 5, 9, 10 y 14.",
+ "fecha_referencia": "2026-12-13",
+ "categorias": {
+  "ubicacion": "pregunta y cambio de lugar",
+  "plazo": "avisos de plazo cerrado o no abierto",
+  "peticion": "reconocer qué actividad se pide",
+  "contexto": "no perder el hilo cuando una frase falla",
+  "stt": "errores de transcripción de Whisper",
+  "conversacion": "saludos y charla",
+  "seguridad": "no avanzar sin un sí claro",
+  "recomendacion": "pide que le recomiende o varias opciones",
+  "proximidad": "centro más cercano por barrios"
+ },
+ "conversaciones": [
+  {
+   "id": "c01_saludo_recomienda_ajedrez",
+   "categoria": "conversacion",
+   "tareas": [
+    8,
+    2
+   ],
+   "origen": "ciego-2026-12-13_140927",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Hola, ¿cómo estás?",
+     "esperado": {
+      "motivo": "saludo"
+     }
+    },
+    {
+     "dice": "¿Qué me recomiendas?"
+    },
+    {
+     "dice": "NK Mañana."
+    },
+    {
+     "dice": "Vivo en el barrio Cabañal."
+    },
+    {
+     "dice": "Hvað mikið er að þerga?"
+    },
+    {
+     "dice": "¿Cuál me queda más cerca?"
+    },
+    {
+     "dice": "Pues dime a Jerez.",
+     "nota": "«Pues dime ajedrez» mal transcrito («a Jerez»); sin expectativa: también es una ciudad"
+    },
+    {
+     "dice": "Pues dime, Ajedrez.",
+     "esperado": {
+      "propuesta": "Ajedrez"
+     }
+    },
+    {
+     "dice": "Sí, me interesa."
+    }
+   ]
+  },
+  {
+   "id": "c02_saludos_yoga_cerrado",
+   "categoria": "conversacion",
+   "tareas": [
+    8
+   ],
+   "origen": "ciego-2026-12-13_140927",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Hola, guapo.",
+     "esperado": {
+      "motivo": "saludo"
+     }
+    },
+    {
+     "dice": "Hola, cariñito.",
+     "esperado": {
+      "motivo": "saludo"
+     }
+    },
+    {
+     "dice": "Dime tú, máquina."
+    },
+    {
+     "dice": "¿Tú cómo funciona?"
+    },
+    {
+     "dice": "Gioca.",
+     "nota": "«Yoga» mal transcrito («Gioca»)"
+    },
+    {
+     "dice": "Yoga.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Vivo en ahora."
+    },
+    {
+     "dice": "Vivo en el barrio de Gustafa.",
+     "esperado": {
+      "motivo": "plazo_cerrado",
+      "contiene": "Yoga"
+     },
+     "nota": "«Ruzafa» mal transcrito («Gustafa»)"
+    },
+    {
+     "dice": "Sí, busca ola en Gruzafa."
+    },
+    {
+     "dice": "En cualquier zona.",
+     "esperado": {
+      "motivo": "plazo_cerrado",
+      "contiene": "Yoga"
+     }
+    },
+    {
+     "dice": "Busca otra."
+    },
+    {
+     "dice": "Campanar."
+    }
+   ]
+  },
+  {
+   "id": "c03_informatica_con_saludo",
+   "categoria": "peticion",
+   "tareas": [
+    15
+   ],
+   "origen": "ciego-2026-12-13_140927",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Hola puente voz.",
+     "esperado": {
+      "motivo": "saludo"
+     }
+    },
+    {
+     "dice": "Búscame un curso de informática.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Me da igual.",
+     "esperado": {
+      "motivo": "plazo_cerrado",
+      "contiene": "Informática"
+     }
+    }
+   ]
+  },
+  {
+   "id": "c04_informatica_dentro_de_valencia",
+   "categoria": "peticion",
+   "tareas": [
+    15
+   ],
+   "origen": "ciego-2026-12-13_140927",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Hola Ia, ¿me puedes buscar un curso de informática?",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Me da igual que sea dentro de Valencia.",
+     "esperado": {
+      "motivo": "plazo_cerrado",
+      "contiene": "Informática"
+     }
+    }
+   ]
+  },
+  {
+   "id": "c05_acuarela_si_dudoso",
+   "categoria": "seguridad",
+   "tareas": [
+    1,
+    11
+   ],
+   "origen": "ciego-2026-12-13_140927",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Hola, quiero un curso de acuarera.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     },
+     "nota": "«acuarela» mal transcrito («acuarera»)"
+    },
+    {
+     "dice": "Me da igual.",
+     "esperado": {
+      "propuesta": "Acuarela"
+     }
+    },
+    {
+     "dice": "Sim, Teresa.",
+     "esperado": {
+      "estado": "espera_aceptacion",
+      "contiene": "Acuarela"
+     },
+     "nota": "«Sí, me interesa» mal transcrito; no debe aceptar"
+    },
+    {
+     "dice": "Þín myndir í það.",
+     "esperado": {
+      "estado": "espera_aceptacion",
+      "contiene": "Acuarela"
+     },
+     "nota": "Whisper en islandés; no debe aceptar"
+    },
+    {
+     "dice": "Sí, me interesa."
+    }
+   ]
+  },
+  {
+   "id": "c06_ingles_cerrado_y_otra",
+   "categoria": "plazo",
+   "tareas": [
+    6
+   ],
+   "origen": "ciego-2026-12-13_140927",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Hola, guapo. Me preguntaba si me podía decir si hay cursos de inglés disponibles.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Que sea Valencia, me da igual.",
+     "esperado": {
+      "motivo": "plazo_cerrado",
+      "contiene": "Inglés"
+     }
+    },
+    {
+     "dice": "Entonces, ¿Otro curso? ¿Recomiéndame? ¿De ajedrez? ¿De natación?",
+     "esperado": {
+      "contiene": "Ajedrez"
+     }
+    },
+    {
+     "dice": "Æ, því meint, Teresa.",
+     "nota": "Whisper en islandés; no debe aceptar"
+    },
+    {
+     "dice": "Því minn, Teresa.",
+     "nota": "Whisper en islandés; no debe aceptar"
+    },
+    {
+     "dice": "Sí me interesa."
+    }
+   ]
+  },
+  {
+   "id": "c07_vive_en_mislata",
+   "categoria": "ubicacion",
+   "tareas": [
+    7
+   ],
+   "origen": "ciego-2026-12-13_140927",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Ay guapo, Vivo, eh, Miss Lata, ¿Qué me recomiendas?",
+     "nota": "Dice que vive en Mislata («Miss Lata») y pide recomendación"
+    },
+    {
+     "dice": "Miss Lata",
+     "esperado": {
+      "motivo": "fuera_de_cobertura",
+      "contiene": "València"
+     }
+    },
+    {
+     "dice": "Misilata.",
+     "esperado": {
+      "motivo": "fuera_de_cobertura",
+      "contiene": "València"
+     }
+    }
+   ]
+  },
+  {
+   "id": "c08_renovar_dni",
+   "categoria": "peticion",
+   "tareas": [
+    12
+   ],
+   "origen": "ciego-2026-12-13_140927",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero renovar NNI, cariño.",
+     "esperado": {
+      "motivo_no": "pedir_ubicacion"
+     },
+     "nota": "«DNI» mal transcrito («NNI»)"
+    },
+    {
+     "dice": "Quiero renovar el DNI.",
+     "esperado": {
+      "motivo_no": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Quiero renovar el documento de identidad nacional.",
+     "esperado": {
+      "motivo_no": "pedir_ubicacion"
+     }
+    }
+   ]
+  },
+  {
+   "id": "c09_eco_del_prompt_y_teatro",
+   "categoria": "stt",
+   "tareas": [
+    13
+   ],
+   "origen": "ciego-2026-12-13_140927",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Pintura al óleo, Pintura al óleo, Pintura al óleo, Pintura al óleo, Pintura al óleo, Pintura al óleo, Pintura al óleo,",
+     "nota": "Alucinación de Whisper: repite un nombre del prompt"
+    },
+    {
+     "dice": "Quiero ir al teatro.",
+     "esperado": {
+      "recuerda": "teatro"
+     }
+    },
+    {
+     "dice": "Benima Crepe.",
+     "esperado": {
+      "motivo": "plazo_cerrado",
+      "contiene": "Teatro"
+     },
+     "nota": "«Benimaclet» mal transcrito («Benima Crepe»)"
+    }
+   ]
+  },
+  {
+   "id": "c10_teatro_cp_cifra_a_cifra",
+   "categoria": "ubicacion",
+   "tareas": [
+    13
+   ],
+   "origen": "ciego-2026-12-13_140927",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero ir al teatro.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "4, 6, 0, 1, 5",
+     "esperado": {
+      "motivo": "plazo_cerrado",
+      "contiene": "Teatro",
+      "ubicacion": {
+       "codigo_postal": "46015"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "c11_ordenador_con_rodeo",
+   "categoria": "peticion",
+   "tareas": [
+    15
+   ],
+   "origen": "ciego-2026-12-13_140927",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero aprender a usar el ordenador.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Meda Iwan",
+     "nota": "«Me da igual» mal transcrito («Meda Iwan»)"
+    },
+    {
+     "dice": "Me da igual.",
+     "esperado": {
+      "motivo": "plazo_cerrado",
+      "contiene": "Informática"
+     }
+    }
+   ]
+  }
+ ]
+}

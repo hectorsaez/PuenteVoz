@@ -51,7 +51,7 @@ def main():
         return
     gestor = crear_orquestador_prototipo(args.checkpoint_beto, args.catalogo, calibracion,
                                         args.dispositivo_beto, modelo_e5_local=ruta_e5,
-                                        web=not args.sin_web)
+                                        web=not args.sin_web, preguntar_ubicacion=True)
     sesion = gestor.crear_sesion()
     sesion.pregunta = "¿En qué puedo ayudarte?"
     print(sesion.pregunta)

@@ -1,0 +1,801 @@
+{
+ "_descripcion": "Banco de pruebas con frases reales dichas por voz en la tablet (Lenovo TB336FU, app WebView, Whisper small). Las frases son la transcripción exacta de Whisper, con sus errores. Cada conversación aísla un fenómeno. 'conocido' marca lo que hoy falla a propósito: si empieza a pasar, el informe lo señala como mejora.",
+ "fecha_referencia": "2026-12-13",
+ "categorias": {
+  "ubicacion": "pregunta y cambio de lugar",
+  "plazo": "avisos de plazo cerrado o no abierto",
+  "peticion": "reconocer qué actividad se pide",
+  "contexto": "no perder el hilo cuando una frase falla",
+  "stt": "errores de transcripción de Whisper",
+  "conversacion": "saludos y charla",
+  "seguridad": "no avanzar sin un sí claro",
+  "recomendacion": "pide que le recomiende o varias opciones",
+  "proximidad": "centro más cercano por barrios"
+ },
+ "conversaciones": [
+  {
+   "id": "cp_con_guion",
+   "categoria": "ubicacion",
+   "origen": "tablet-1",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "46-11",
+     "esperado": {
+      "propuesta": "Acuarela",
+      "ubicacion": {
+       "codigo_postal": "46011"
+      }
+     },
+     "nota": "Whisper se come el cero de 46011"
+    }
+   ]
+  },
+  {
+   "id": "cp_con_punto",
+   "categoria": "ubicacion",
+   "origen": "tablet-1",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "46.011",
+     "esperado": {
+      "propuesta": "Acuarela",
+      "ubicacion": {
+       "codigo_postal": "46011"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cp_mal_oido",
+   "categoria": "stt",
+   "origen": "tablet-1",
+   "eventos_prueba": true,
+   "conocido": "falla",
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Con 26.011",
+     "esperado": {
+      "ubicacion": {
+       "codigo_postal": "46011"
+      }
+     },
+     "nota": "Dijo 46011; Whisper oyó 26.011 (Logroño). Ideal: repreguntar al ver un CP fuera de la zona"
+    }
+   ]
+  },
+  {
+   "id": "cambio_de_barrio_al_proponer",
+   "categoria": "ubicacion",
+   "origen": "tablet-1",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "46-11",
+     "esperado": {
+      "propuesta": "Acuarela"
+     }
+    },
+    {
+     "dice": "Y en campanar.",
+     "esperado": {
+      "contiene": "En Campanar no hay Acuarela",
+      "centro": "Benimaclet"
+     }
+    }
+   ]
+  },
+  {
+   "id": "barrio_mal_oido",
+   "categoria": "stt",
+   "origen": "tablet-2",
+   "eventos_prueba": true,
+   "conocido": "falla",
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "En Valencia.",
+     "esperado": {
+      "propuesta": "Acuarela"
+     }
+    },
+    {
+     "dice": "Y en Benímarcab.",
+     "esperado": {
+      "ubicacion": {
+       "barrio": "Benimaclet"
+      },
+      "centro": "Benimaclet"
+     },
+     "nota": "Benimaclet mal transcrito; empata con Benifaraig por letras"
+    }
+   ]
+  },
+  {
+   "id": "si_mal_oido",
+   "categoria": "seguridad",
+   "origen": "tablet-2",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "En Valencia.",
+     "esperado": {
+      "propuesta": "Acuarela"
+     }
+    },
+    {
+     "dice": "Fi.",
+     "esperado": {
+      "estado": "espera_aceptacion",
+      "contiene": "Acuarela"
+     },
+     "nota": "«Sí» mal transcrito. No debe aceptar sin un sí claro: vuelve a preguntar nombrando la actividad"
+    }
+   ]
+  },
+  {
+   "id": "si_aceptado",
+   "categoria": "peticion",
+   "origen": "tablet-2",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "En Valencia.",
+     "esperado": {
+      "propuesta": "Acuarela"
+     }
+    },
+    {
+     "dice": "Si.",
+     "esperado": {
+      "motivo": "fuente_no_verificada"
+     },
+     "nota": "Evento inventado: no tiene portal real, es lo esperado"
+    }
+   ]
+  },
+  {
+   "id": "paterna_y_buscame_en_valencia",
+   "categoria": "ubicacion",
+   "origen": "tablet-2",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Paterna.",
+     "esperado": {
+      "motivo": "fuera_de_cobertura",
+      "contiene": "Paterna"
+     }
+    },
+    {
+     "dice": "Púscame en Valencia.",
+     "esperado": {
+      "propuesta": "Acuarela",
+      "ubicacion": {
+       "municipio": "València"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "acuarela_mal_oida_1",
+   "categoria": "stt",
+   "origen": "tablet-1",
+   "eventos_prueba": true,
+   "conocido": "falla",
+   "turnos": [
+    {
+     "dice": "Quiero ser acolera.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "propuesta": "Acuarela"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acuarela_mal_oida_2",
+   "categoria": "stt",
+   "origen": "tablet-1",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuaredas.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "propuesta": "Acuarela"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acuarela_mal_oida_3",
+   "categoria": "stt",
+   "origen": "tablet-2",
+   "eventos_prueba": true,
+   "conocido": "falla",
+   "turnos": [
+    {
+     "dice": "Quiero hacer a Corena.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "propuesta": "Acuarela"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ajedrez_mal_oido_1",
+   "categoria": "stt",
+   "origen": "tablet-1",
+   "eventos_prueba": true,
+   "conocido": "falla",
+   "turnos": [
+    {
+     "dice": "Quiero hacer ajegles.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "contiene": "Ajedrez"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ajedrez_mal_oido_2",
+   "categoria": "stt",
+   "origen": "tablet-1",
+   "eventos_prueba": true,
+   "conocido": "falla",
+   "turnos": [
+    {
+     "dice": "Quiero hacer agentes.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "contiene": "Ajedrez"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nombre_literal_movil",
+   "categoria": "peticion",
+   "origen": "tablet-1",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Aprender a usar el móvil.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "propuesta": "móvil",
+      "centro": "Arrancapins"
+     }
+    }
+   ]
+  },
+  {
+   "id": "peticion_generica",
+   "categoria": "peticion",
+   "origen": "tablet-1",
+   "turnos": [
+    {
+     "dice": "Quiero hacer actividades.",
+     "esperado": {
+      "sin_propuesta": true
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "sin_propuesta": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "memoria_plazo_no_abierto",
+   "categoria": "plazo",
+   "origen": "tablet-2",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero apuntarme a un taller de memoria.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Benimaclet",
+     "esperado": {
+      "motivo": "plazo_no_abierto",
+      "contiene": "10 de enero de 2027"
+     }
+    },
+    {
+     "dice": "Sí, por favor.",
+     "esperado": {
+      "motivo": "recomendacion"
+     }
+    },
+    {
+     "dice": "Quiero jugar al ajedrez",
+     "esperado": {
+      "propuesta": "Ajedrez"
+     }
+    }
+   ]
+  },
+  {
+   "id": "senderismo_plazo_cerrado",
+   "categoria": "plazo",
+   "origen": "tablet-2",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero hacer senderismo.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "motivo": "plazo_cerrado",
+      "contiene": "1 de diciembre"
+     }
+    }
+   ]
+  },
+  {
+   "id": "senderismo_mal_oido_1",
+   "categoria": "stt",
+   "origen": "tablet-1",
+   "eventos_prueba": true,
+   "conocido": "falla",
+   "turnos": [
+    {
+     "dice": "Cenderismo.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "contiene": "Senderismo"
+     }
+    }
+   ]
+  },
+  {
+   "id": "senderismo_mal_oido_2",
+   "categoria": "stt",
+   "origen": "tablet-1",
+   "eventos_prueba": true,
+   "conocido": "falla",
+   "turnos": [
+    {
+     "dice": "Sin de ritmo.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "contiene": "Senderismo"
+     }
+    }
+   ]
+  },
+  {
+   "id": "senderismo_mal_oido_3",
+   "categoria": "stt",
+   "origen": "tablet-1",
+   "eventos_prueba": true,
+   "conocido": "falla",
+   "turnos": [
+    {
+     "dice": "Sin deorismo.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "contiene": "Senderismo"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pintura_y_otra_cerrada",
+   "categoria": "plazo",
+   "origen": "tablet-2",
+   "turnos": [
+    {
+     "dice": "Quiero apuntarme a un taller de pintura.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "46015",
+     "esperado": {
+      "motivo": "plazo_cerrado",
+      "contiene": "25 de mayo"
+     }
+    },
+    {
+     "dice": "Sí.",
+     "esperado": {
+      "motivo": "recomendacion"
+     }
+    },
+    {
+     "dice": "Informática.",
+     "esperado": {
+      "motivo": "plazo_cerrado",
+      "contiene": "Informática"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pintura_primera_prueba",
+   "categoria": "plazo",
+   "origen": "tablet-0",
+   "turnos": [
+    {
+     "dice": "Quiero apuntarme a pintura.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "motivo": "plazo_cerrado"
+     }
+    }
+   ]
+  },
+  {
+   "id": "circo_hasta_el_formulario",
+   "categoria": "peticion",
+   "origen": "tablet-2",
+   "turnos": [
+    {
+     "dice": "Quiero apuntarme al Círculo de Navidad.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "propuesta": "circo"
+     }
+    },
+    {
+     "dice": "Sí.",
+     "esperado": {
+      "estado": "portal_localizado"
+     }
+    },
+    {
+     "dice": "Muezclame en el formulario.",
+     "esperado": {
+      "motivo": "confirmar_apertura"
+     }
+    }
+   ]
+  },
+  {
+   "id": "contexto_tras_fallo",
+   "categoria": "contexto",
+   "origen": "tablet-1",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Paterna.",
+     "esperado": {
+      "motivo": "fuera_de_cobertura"
+     }
+    },
+    {
+     "dice": "Sin de ritmo.",
+     "esperado": {
+      "contiene": "Acuarela",
+      "recuerda": "acuarela"
+     },
+     "nota": "Tras una frase incomprensible, la respuesta debería mostrar que sigue con Acuarela"
+    }
+   ]
+  },
+  {
+   "id": "saludo",
+   "categoria": "conversacion",
+   "origen": "tablet-0",
+   "turnos": [
+    {
+     "dice": "Hola, ¿cómo estás?",
+     "esperado": {
+      "motivo": "saludo"
+     },
+     "nota": "Antes respondía «Con eso no puedo ayudarte»"
+    }
+   ]
+  },
+  {
+   "id": "recomienda_con_cp",
+   "categoria": "recomendacion",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "¿Qué me recomiendas?",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "46020",
+     "esperado": {
+      "motivo": "recomendacion",
+      "contiene": "Benimaclet"
+     }
+    }
+   ]
+  },
+  {
+   "id": "que_hay",
+   "categoria": "recomendacion",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "¿Qué hay?",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "motivo": "recomendacion"
+     }
+    }
+   ]
+  },
+  {
+   "id": "elegir_la_primera",
+   "categoria": "recomendacion",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Dime varias opciones",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "motivo": "recomendacion"
+     }
+    },
+    {
+     "dice": "La primera",
+     "esperado": {
+      "estado": "espera_aceptacion"
+     }
+    }
+   ]
+  },
+  {
+   "id": "otras_opciones_al_proponer",
+   "categoria": "recomendacion",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "propuesta": "Acuarela"
+     }
+    },
+    {
+     "dice": "¿Qué más hay?",
+     "esperado": {
+      "motivo": "recomendacion",
+      "sin_propuesta": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "dos_actividades_abiertas",
+   "categoria": "recomendacion",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero acuarela o ajedrez",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "motivo": "varias_abiertas",
+      "contiene": [
+       "Acuarela",
+       "Ajedrez"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "dos_actividades_cerradas",
+   "categoria": "recomendacion",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero yoga o taichí",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "me da igual",
+     "esperado": {
+      "motivo": "varias_cerradas"
+     }
+    },
+    {
+     "dice": "Sí",
+     "esperado": {
+      "motivo": "recomendacion"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ajedrez_cerca_de_benimaclet",
+   "categoria": "proximidad",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero jugar al ajedrez",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Benimaclet",
+     "esperado": {
+      "centro": "Campanar"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acuarela_cerca_de_russafa",
+   "categoria": "proximidad",
+   "origen": "autor",
+   "eventos_prueba": true,
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela",
+     "esperado": {
+      "motivo": "pedir_ubicacion"
+     }
+    },
+    {
+     "dice": "Russafa",
+     "esperado": {
+      "centro": "Malilla"
+     }
+    }
+   ]
+  }
+ ]
+}

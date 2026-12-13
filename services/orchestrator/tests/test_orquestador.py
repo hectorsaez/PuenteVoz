@@ -159,7 +159,7 @@ class PruebasGestor(unittest.TestCase):
         duda = self.turno("Gracias.", "solicitar_actividad", .15)
         self.assertEqual(duda.propuesta, inicial.propuesta)
         self.assertEqual(duda.estado, Estado.ESPERA_ACEPTACION)
-        self.assertIn("Puedes decir sí, no", duda.texto)
+        self.assertIn("Dime sí o no", duda.texto)
         sugiere_si = self.turno("¡Sí!", "autorizar_almacenamiento", .25)
         self.assertEqual(sugiere_si.estado, Estado.PORTAL_LOCALIZADO)
         self.assertEqual(sugiere_si.motivo, "listado_municipal")

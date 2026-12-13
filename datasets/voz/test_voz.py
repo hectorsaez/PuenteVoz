@@ -45,6 +45,22 @@ class PromptYHaces(unittest.TestCase):
         self.assertFalse(mv.es_eco_del_prompt("Maratón.",prompt))   # corto: no se descarta
         self.assertFalse(mv.es_eco_del_prompt("Conversación sobre inscripciones",None))
 
+    def test_otro_idioma(self):
+        for texto in ("Það er gott.", "Привет, как дела?", "Æble og pære."):
+            self.assertTrue(mv.es_otro_idioma(texto), texto)
+        for texto in ("Sí, me interesa.", "Vull anar a la plaça de l'Eixample.", "Benimàmet, 46015", "¿Qué tal?"):
+            self.assertFalse(mv.es_otro_idioma(texto), texto)
+
+    def test_repeticion(self):
+        self.assertTrue(mv.es_repeticion("Taller de cocina, taller de cocina, taller de cocina,"))
+        self.assertFalse(mv.es_repeticion("Sí, sí, sí."))
+        self.assertFalse(mv.es_repeticion("Quiero cocina, por favor. Cocina."))
+
+    def test_texto_whisper_descarta_alucinaciones(self):
+        for texto in ("Það er gott.", "Taller de cocina, taller de cocina, taller de cocina"):
+            self.assertEqual(mv.texto_whisper({"text": texto, "segments": []}, None), "")
+        self.assertEqual(mv.texto_whisper({"text": " Sí, sí, sí. ", "segments": []}, None), "Sí, sí, sí.")
+
     def test_stt_pasa_prompt_y_haces_a_whisper(self):
         with patch.object(mv,"Whisper",WhisperDoble),patch.object(mv,"dispositivo_solicitado",return_value="cpu"):
             m=mv.STT("small","cpu",prompt="vocabulario",beam_size=5)

@@ -30,6 +30,10 @@ uv run --with-requirements datasets/voz/requirements_stt.txt \
 python -m api --checkpoint-beto models/BETO --resumen-benchmark data/resumen_benchmark.json
 ```
 
+`scripts/servidor_android.sh` hace lo mismo para la app Android y la web a la vez: lee
+`PUENTEVOZ_TOKEN` de `.env`, escucha en `0.0.0.0:8000` (cambiable con `PUENTEVOZ_HOST` y
+`PUENTEVOZ_PUERTO`) y pasa cualquier argumento extra a `python -m api`.
+
 Opciones útiles: `--stt tiny|base|small|turbo|turbo-mlx|wav2vec2|auto` (por defecto `small`),
 `--sin-web` (solo catálogo municipal, sin claves), `--sin-voz`, `--port`, `--dispositivo cuda|cpu`.
 
@@ -79,6 +83,30 @@ Al arrancar imprime una URL del tipo `http://localhost:8000/#t=<token>`. El toke
 en el fragmento (`#t=`), que el navegador no envía al servidor ni queda en sus logs;
 la app lo guarda en `sessionStorage` y lo borra de la barra de direcciones.
 
+## Modo privado (datos sensibles)
+
+PuenteVoz promete no guardar datos sensibles de sus usuarios. Durante las pruebas el
+modo privado puede estar desactivado; **en producción debe estar activado**, con
+`PUENTEVOZ_MODO_PRIVADO=1` en `.env` o con `--modo-privado`. Al arrancar, el servidor
+indica si está activado o no, y `GET /api/salud` lo devuelve en `modo_privado`.
+
+| Con el modo privado | Motivo |
+|---|---|
+| `--depurar` no se permite | Escribiría transcripciones en el log |
+| Logs sin trazas de excepciones | Sus mensajes podrían contener texto del usuario |
+| `Cache-Control: no-store` en `/api/*` | El navegador o un proxy no guardan respuestas ni audio |
+| Sesiones caducan a los 10 min sin actividad (30 en pruebas) | Los datos personales en memoria duran lo mínimo |
+| Sin volcados de memoria si el proceso se cae | No acaban datos en disco |
+
+**Temporal:** la búsqueda web (Anthropic y Tavily) sigue activa también en modo privado,
+así que la petición del usuario sale a esos servicios. Lo recomendable es sustituirla
+por un LLM local que haga la búsqueda sin enviar el texto fuera del equipo.
+
+Ya ocurre siempre, con o sin modo privado: el audio y las transcripciones solo se
+procesan en memoria, STT (Whisper) y voz (Piper) son locales y el tráfico por Tailscale
+va cifrado. La app Android guarda el último audio de respuesta en su caché
+(`respuesta_piper.wav`); queda pendiente borrarlo en modo privado.
+
 ## Usarlo desde el móvil
 
 Para la app Android, `bash scripts/servidor_android.sh` arranca el mismo servidor y los mismos
@@ -88,6 +116,17 @@ la conexión. El script admite opciones como `--stt base` o `--sin-web`.
 **El micrófono solo funciona en páginas HTTPS** (o en `localhost`), así que abrir
 `http://<ip-del-portátil>:8000` en el móvil no sirve. Dos formas de resolverlo:
 
+- **Red local + app PuenteVoz (WebView).** En un entorno controlado donde todos usan la
+   misma Wi-Fi: `./iniciar_servidor.sh` con la red 1 (local) fija la IP y abre el puerto 8000 por HTTPS solo a la propia
+   subred, y la app de `android-webview/` abre la web sin navegador. Ver
+   [android-webview/README.md](../../android-webview/README.md).
+0. **Tailscale (recomendado para el equipo).** Con Tailscale instalado y la sesión iniciada
+   en el portátil y en el móvil (misma tailnet), y con MagicDNS y HTTPS Certificates activados
+   en el panel de Tailscale, ejecuta `./scripts/tailscale_https.sh`: publica el puerto en
+   `https://<equipo>.<tailnet>.ts.net` con un certificado válido, solo dentro de la tailnet.
+   Abre en el móvil `https://<equipo>.<tailnet>.ts.net/#t=<token>`; en la app Android pon esa
+   URL `https://…` en `ConfigServidor.HOST`. Con `PUENTEVOZ_HOST=127.0.0.1` en `.env` el
+   servidor deja de estar expuesto en la red local. `./scripts/tailscale_https.sh apagar` lo retira.
 1. **Túnel HTTPS (lo más simple).** Con el servidor escuchando en `127.0.0.1`,
    crea un túnel (por ejemplo `cloudflared tunnel --url http://localhost:8000` o
    Tailscale con `tailscale serve`) y abre en el móvil la URL HTTPS que te dé,

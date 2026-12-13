@@ -61,7 +61,7 @@ def test_circo_directo_da_direccion_y_hora_del_catalogo_sin_preguntar_por_centro
     r = g.procesar(s, "Quiero ir al circo")
     assert r.estado == Estado.ESPERA_ACEPTACION and r.propuesta is not None
     assert "Pío Baroja, 82" in r.texto and "16:30" in r.texto
-    assert "17/12/2026" in r.texto
+    assert "hasta el 17 de diciembre" in r.texto
     assert r.como_dict()["propuesta"]["direccion"] == r.propuesta.direccion
 
 
@@ -88,7 +88,7 @@ def test_codigo_postal_y_turno_eligen_la_oferta_y_muestran_sus_datos():
     oferta = g.procesar(s, "Quiero ir por la tarde")
     assert s.filtros == {"codigo_postal": "46020", "horario": "tarde"}
     assert oferta.propuesta.id == "yoga_por_la_tarde"
-    assert all(t in oferta.texto for t in ("Benimaclet", "Emili Baró", "17:00", "gratuita", "Sesión de yoga en grupo"))
+    assert all(t in oferta.texto for t in ("Benimaclet", "Emili Baró", "17:00", "gratis", "Sesión de yoga en grupo"))
     assert g.procesar(s, "¿A qué hora es?").motivo == "detalle_actividad"
     lugar = g.procesar(s, "¿Dónde es?")
     assert "Emili Baró" in lugar.texto and lugar.estado == Estado.ESPERA_ACEPTACION
@@ -381,8 +381,9 @@ def test_una_visita_da_el_destino_y_distingue_el_centro_asociado():
     g = sistema(catalogo)
     s = g.crear_sesion()
     propuesta = g.procesar(s, "Cultura en Benimaclet")
-    assert "Se realiza en Peñíscola" in propuesta.texto
-    assert "El centro asociado es Benimaclet" in propuesta.texto
+    assert "Es en Peñíscola" in propuesta.texto
+    assert "Lo organiza el centro Benimaclet" in propuesta.texto
+    assert "Benimaclet" not in s.texto_voz  # por voz no se confunde el centro con el lugar de la visita
     assert g.procesar(s, "¿Dónde es?").propuesta.destino == "Peñíscola"
 
 

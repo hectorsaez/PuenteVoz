@@ -26,6 +26,72 @@ PROMPT_STT = ("Conversación en español de España sobre inscripciones: marató
               "Faitanar, Les Cases de Bàrcena, Massarrojos, Torrefiel, Nou Moles y Poblats Marítims.")
 
 
+def prompt_con_catalogo(prompt, catalogo):
+    """Añade al prompt de Whisper los nombres de las actividades y el formato del código postal.
+
+    Así transcribe «acuarela» o «ajedrez» en vez de «acolera» o «ajegles». Whisper solo usa
+    los últimos ~220 tokens del prompt, por eso la lista va recortada y sin repetidos.
+    """
+    import json
+    try:
+        nombres = {a["nombre"] for a in json.loads(Path(catalogo).read_text(encoding="utf-8"))
+                   if len(a.get("nombre", "")) <= 30}
+    except (OSError, ValueError, KeyError, TypeError):
+        return prompt
+    lista = ", ".join(sorted(nombres, key=str.casefold))[:600]
+    # Sin frases de ejemplo al final: Whisper las repite tal cual ante silencio.
+    return f"{prompt} Actividades: {lista}."
+
+
+def mensaje_listo(url_local, url_movil=None, ip=None, token=None):
+    """Texto de arranque: dirección del equipo, del móvil y un ejemplo de uso."""
+    enlace = lambda u: PRESENTACION.format(url=u.rstrip("/"), token=token) if token else u
+    lineas = ["", "PuenteVoz listo.", f"  En este equipo: {enlace(url_local)}"]
+    if url_movil:
+        lineas.append(f"  En el móvil:     {enlace(url_movil)}")
+        if url_movil.startswith("http://"):
+            lineas.append("                   (sin HTTPS el navegador del móvil no deja usar el micrófono)")
+    else:
+        lineas.append("  En el móvil:     no disponible (escucha solo en este equipo; ver scripts/tailscale_https.sh)")
+    if ip:
+        lineas.append(f"  IP del equipo:   {ip}")
+    if url_movil and "ts.net" not in url_movil and url_movil.startswith("https://"):
+        lineas += ["", "En el móvil (conectado a la misma Wi-Fi que este equipo):",
+                   "  - App PuenteVoz (android-webview): ábrela y ya está; usa esta dirección y este certificado.",
+                   f"  - Navegador: {enlace(url_movil)}",
+                   "    (mostrará un aviso de certificado propio: es esperado en la red local)"]
+    elif url_movil:
+        lineas += ["", "Ejemplo para abrir la web en el móvil:",
+                   "  1. Abre la app de Tailscale en el móvil y comprueba que está conectada."
+                   if "ts.net" in url_movil else "  1. Conecta el móvil a la misma red Wi-Fi que este equipo.",
+                   f"  2. En Chrome (o Safari), escribe: {enlace(url_movil)}",
+                   "  3. Permite el micrófono y, si quieres, «Añadir a pantalla de inicio».",
+                   f"App Android: en ConfigServidor.HOST pon {url_movil.rstrip('/')}"]
+    return "\n".join(lineas) + "\n"
+
+
+def cargar_interprete(gestor, modo, dispositivo):
+    """Activa el intérprete LLM local (Qwen2.5-1.5B) y devuelve una línea para el arranque.
+
+    Solo en GPU: en CPU competiría con Whisper y frenaría todo el servidor. Si no hay GPU o el
+    modelo no carga, PuenteVoz sigue igual sin él (el intérprete solo es un respaldo).
+    """
+    if modo != "local":
+        return "desactivado."
+    if dispositivo == "cpu":
+        return "desactivado (necesita GPU con CUDA)."
+    try:
+        import torch
+        if not torch.cuda.is_available():
+            return "desactivado (necesita GPU con CUDA)."
+        from orquestador.interprete import InterpreteLocal
+        gestor.interprete = InterpreteLocal(dispositivo="cuda")
+    except Exception as e:  # falta el modelo, bitsandbytes o memoria de GPU
+        logging.getLogger(__name__).warning("No se pudo cargar el intérprete LLM: %s", e)
+        return f"desactivado (no se pudo cargar: {type(e).__name__})."
+    return "Qwen2.5-1.5B en GPU (4 bits), solo para frases que BETO no entiende."
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--checkpoint-beto", required=True, type=Path)
@@ -36,28 +102,55 @@ def main():
                    help="Vocabulario esperado para Whisper (cadena vacía = sin prompt).")
     p.add_argument("--haces", type=int, help="Haces de la búsqueda de Whisper (5 por defecto, 1 para turbo-mlx).")
     p.add_argument("--medir-stt", action="store_true", help="Registra la duración del STT en cada turno.")
+    p.add_argument("--guardar-audio", action="store_true",
+                   help="Solo pruebas, con permiso de quien habla: guarda el audio y la transcripción de cada "
+                        "turno en data/audio_pruebas/. No se permite con --modo-privado.")
     p.add_argument("--depurar", action="store_true",
                    help="Registra transcripciones y predicciones de BETO (contiene lo que dice el usuario).")
     p.add_argument("--dispositivo", choices=["auto", "cpu", "cuda"], default="auto")
     p.add_argument("--modelo-e5-local", type=Path)
     p.add_argument("--sin-web", action="store_true", help="Solo catálogo municipal, sin búsqueda en internet.")
+    p.add_argument("--interprete", choices=["ninguno", "local"],
+                   default=os.environ.get("PUENTEVOZ_INTERPRETE", "ninguno"),
+                   help="local: intérprete LLM de respaldo en GPU (Qwen2.5-1.5B en models/llm). "
+                        "Solo entra cuando no se entiende una frase; local y sin red.")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--ssl-certfile", type=Path)
     p.add_argument("--ssl-keyfile", type=Path)
     p.add_argument("--sin-voz", action="store_true", help="No sintetiza las respuestas (no carga Piper).")
     p.add_argument("--sin-token", action="store_true", help="Desactiva la autenticación (solo en local).")
+    p.add_argument("--url-movil", help="URL con la que el móvil llega al servidor (p. ej. la de Tailscale).")
+    p.add_argument("--ip-movil", help="IP del equipo que se muestra como referencia al arrancar.")
+    p.add_argument("--redes-permitidas",
+                   help="Redes que pueden conectarse, separadas por comas (p. ej. 192.168.18.0/24,127.0.0.0/8).")
+    p.add_argument("--modo-privado", action="store_true",
+                   help="No deja rastro de datos de usuarios (ver api/privacidad.py). "
+                        "También con PUENTEVOZ_MODO_PRIVADO=1.")
     args = p.parse_args()
+    from .privacidad import activado_por_entorno
+    args.modo_privado = args.modo_privado or activado_por_entorno()
+    if args.modo_privado and args.depurar:
+        p.error("--depurar escribe lo que dice el usuario en el log: no se permite en modo privado.")
     if bool(args.ssl_certfile) != bool(args.ssl_keyfile):
         p.error("--ssl-certfile y --ssl-keyfile van juntos.")
     if args.sin_token and args.host not in ("127.0.0.1", "localhost"):
         p.error("--sin-token solo se permite escuchando en 127.0.0.1.")
+    if args.guardar_audio and args.modo_privado:
+        p.error("--guardar-audio no se permite en modo privado.")
     usa_mlx = args.stt == "turbo-mlx"
     haces = args.haces if args.haces is not None else (1 if usa_mlx else 5)
     if usa_mlx and (haces != 1 or args.dispositivo != "auto"):
         p.error("turbo-mlx requiere --dispositivo auto y --haces 1.")
 
     import uvicorn
+
+    if args.modo_privado:
+        from .privacidad import configurar_logs_privados, desactivar_volcados_memoria
+        configurar_logs_privados()
+        desactivar_volcados_memoria()
+        # TEMPORAL: la búsqueda web (Anthropic y Tavily) sigue activa en modo privado.
+        # Lo recomendable es sustituirla por un LLM local para que el texto no salga del equipo.
     from modelos_voz import STT, TTS, leer_audio
     from orquestador.adaptadores import Calibracion
     from orquestador.prototipo import crear_orquestador_prototipo
@@ -70,11 +163,21 @@ def main():
         ruta_e5 = Path("models/E5-small")
     gestor = crear_orquestador_prototipo(
         args.checkpoint_beto, args.catalogo, Calibracion.desde_benchmark(args.resumen_benchmark),
-        "cuda" if args.dispositivo == "cuda" else "cpu", modelo_e5_local=ruta_e5, web=not args.sin_web)
+        "cuda" if args.dispositivo == "cuda" else "cpu", modelo_e5_local=ruta_e5, web=not args.sin_web,
+        preguntar_ubicacion=True)
+    estado_interprete = cargar_interprete(gestor, args.interprete, args.dispositivo)
+    print(f"Intérprete LLM: {estado_interprete}", flush=True)
     if usa_mlx:
         print("Cargando Whisper Turbo en Metal. Si es el primer arranque, se descargarán los pesos.", flush=True)
-    stt = STT(args.stt, args.dispositivo, prompt=args.stt_prompt or None, beam_size=haces)
-    transcriptor = transcriptor_de_stt(stt, leer_audio, medir=args.medir_stt)
+    stt = STT(args.stt, args.dispositivo,
+              prompt=prompt_con_catalogo(args.stt_prompt, args.catalogo) if args.stt_prompt else None,
+              beam_size=haces)
+    carpeta_audio = None
+    if args.guardar_audio:
+        from datetime import datetime
+        carpeta_audio = Path("data/audio_pruebas") / f"{datetime.now():%Y-%m-%d_%H%M%S}"
+        print(f"Guardando el audio de cada turno en {carpeta_audio} (modo pruebas).", flush=True)
+    transcriptor = transcriptor_de_stt(stt, leer_audio, medir=args.medir_stt, guardar=carpeta_audio)
     if args.depurar or args.medir_stt:
         logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     if args.medir_stt:
@@ -90,17 +193,26 @@ def main():
         tts = TTS("piper")  # voz local, sin enviar texto a servicios externos
         sintetizador = tts.sintetizar_wav
         sintetizador_lento = partial(sintetizador, despacio=True)
+    extra = {}
+    if args.modo_privado:
+        from .privacidad import TTL_SESION_PRIVADA
+        extra = {"ttl": TTL_SESION_PRIVADA, "modo_privado": True}
+    if args.redes_permitidas:
+        extra["redes_permitidas"] = args.redes_permitidas.split(",")
     app = crear_app(transcriptor, gestor, token=token, sintetizador=sintetizador,
-                    sintetizador_lento=sintetizador_lento)
+                    sintetizador_lento=sintetizador_lento, **extra)
 
     esquema = "https" if args.ssl_certfile else "http"
     host = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host
     url = f"{esquema}://{host}:{args.port}"
-    print(f"\nSTT: {stt.nombre} ({stt.dispositivo})\n"
-          f"PuenteVoz listo. Abre en el móvil: {PRESENTACION.format(url=url, token=token) if token else url}\n"
-          "(en el móvil sustituye 'localhost' por la IP del portátil o la URL del túnel)\n")
+    print(f"\nSTT: {stt.nombre} ({stt.dispositivo})", flush=True)
+    print(mensaje_listo(url, args.url_movil, args.ip_movil, token), flush=True)
+    print("Modo privado: ACTIVADO (sin logs de usuario ni caché; la búsqueda web sigue activa, temporal)." if args.modo_privado
+          else "Modo privado: desactivado (modo de pruebas). Actívalo con PUENTEVOZ_MODO_PRIVADO=1 en .env.",
+          flush=True)
+    opciones_log = {"log_config": None} if args.modo_privado else {}
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning",
-                ssl_certfile=args.ssl_certfile, ssl_keyfile=args.ssl_keyfile)
+                ssl_certfile=args.ssl_certfile, ssl_keyfile=args.ssl_keyfile, **opciones_log)
 
 
 if __name__ == "__main__":
