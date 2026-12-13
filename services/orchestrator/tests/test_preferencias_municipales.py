@@ -65,6 +65,20 @@ def test_circo_directo_da_direccion_y_hora_del_catalogo_sin_preguntar_por_centro
     assert r.como_dict()["propuesta"]["direccion"] == r.propuesta.direccion
 
 
+def test_proveedores_privados_entran_solo_para_peticiones_relacionadas():
+    actividades = cargar_catalogo(CATALOGO) + cargar_catalogo(CATALOGO.with_name("catalogo_formularios_municipales.json"))
+    privados = cargar_catalogo(CATALOGO.with_name("catalogo_formularios_privados.json"))
+    calibracion = Calibracion(.8377, .0145)
+    original = RecomendadorE5(Motor(actividades), calibracion, reloj=lambda: HOY)
+    ampliado = RecomendadorE5(Motor(actividades + privados), calibracion, reloj=lambda: HOY)
+    filtros = {"municipio": "Alboraia"}
+
+    assert ampliado.buscar("quiero ir al circo", filtros, set()) == original.buscar("quiero ir al circo", filtros, set())
+    reserva = ampliado.buscar("quiero reservar una clase de pádel", filtros, set())
+    assert reserva.motivo == "reserva_externa" and reserva.propuesta is None
+    assert reserva.url_informacion == "https://www.padelalborayaindoor.com/classbooking/"
+
+
 def yoga_abierto():
     actividades = cargar_catalogo(CATALOGO)
     yoga = next(a for a in actividades if a.get("centro_id") == 6 and a["actividad_tipo_id"] == "yoga")

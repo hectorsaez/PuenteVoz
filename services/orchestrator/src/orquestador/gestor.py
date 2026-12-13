@@ -71,6 +71,7 @@ class Propuesta:
     precio_euros: float | None = None
     fecha_limite_inscripcion: str | None = None
     destino: str | None = None
+    tipo_tramite: str | None = None
 
 
 @dataclass(frozen=True)
@@ -513,6 +514,10 @@ class Orquestador:
                     texto = "El plazo de inscripción de esa convocatoria ya ha terminado. Puedes consultar la página de la actividad."
             elif resultado.motivo == "plazo_no_verificado":
                 texto = "He encontrado la página de la actividad. Puedes consultar allí si hay inscripciones disponibles."
+            elif resultado.motivo == "consulta_plaza":
+                texto = "Puedes consultar por una plaza en el formulario de contacto del centro."
+            elif resultado.motivo == "reserva_externa":
+                texto = "Puedes consultar los horarios y reservar en la web del club. La disponibilidad se confirma allí."
             elif resultado.motivo == "abstencion_semantica":
                 texto = "No he entendido bien el nombre de la actividad. ¿Puedes repetirlo o describirme qué quieres hacer?"
             elif resultado.motivo == "restriccion_no_soportada":
@@ -687,6 +692,9 @@ class Orquestador:
                 return self._mostrar_formulario(s)
             s.listado_municipal = localizacion.motivo == "listado_municipal"
             if s.listado_municipal:
+                if p.tipo_tramite == "solicitud_clase_prueba":
+                    return self._responder(s, "He localizado la solicitud de clase de prueba del centro. "
+                                           "Para leer sus campos, dime «muéstrame el formulario».", "listado_municipal")
                 return self._responder(s, "Puedo intentar traer el formulario aquí. El portal puede iniciar una reserva "
                                        "temporal al abrirlo. Puedes pedirme que te muestre el formulario.",
                                        "listado_municipal",
@@ -705,6 +713,9 @@ class Orquestador:
 
     def _preguntar_apertura(self, s: Sesion) -> Respuesta:
         s.confirmacion_apertura = True
+        if s.propuesta and s.propuesta.tipo_tramite == "solicitud_clase_prueba":
+            return self._responder(s, "¿Quieres que abra la página del centro para leer los campos de la solicitud? "
+                                   "La solicitud se envía desde la web del centro. Responde sí o no.", "confirmar_apertura")
         return self._responder(s, "¿Confirmas que abra el formulario? Puede iniciar una reserva temporal. "
                                "No se enviará ninguna solicitud. Responde sí o no.", "confirmar_apertura",
                                texto_usuario="Abrir la ficha puede reservar una plaza temporalmente, "
@@ -715,7 +726,7 @@ class Orquestador:
         if s.bloqueo_municipal:
             return self._preguntar_aviso(s) if self._aviso_vigente(s) else self._explicar_bloqueo(s, enfocar=True)
         if s.apertura_municipal:
-            return self._responder(s, "Sigo buscando el formulario municipal.", "formulario_en_curso")
+            return self._responder(s, "Sigo buscando el formulario.", "formulario_en_curso")
         return self._preguntar_apertura(s)
 
     def _mostrar_formulario(self, s: Sesion) -> Respuesta:
@@ -802,10 +813,11 @@ class Orquestador:
         s.confirmacion_aviso = False
         s.campos_formulario = tuple(dict.fromkeys(" ".join(c.split()) for c in campos if c.strip()))
         if not s.campos_formulario:
-            return self._responder(s, "No he podido verificar el formulario municipal de esta actividad. "
+            return self._responder(s, "No he podido verificar el formulario de esta actividad. "
                                    "Puedes decir «abre el formulario» para volver a intentarlo.", "formulario_no_verificado")
         s.listado_municipal = False
-        s.url_portal = None
+        if not s.propuesta or s.propuesta.tipo_tramite != "solicitud_clase_prueba":
+            s.url_portal = None
         return self._mostrar_formulario(s)
 
     def _extraer_filtros(self, s: Sesion, texto: str, pred: Prediccion,
@@ -855,11 +867,12 @@ class Orquestador:
 
     @staticmethod
     def _campo_por_etiqueta(etiqueta: str) -> str | None:
-        alias = {"nombre completo": "nombre_completo", "nombre": "nombre", "primer apellido": "primer_apellido",
+        alias = {"nombre completo": "nombre_completo", "nombre y apellidos": "nombre_completo",
+                 "nombre": "nombre", "primer apellido": "primer_apellido",
                  "segundo apellido": "segundo_apellido", "dni": "dni", "nif": "dni", "nif nie cif": "documento",
                  "num documento": "documento", "num de documento": "documento", "numero documento": "documento",
                  "numero de documento": "documento", "no documento": "documento", "no de documento": "documento",
-                 "telefono": "telefono", "telefono de contacto": "telefono", "telefono movil": "telefono",
+                 "telefono": "telefono", "telefono de contacto": "telefono", "telefono movil": "telefono", "movil": "telefono",
                  "codigo postal": "codigo_postal", "cod postal": "codigo_postal", "c p": "codigo_postal", "cp": "codigo_postal",
                  "email": "email", "correo electronico": "email", "e mail": "email"}
         return alias.get(normalizar_respuesta(etiqueta))
@@ -1274,7 +1287,7 @@ class Orquestador:
                 s.apertura_municipal = str(uuid4())
                 return self._responder(s, "Estoy buscando el formulario para mostrarlo aquí.",
                                        "listado_municipal", "abrir_formulario_municipal",
-                                       texto_usuario="De acuerdo. Estoy buscando la ficha en la página del Ayuntamiento.")
+                                       texto_usuario="De acuerdo. Estoy buscando la ficha en la página de la actividad.")
             if municipal and rechaza_el_paso(literal):
                 return self._responder(s, "De acuerdo. No he abierto el formulario.", "apertura_rechazada")
         if not literal:

@@ -20,6 +20,7 @@ MODELO_E5 = "intfloat/multilingual-e5-small"
 DOMINIOS_PROTOTIPO = {
     "www.valencia.es", "inscripciones.torrent.es", "auca.es",
     "andanesdart.es", "www.quartesport.com", "www.manises.es", "www.burjassot.org",
+    "saludaalsol.com", "www.aliarte-ceramica.com", "www.padelalborayaindoor.com", "vestpadelclub.com",
 }
 ZONAS_CANONICAS = {clave(alias): clave(nombre)
                   for nombre, aliases in ALIAS_CENTROS.items() for alias in aliases}

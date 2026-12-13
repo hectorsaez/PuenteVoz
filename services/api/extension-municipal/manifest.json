@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "PuenteVoz · Formularios municipales",
-  "version": "0.9.0",
-  "description": "Identifica el formulario municipal y devuelve sus campos a PuenteVoz.",
+  "name": "PuenteVoz · Formularios",
+  "version": "0.10.0",
+  "description": "Identifica formularios admitidos y devuelve sus campos a PuenteVoz.",
   "permissions": ["storage"],
   "background": {"service_worker": "sesion.js"},
   "content_scripts": [
@@ -10,7 +10,9 @@
     {"matches": [
       "https://www.valencia.es/apuntate-online/*",
       "https://inscripciones.torrent.es/events/*",
-      "https://auca.es/formulario-online-de-preinscripcion-actividades-para-personas-mayores-xirivella-*"
+      "https://auca.es/formulario-online-de-preinscripcion-actividades-para-personas-mayores-xirivella-*",
+      "https://saludaalsol.com/clases/",
+      "https://saludaalsol.com/clases"
     ], "js": ["portal.js"]}
   ]
 }

@@ -85,6 +85,38 @@ test("lee la ficha pública de Torrent y conserva las marcas de los campos", asy
   await vm.runInNewContext(codigo, {...contexto});
   assert.deepEqual(Array.from(mensajes.at(-1).campos), []);
 });
+
+test("lee la solicitud de yoga y omite controles de contacto ajenos", async () => {
+  const visible = {getClientRects: () => [1]};
+  const campo = (tagName, type, placeholder, required = false) => ({
+    ...visible, tagName, type, required, closest: () => null,
+    getAttribute: nombre => nombre === "placeholder" ? placeholder : null,
+    get value() { assert.fail("La lectura solo usa etiquetas"); }
+  });
+  const formulario = campos => ({
+    ...visible, closest: () => null, querySelector: () => null, querySelectorAll: () => campos
+  });
+  const formularios = [
+    formulario([campo("INPUT", "text", "Nombre"), campo("INPUT", "email", "Email")]),
+    formulario([
+      campo("INPUT", "text", "Nombre", true), campo("INPUT", "tel", "Móvil", true),
+      campo("TEXTAREA", "textarea", "¡Hola! Quiero probar una clase de yoga."),
+      campo("INPUT", "checkbox", "Publicidad"),
+    ])
+  ];
+  const mensajes = [];
+  await vm.runInNewContext(codigo, {
+    location: {origin: "https://saludaalsol.com"},
+    document: {querySelectorAll: selector => selector === "form" ? formularios :
+      [{...visible, innerText: "¿QUIERES PROBAR UNA CLASE?"}]},
+    getComputedStyle: () => ({visibility: "visible"}),
+    chrome: {runtime: {sendMessage: async msg => {
+      mensajes.push(msg);
+      if (msg.tipo === "actividad") return {directo: true, nombre: "Clase de prueba de yoga"};
+    }}}
+  });
+  assert.deepEqual(Array.from(mensajes.at(-1).campos), ["Nombre *", "Móvil *", "Mensaje"]);
+});
 test("dos fichas coincidentes requieren intervención", async () => {
   const botones = [boton(0, "Navidad - Circo"), boton(1, "Circo Wonderland")];
   await abrir(botones);

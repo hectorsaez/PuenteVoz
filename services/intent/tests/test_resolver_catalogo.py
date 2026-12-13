@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from resolver_pagina.catalogo import DOMINIOS, resolver_actividad_catalogo
+from resolver_pagina.formulario import inspeccionar
 from resolver_pagina import web
 
 
@@ -48,6 +49,17 @@ def test_ficha_publica_torrent_no_se_puede_sustituir_por_otra():
     assert llamadas == [url]
     otro = url.replace("dona-comunicacion-y-gestion-de-conflictos", "otra-ficha")
     assert resolver_actividad_catalogo(nombre, url, url, lector=lambda *_: (otro, html))["motivo"] == "portal_no_verificado"
+
+
+def test_solo_prepara_lectura_para_ruta_privada_verificada():
+    url = "https://saludaalsol.com/clases/"
+    nombre = "Clase de prueba de yoga"
+    html = "<h1>Clases de yoga en Manises</h1><h2>¿Quieres probar una clase?</h2><p>Reserva tu clase</p>"
+    lector = lambda destino, _: (destino, html)
+    assert resolver_actividad_catalogo(nombre, url, url, lector=lector)["url"] == url
+    assert inspeccionar(nombre, url) == (url, "listado_municipal", ())
+    alta = "https://vestpadelclub.com/Signup.aspx"
+    assert resolver_actividad_catalogo(nombre, url, alta, lector=lector)["motivo"] == "tramite_no_autorizado"
 
 
 @pytest.mark.parametrize("url", ["https://example.org/inscripcion", "http://www.valencia.es/inscripcion",

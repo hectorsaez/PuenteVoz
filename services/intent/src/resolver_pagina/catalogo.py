@@ -1,7 +1,7 @@
 """Vía de resolución acotada para una actividad del catálogo ya aceptada.
 
 No utiliza la búsqueda genérica ni datos del usuario. Comparte las reglas de
-enlaces del localizador existente y solo lee páginas públicas municipales.
+enlaces del localizador existente y solo lee páginas públicas autorizadas.
 Un portal verificado no acredita plazas ni una inscripción completada.
 """
 
@@ -19,6 +19,7 @@ DOMINIO_VALENCIA = frozenset({"www.valencia.es"})
 RUTAS_FORMULARIO_DIRECTO = {
     "inscripciones.torrent.es": r"/events/[a-z0-9-]+/?",
     "auca.es": r"/formulario-online-de-preinscripcion-actividades-para-personas-mayores-xirivella-\d{4}-\d{4}/?",
+    "saludaalsol.com": r"/clases/?",
 }
 DOMINIOS = DOMINIO_VALENCIA | frozenset(RUTAS_FORMULARIO_DIRECTO)
 

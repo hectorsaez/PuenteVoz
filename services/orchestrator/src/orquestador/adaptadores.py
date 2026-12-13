@@ -26,6 +26,7 @@ PESOS_CONSULTA_FORMULARIO = Path(__file__).with_name("consulta_formulario.json")
 PESOS_APERTURA_FORMULARIO = Path(__file__).with_name("apertura_formulario.json")
 PESOS_DIAGNOSTICO = Path(__file__).with_name("diagnostico_peticiones.json")
 DIRECTORIO_ACTIVIDADES = Path(__file__).resolve().parents[4] / "datasets" / "actividades"
+TRAMITES_PRIVADOS = frozenset({"solicitud_clase_prueba", "consulta_plaza", "reserva_externa"})
 # El estado es el mismo antes y después de una aclaración del asistente.
 # Su redacción no debe decidir si la misma petición se reconoce.
 CONTEXTO_APERTURA_MUNICIPAL = "La actividad ya está elegida. Puedes pedirme que te muestre el formulario."
@@ -242,7 +243,7 @@ def propuesta_catalogo(a: dict[str, Any], tipo: str, score: float) -> Propuesta:
                      municipio=a.get("municipio"), direccion=a.get("direccion_sede"),
                      horarios=tuple(a.get("horarios") or ()), descripcion=a.get("descripcion") or None,
                      precio_euros=a.get("precio_euros"), fecha_limite_inscripcion=a.get("fecha_limite_inscripcion"),
-                     destino=a.get("destino_actividad"))
+                     destino=a.get("destino_actividad"), tipo_tramite=a.get("tipo_tramite"))
 
 
 def coincide_peticion_directa(actividad, frase, *, dentro_de_frase=False):
@@ -276,7 +277,8 @@ class RecomendadorE5:
         reglas = _cargar_motor_local()
         actividades = reglas.cargar_catalogo(ruta)
         if Path(ruta).resolve() == DIRECTORIO_ACTIVIDADES / "catalogo_cmapm.json":
-            actividades.extend(reglas.cargar_catalogo(DIRECTORIO_ACTIVIDADES / "catalogo_formularios_municipales.json"))
+            for complemento in ("catalogo_formularios_municipales.json", "catalogo_formularios_privados.json"):
+                actividades.extend(reglas.cargar_catalogo(DIRECTORIO_ACTIVIDADES / complemento))
         motor = reglas.Recomendador(actividades, backend="e5",
                                      modelo_e5_local=modelo_e5_local)
         return cls(motor, calibracion, reloj=reloj, categorias=InterpretadorCategorias(motor.modelo.encode))
@@ -297,8 +299,14 @@ class RecomendadorE5:
                 and bool(a.get("fecha_verificacion"))
                 and url.scheme == "https" and url.hostname in self.reglas.DOMINIOS_PROTOTIPO)
 
+    def _actividades_relevantes(self, frase: str):
+        return [a for a in self.motor.actividades
+                if a.get("tipo_tramite") not in TRAMITES_PRIVADOS
+                or coincide_peticion_directa(a, frase, dentro_de_frase=True)]
+
     def preferencias(self, peticion, filtros):
-        actividades = [a for a in self.motor.actividades if self._fuente_permitida(a)]
+        actividades = [a for a in self._actividades_relevantes(normalizar_respuesta(peticion))
+                       if self._fuente_permitida(a)]
         return preferencias_cmapm(actividades, peticion, filtros, self.reloj())
 
     def buscar(self, peticion: str, filtros: dict[str, Any],
@@ -308,8 +316,11 @@ class RecomendadorE5:
         if not peticion.strip():
             return ResultadoBusqueda(None, "peticion_vacia")
         hoy = self.reloj()
+        frase = normalizar_respuesta(peticion)
+        relevantes = self._actividades_relevantes(frase)
+        ids_relevantes = {a["id"] for a in relevantes}
         disponibles = [
-            a for a in self.motor.actividades
+            a for a in relevantes
             if a.get("actividad_tipo_id") not in tipos_rechazados
             and self.reglas.compatible(a, filtros, permitir_pruebas=False, fecha_referencia=hoy)
         ]
@@ -331,13 +342,13 @@ class RecomendadorE5:
             score, a = max(opciones, key=lambda par: par[0])
             return ResultadoBusqueda(propuesta_catalogo(a, a["actividad_tipo_id"], score), "propuesta")
         tipos_identificados = tipos_cmapm([
-            a for a in self.motor.actividades if self._fuente_permitida(a)
+            a for a in relevantes if self._fuente_permitida(a)
             and self.reglas.compatible_ubicacion(a, {"municipio": filtros.get("municipio")})
         ], peticion)
         referencia = []
         for a, score in zip(self.motor.actividades, puntuaciones):
             tipo = a.get("actividad_tipo_id")
-            if not tipo or tipo in tipos_rechazados or not self._fuente_permitida(a):
+            if a["id"] not in ids_relevantes or not tipo or tipo in tipos_rechazados or not self._fuente_permitida(a):
                 continue
             if not self.reglas.compatible_ubicacion(a, filtros):
                 continue
@@ -350,7 +361,6 @@ class RecomendadorE5:
             return ResultadoBusqueda(None, "mejor_tipo_no_disponible")
         if not referencia:
             return ResultadoBusqueda(None, "sin_referencia" if disponibles else "sin_oferta_disponible")
-        frase = normalizar_respuesta(peticion)
         tipos_por_peticion = {
             a["actividad_tipo_id"] for _, a in referencia
             if coincide_peticion_directa(a, frase, dentro_de_frase=bool(
@@ -382,7 +392,9 @@ class RecomendadorE5:
                     if ficha["estado_inscripcion"] == "desconocida":
                         portal = ficha.get("url_tramite")
                         url = portal if portal and urlparse(portal).netloc == urlparse(url_fuente).netloc else url_fuente
-                        return ResultadoBusqueda(None, "plazo_no_verificado", url_informacion=url)
+                        tipo_tramite = ficha.get("tipo_tramite")
+                        motivo = tipo_tramite if tipo_tramite in {"consulta_plaza", "reserva_externa"} else "plazo_no_verificado"
+                        return ResultadoBusqueda(None, motivo, url_informacion=url)
                 try:
                     if all(a.get("fecha_apertura_inscripcion") and hoy < date.fromisoformat(a["fecha_apertura_inscripcion"]) for _, a in ofertas_tipo):
                         return ResultadoBusqueda(None, "plazo_no_abierto")

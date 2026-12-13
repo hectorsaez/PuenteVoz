@@ -7,7 +7,8 @@ function portalDirecto(url) {
   if (url.search || url.hash || url.username || url.password) return false;
   return (url.origin === "https://inscripciones.torrent.es" && /^\/events\/[a-z0-9-]+\/?$/.test(url.pathname))
     || (url.origin === "https://auca.es" &&
-        /^\/formulario-online-de-preinscripcion-actividades-para-personas-mayores-xirivella-\d{4}-\d{4}\/?$/.test(url.pathname));
+        /^\/formulario-online-de-preinscripcion-actividades-para-personas-mayores-xirivella-\d{4}-\d{4}\/?$/.test(url.pathname))
+    || (url.origin === "https://saludaalsol.com" && /^\/clases\/?$/.test(url.pathname));
 }
 
 async function retirar(id) {

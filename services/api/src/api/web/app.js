@@ -193,8 +193,10 @@ document.addEventListener("puentevoz-formulario", event => {
 });
 
 function mostrarRespuesta(r) {
+  const prueba = r.url_portal?.startsWith("https://saludaalsol.com/clases");
   const municipal = ["listado_municipal", "confirmar_apertura"].includes(r.motivo) || r.apertura_municipal;
-  const etiquetaPortal = r.motivo === "formulario_no_verificado" ? "Abrir el portal del Ayuntamiento" :
+  const etiquetaPortal = r.motivo === "formulario_no_verificado"
+    ? (prueba ? "Abrir la página del centro" : "Abrir el portal del Ayuntamiento") :
     r.motivo === "formulario_verificado" ? "Consultar la fuente" : undefined;
   burbuja(r.texto, "sistema", municipal ? null : r.url_portal, etiquetaPortal);
   if (aperturaMunicipal && !r.apertura_municipal) cerrarApertura();
@@ -226,7 +228,7 @@ function mostrarRespuesta(r) {
   const {nombre, centro} = r.propuesta;
   const version = Number(document.documentElement.dataset.puentevozMunicipal);
   const directa = !r.url_portal?.startsWith("https://www.valencia.es/apuntate-online/");
-  const minima = directa ? 9 : centro ? 8 : 7;
+  const minima = prueba ? 10 : directa ? 9 : centro ? 8 : 7;
   if (!Number.isInteger(version) || version < minima) {
     const texto = Number.isInteger(version)
       ? "Actualiza la extensión municipal de PuenteVoz para leer el formulario de esta actividad."
