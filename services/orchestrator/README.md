@@ -6,7 +6,8 @@ Conectar el clasificador BETO y el recomendador E5-small mediante un gestor
 conversacional determinista. Recibe texto ya transcrito, conserva el contexto
 por sesión, extrae preferencias mediante reglas y, tras una aceptación
 explícita, conecta con `resolver_pagina.resolver_actividad_catalogo` para
-localizar el portal municipal. NuExtract3 se conectará en la fase siguiente.
+localizar el portal municipal. El servidor puede usar NuExtract3 ajustado como respaldo
+de las reglas durante el dictado, con validación y confirmación de cada dato.
 
 No es un nuevo modelo de IA: la elección de qué módulo invocar depende de
 la intención, de las transiciones permitidas y de los controles de aplicación.
@@ -183,7 +184,7 @@ recuperación de artefactos](../../docs/artefactos_colab.md).
 1. Validar BETO + E5 en el servidor con sus pesos completos, nuevas
    conversaciones y la configuración exacta de calibración.
 2. Evaluar el extractor conectado con predicciones reales de BETO y STT.
-3. Identificar el formulario específico dentro del portal y conectar NuExtract3.
+3. Medir el dictado con NuExtract3 en el servidor con CUDA y transcripciones reales.
 4. Gestionar los campos faltantes, confirmaciones, autorización de uso y
    almacenamiento por separado y formulario preparado sin envío definitivo.
 5. Publicar una interfaz de servidor con sesiones autenticadas y conectar

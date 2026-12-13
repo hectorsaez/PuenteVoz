@@ -118,6 +118,10 @@ extras_llm=()
 if [[ "$INTERPRETE" == "local" ]]; then
   extras_llm=(--with bitsandbytes --with accelerate)
 fi
+if [[ " $* " != *" --sin-nuextract3 "* && -f "${PUENTEVOZ_ADAPTADOR_NUEXTRACT3:-models/NuExtract3/adaptador}/adapter_model.safetensors" ]] \
+  && command -v nvidia-smi >/dev/null && nvidia-smi -L >/dev/null 2>&1; then
+  extras_llm+=(--with-requirements datasets/extraccion/requirements_nuextract3.txt)
+fi
 
 PYTHONPATH=services/api/src:services/asr/src:services/intent/src:services/orchestrator/src:services/tts/src:shared \
 uv run --with-requirements datasets/voz/requirements_stt.txt \

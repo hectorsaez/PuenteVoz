@@ -92,6 +92,28 @@ def cargar_interprete(gestor, modo, dispositivo):
     return "Qwen2.5-1.5B en GPU (4 bits), solo para frases que BETO no entiende."
 
 
+def cargar_nuextract3(extractor, adaptador: Path | None, dispositivo: str) -> str:
+    if adaptador is None:
+        return "solo reglas (respaldo desactivado)."
+    if not adaptador.is_dir():
+        return "solo reglas (falta el adaptador de NuExtract3)."
+    if dispositivo == "cpu":
+        return "solo reglas (NuExtract3 NF4 necesita CUDA)."
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return "solo reglas (NuExtract3 NF4 necesita CUDA)."
+        from nuextract3 import NuExtract3Local
+
+        extractor.respaldo = NuExtract3Local(adaptador)
+    except Exception as error:
+        logging.getLogger(__name__).warning("No se pudo cargar NuExtract3: %s", type(error).__name__)
+        return (f"solo reglas (NuExtract3 no cargó: {type(error).__name__}; "
+                "ver la instalación en services/api/README.md).")
+    return "reglas contextuales + NuExtract3 ajustado en CUDA (NF4)."
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--checkpoint-beto", required=True, type=Path)
@@ -101,6 +123,7 @@ def main():
     p.add_argument("--stt-prompt", default=PROMPT_STT,
                    help="Vocabulario esperado para Whisper (cadena vacía = sin prompt).")
     p.add_argument("--haces", type=int, help="Haces de la búsqueda de Whisper (5 por defecto, 1 para turbo-mlx).")
+    p.add_argument("--stt-cpu", action="store_true", help="Ejecuta Whisper en CPU y deja CUDA a otros modelos.")
     p.add_argument("--medir-stt", action="store_true", help="Registra la duración del STT en cada turno.")
     p.add_argument("--guardar-audio", action="store_true",
                    help="Solo pruebas, con permiso de quien habla: guarda el audio y la transcripción de cada "
@@ -114,6 +137,7 @@ def main():
                    default=os.environ.get("PUENTEVOZ_INTERPRETE", "ninguno"),
                    help="local: intérprete LLM de respaldo en GPU (Qwen2.5-1.5B en models/llm). "
                         "Solo entra cuando no se entiende una frase; local y sin red.")
+    p.add_argument("--sin-nuextract3", action="store_true", help="Usa solo reglas al extraer datos dictados.")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--ssl-certfile", type=Path)
@@ -140,7 +164,8 @@ def main():
         p.error("--guardar-audio no se permite en modo privado.")
     usa_mlx = args.stt == "turbo-mlx"
     haces = args.haces if args.haces is not None else (1 if usa_mlx else 5)
-    if usa_mlx and (haces != 1 or args.dispositivo != "auto"):
+    dispositivo_stt = "cpu" if args.stt_cpu else args.dispositivo
+    if usa_mlx and (haces != 1 or dispositivo_stt != "auto"):
         p.error("turbo-mlx requiere --dispositivo auto y --haces 1.")
 
     import uvicorn
@@ -169,9 +194,14 @@ def main():
     print(f"Intérprete LLM: {estado_interprete}", flush=True)
     if usa_mlx:
         print("Cargando Whisper Turbo en Metal. Si es el primer arranque, se descargarán los pesos.", flush=True)
-    stt = STT(args.stt, args.dispositivo,
+    stt = STT(args.stt, dispositivo_stt,
               prompt=prompt_con_catalogo(args.stt_prompt, args.catalogo) if args.stt_prompt else None,
               beam_size=haces)
+    from nuextract3 import ADAPTADOR
+
+    adaptador = Path(os.environ.get("PUENTEVOZ_ADAPTADOR_NUEXTRACT3") or ADAPTADOR)
+    estado_dictado = cargar_nuextract3(gestor.extractor, None if args.sin_nuextract3 else adaptador, args.dispositivo)
+    print(f"Extracción de datos: {estado_dictado}", flush=True)
     carpeta_audio = None
     if args.guardar_audio:
         from datetime import datetime

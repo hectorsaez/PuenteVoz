@@ -45,6 +45,38 @@ CUDA y Whisper Base si usa la CPU. Cuando `nvidia-smi` detecta una GPU NVIDIA, e
 Puedes elegir otro modelo con `--stt` o forzar la CPU con `--dispositivo cpu`.
 Si tienes Piper disponible, usa `bash scripts/servidor_pruebas_voz.sh --con-voz` para oír las respuestas.
 
+### NuExtract3 como respaldo del dictado
+
+Tras autorizar el uso de datos, PuenteVoz intenta resolver cada campo con las reglas
+contextuales. NuExtract3 solo interviene ante un dictado pendiente de teléfono, DNI,
+documento, código postal o correo. La inferencia se ejecuta en el servidor local con
+el campo esperado y la transcripción del turno. El gestor valida el resultado y pide
+confirmación antes de incorporarlo al borrador.
+
+En el servidor con GPU NVIDIA y CUDA, ejecuta desde la raíz del proyecto con el ZIP
+del adaptador ajustado en la ruta indicada:
+
+```bash
+unzip -n resultados_nuextract_puentevoz.zip -d models/NuExtract3
+(cd models/NuExtract3 && sha256sum -c SHA256SUMS)
+uvx --from 'huggingface-hub==2.7.0' hf download numind/NuExtract3 \
+  --revision c99dc8f5641b866aa0192b6ea78f84bf9f3535f1 \
+  --cache-dir models/NuExtract3/base
+bash scripts/servidor_pruebas_voz.sh --stt base --stt-cpu
+```
+
+El arranque muestra `Extracción de datos: reglas contextuales + NuExtract3 ajustado en CUDA (NF4).`
+Los dos lanzadores de servidor cargan el adaptador si está instalado y hay CUDA.
+En un lanzamiento directo con `uv run`, añade `--with-requirements datasets/extraccion/requirements_nuextract3.txt`
+antes de `python -m api`. `PUENTEVOZ_ADAPTADOR_NUEXTRACT3` permite indicar otra carpeta
+de adaptador con `experimento.json` en su carpeta padre.
+
+Con `--sin-nuextract3`, sin CUDA o si faltan artefactos, el servidor usa solo reglas.
+NuExtract3 usó unos 4,5 GiB de VRAM en el notebook, antes de cargar Whisper y Qwen.
+En una GPU de 6 GiB, `--stt-cpu` ejecuta Whisper en CPU y reserva CUDA para el extractor.
+En el lanzador Android, configura también `PUENTEVOZ_INTERPRETE=ninguno` si los dos modelos
+de respaldo no caben juntos.
+
 En un Mac con Apple Silicon, puedes comparar Whisper Turbo en CPU y en la GPU con Metal.
 Arranca un servidor cada vez y repite las mismas frases después del primer turno.
 

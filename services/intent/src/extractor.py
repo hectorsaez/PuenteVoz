@@ -170,10 +170,8 @@ def _letra_dni(numero: str) -> str:
     return LETRAS_DNI[int(numero) % 23]
 
 
-def _documento(texto: str, *, exigir_letra: bool = False) -> str | None:
-    """DNI/NIE dictado: acepta cifras con espacios, comas o puntos, cifras y letra dichas con palabras
-    («uno dos… zeta»), y un documento sin letra (se calcula; el usuario lo confirma al oírlo).
-    Una letra presente que no cuadra con las cifras se rechaza: es la comprobación contra errores de oído."""
+def documento_dictado(texto: str) -> tuple[str, str] | None:
+    """Separa las cifras y la letra oída de un DNI/NIE, sin corregir la letra."""
     fichas = []
     palabras = re.findall(r"[a-z0-9]+", normalizar(texto))
     i = 0
@@ -200,9 +198,15 @@ def _documento(texto: str, *, exigir_letra: bool = False) -> str | None:
             return None
     valor = "".join(fichas).upper()
     m = re.fullmatch(r"([0-9]{8}|[XYZ][0-9]{7})([A-Z]?)", valor)
-    if not m:
+    return (m[1], m[2]) if m else None
+
+
+def _documento(texto: str, *, exigir_letra: bool = False) -> str | None:
+    """Verifica la letra o la calcula para el DNI cuando el usuario no la dicta."""
+    partes = documento_dictado(texto)
+    if partes is None:
         return None
-    numero, letra = m.groups()
+    numero, letra = partes
     if exigir_letra and not letra:
         return None
     cifras = str("XYZ".index(numero[0])) + numero[1:] if numero[0] in "XYZ" else numero
