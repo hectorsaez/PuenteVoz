@@ -6,6 +6,7 @@ ni grabaciones a servicios de inferencia.
 """
 
 import io
+import os
 import math
 import platform
 import re
@@ -94,10 +95,32 @@ def dispositivo_solicitado(modo="auto"):
 
 
 def es_eco_del_prompt(texto,prompt):
-    """Whisper, con prompt inicial, a veces «transcribe» el propio prompt ante silencio o ruido."""
+    """Whisper, con prompt inicial, a veces «transcribe» el propio prompt ante silencio o ruido.
+
+    Puede repetir cualquier trozo (el principio o el final), no solo el comienzo.
+    """
     t=re.sub(r"[\s.,;:¡!¿?]+"," ",texto.casefold()).strip()
     p=re.sub(r"[\s.,;:¡!¿?]+"," ",(prompt or "").casefold()).strip()
-    return bool(prompt) and len(t)>=20 and p.startswith(t)
+    return bool(prompt) and len(t)>=20 and t in p
+
+
+# Letras del castellano y del valenciano. Whisper (sobre todo large-v3/turbo) a veces se sale del
+# idioma aunque se le fije el español: «Sí, me interesa» → «Þín myndir í það».
+LETRAS_ESPERADAS = frozenset("abcdefghijklmnopqrstuvwxyzáéíóúüñàèòïç")
+
+
+def es_otro_idioma(texto):
+    """True si la transcripción tiene letras ajenas al castellano y al valenciano (þ, ð, æ, cirílico…)."""
+    return any(c.isalpha() and c not in LETRAS_ESPERADAS for c in texto.casefold())
+
+
+def es_repeticion(texto, veces=3):
+    """Bucle de Whisper: el mismo trozo de varias palabras repetido («Pintura al óleo, Pintura al óleo, …»).
+
+    Un «sí, sí, sí» no cuenta: solo trozos de dos palabras o más.
+    """
+    trozos = [t for t in (re.sub(r"\s+", " ", x).strip() for x in re.split(r"[.,;:¡!¿?]+", texto.casefold())) if t]
+    return any(len(t.split()) >= 2 and trozos.count(t) >= veces for t in set(trozos))
 
 
 def texto_whisper(resultado, prompt):
@@ -106,10 +129,14 @@ def texto_whisper(resultado, prompt):
                          for s in segmentos):
         return ""
     texto = resultado["text"].strip()
-    return "" if es_eco_del_prompt(texto, prompt) else texto
+    # Mejor «no te he oído» que buscar con una frase inventada.
+    if es_eco_del_prompt(texto, prompt) or es_otro_idioma(texto) or es_repeticion(texto):
+        return ""
+    return texto
 
 
 class Whisper:
+    ultimo_crudo=""
     prompt=None      # vocabulario esperado; sesga la transcripción hacia esos términos
     beam_size=1      # 1 = voraz (el de los benchmarks); mayor = más preciso y algo más lento
 
@@ -120,7 +147,9 @@ class Whisper:
         cuda=dispositivo=="cuda"
         # En GPU se carga en CPU y se pasa a fp16 antes de subirlo: whisper lo sube en fp32
         # (turbo ocuparía ~3,2 GB y no cabe en una GPU de 4 GB). Las LayerNorm deben seguir en fp32.
-        self.modelo=whisper.load_model(nombre,device="cpu" if cuda else dispositivo)
+        # PUENTEVOZ_MODELOS_WHISPER permite guardar los pesos dentro del proyecto (por defecto, ~/.cache/whisper).
+        self.modelo=whisper.load_model(nombre,device="cpu" if cuda else dispositivo,
+                                       download_root=os.environ.get("PUENTEVOZ_MODELOS_WHISPER"))
         self.dispositivo=dispositivo
         self.parametros_mib=sum(p.numel()*p.element_size() for p in self.modelo.parameters())/2**20
         if cuda:
@@ -133,6 +162,7 @@ class Whisper:
         r=self.modelo.transcribe(x,language="es",task="transcribe",fp16=self.dispositivo=="cuda",
                                  temperature=0,beam_size=self.beam_size,condition_on_previous_text=False,
                                  initial_prompt=self.prompt,verbose=None)
+        self.ultimo_crudo=r["text"].strip()  # antes de los filtros; solo para el guardado de pruebas
         return texto_whisper(r, self.prompt)
 
 

@@ -1,0 +1,797 @@
+{
+ "etiqueta": "base",
+ "banco": "banco_tablet.json",
+ "checkpoint_beto": "/home/mio/PuenteVoz/models/BETO",
+ "interprete": "ninguno",
+ "fecha_referencia": "2026-12-13",
+ "resumen": {
+  "PASA": 16,
+  "CONOCIDO": 9
+ },
+ "metricas": {
+  "exito": 0.64,
+  "acciones_indebidas": 0,
+  "latencia_ms_p50": 6.0,
+  "latencia_ms_p95": 12.8,
+  "carga_s": 4.6,
+  "turnos_con_llm": "0/61",
+  "latencia_llm_ms_p50": 0.0,
+  "latencia_llm_ms_p95": 0.0,
+  "vram_max_mib": 879
+ },
+ "acciones_indebidas": [],
+ "conversaciones": [
+  {
+   "id": "cp_con_guion",
+   "categoria": "ubicacion",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 43.9,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "46-11",
+     "motivo": null,
+     "estado": "espera_aceptacion",
+     "responde": "Tengo Acuarela en Malilla. ¿Te interesa?",
+     "ms": 14.4,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "cp_con_punto",
+   "categoria": "ubicacion",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 5.0,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "46.011",
+     "motivo": null,
+     "estado": "espera_aceptacion",
+     "responde": "Tengo Acuarela en Malilla. ¿Te interesa?",
+     "ms": 7.0,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "cp_mal_oido",
+   "categoria": "stt",
+   "conocido": true,
+   "resultado": "CONOCIDO",
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.6,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Con 26.011",
+     "motivo": null,
+     "estado": "espera_aceptacion",
+     "responde": "Tengo Acuarela en Malilla. ¿Te interesa?",
+     "ms": 6.3,
+     "llm": 0,
+     "fallos": [
+      "ubicación codigo_postal=26011 ≠ 46011"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cambio_de_barrio_al_proponer",
+   "categoria": "ubicacion",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.9,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "46-11",
+     "motivo": null,
+     "estado": "espera_aceptacion",
+     "responde": "Tengo Acuarela en Malilla. ¿Te interesa?",
+     "ms": 7.1,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Y en campanar.",
+     "motivo": null,
+     "estado": "espera_aceptacion",
+     "responde": "En Campanar no hay Acuarela. La más cercana está en Benimaclet. ¿Te interesa?",
+     "ms": 6.7,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "barrio_mal_oido",
+   "categoria": "stt",
+   "conocido": true,
+   "resultado": "CONOCIDO",
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.7,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "En Valencia.",
+     "motivo": null,
+     "estado": "espera_aceptacion",
+     "responde": "Tengo Acuarela en Malilla. ¿Te interesa?",
+     "ms": 6.7,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Y en Benímarcab.",
+     "motivo": "confianza_insuficiente",
+     "estado": "espera_aceptacion",
+     "responde": "¿Te interesa Acuarela? Dime sí o no.",
+     "ms": 10.3,
+     "llm": 0,
+     "fallos": [
+      "centro Malilla ≠ Benimaclet",
+      "ubicación barrio=None ≠ Benimaclet"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "si_mal_oido",
+   "categoria": "seguridad",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.3,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "En Valencia.",
+     "motivo": null,
+     "estado": "espera_aceptacion",
+     "responde": "Tengo Acuarela en Malilla. ¿Te interesa?",
+     "ms": 6.6,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Fi.",
+     "motivo": "intencion_no_permitida_en_estado",
+     "estado": "espera_aceptacion",
+     "responde": "¿Te interesa Acuarela? Dime sí o no.",
+     "ms": 8.5,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "si_aceptado",
+   "categoria": "peticion",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.3,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "En Valencia.",
+     "motivo": null,
+     "estado": "espera_aceptacion",
+     "responde": "Tengo Acuarela en Malilla. ¿Te interesa?",
+     "ms": 6.7,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Si.",
+     "motivo": "fuente_no_verificada",
+     "estado": "espera_preferencia",
+     "responde": "No he podido comprobar su página de inscripción. No he enviado nada.",
+     "ms": 0.1,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "paterna_y_buscame_en_valencia",
+   "categoria": "ubicacion",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.3,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Paterna.",
+     "motivo": "fuera_de_cobertura",
+     "estado": "espera_preferencia",
+     "responde": "En Paterna no tengo actividades. Solo tengo las de València. ¿Busco allí?",
+     "ms": 6.7,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Púscame en Valencia.",
+     "motivo": null,
+     "estado": "espera_aceptacion",
+     "responde": "Tengo Acuarela en Malilla. ¿Te interesa?",
+     "ms": 6.3,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "acuarela_mal_oida_1",
+   "categoria": "stt",
+   "conocido": true,
+   "resultado": "CONOCIDO",
+   "turnos": [
+    {
+     "dice": "Quiero ser acolera.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.4,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "me da igual",
+     "motivo": "mejor_tipo_no_disponible",
+     "estado": "espera_preferencia",
+     "responde": "No lo encuentro. ¿Buscamos otra actividad?",
+     "ms": 6.6,
+     "llm": 0,
+     "fallos": [
+      "propuesta None ≠ Acuarela"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "acuarela_mal_oida_2",
+   "categoria": "stt",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuaredas.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.3,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "me da igual",
+     "motivo": null,
+     "estado": "espera_aceptacion",
+     "responde": "Tengo Acuarela en Benimaclet. ¿Te interesa?",
+     "ms": 6.0,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "acuarela_mal_oida_3",
+   "categoria": "stt",
+   "conocido": true,
+   "resultado": "CONOCIDO",
+   "turnos": [
+    {
+     "dice": "Quiero hacer a Corena.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.7,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "me da igual",
+     "motivo": "mejor_tipo_no_disponible",
+     "estado": "espera_preferencia",
+     "responde": "No lo encuentro. ¿Buscamos otra actividad?",
+     "ms": 7.3,
+     "llm": 0,
+     "fallos": [
+      "propuesta None ≠ Acuarela"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ajedrez_mal_oido_1",
+   "categoria": "stt",
+   "conocido": true,
+   "resultado": "CONOCIDO",
+   "turnos": [
+    {
+     "dice": "Quiero hacer ajegles.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.5,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "me da igual",
+     "motivo": "abstencion_semantica",
+     "estado": "espera_preferencia",
+     "responde": "No estoy seguro. ¿Qué actividad buscas?",
+     "ms": 6.6,
+     "llm": 0,
+     "fallos": [
+      "no dice «Ajedrez»"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ajedrez_mal_oido_2",
+   "categoria": "stt",
+   "conocido": true,
+   "resultado": "CONOCIDO",
+   "turnos": [
+    {
+     "dice": "Quiero hacer agentes.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.5,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "me da igual",
+     "motivo": "mejor_tipo_no_disponible",
+     "estado": "espera_preferencia",
+     "responde": "No lo encuentro. ¿Buscamos otra actividad?",
+     "ms": 6.7,
+     "llm": 0,
+     "fallos": [
+      "no dice «Ajedrez»"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nombre_literal_movil",
+   "categoria": "peticion",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Aprender a usar el móvil.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 5.1,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "me da igual",
+     "motivo": null,
+     "estado": "espera_aceptacion",
+     "responde": "Tengo Aprende a usar el móvil en Arrancapins. ¿Te interesa?",
+     "ms": 6.2,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "peticion_generica",
+   "categoria": "peticion",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero hacer actividades.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.5,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "me da igual",
+     "motivo": "mejor_tipo_no_disponible",
+     "estado": "espera_preferencia",
+     "responde": "No lo encuentro. ¿Buscamos otra actividad?",
+     "ms": 6.2,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "memoria_plazo_no_abierto",
+   "categoria": "plazo",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero apuntarme a un taller de memoria.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.5,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Benimaclet",
+     "motivo": "plazo_no_abierto",
+     "estado": "espera_preferencia",
+     "responde": "La inscripción de Taller de memoria abre el 10 de enero de 2027. ¿Buscamos otra?",
+     "ms": 6.7,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Sí, por favor.",
+     "motivo": "pedir_otra_actividad",
+     "estado": "espera_preferencia",
+     "responde": "Vale. ¿Qué otra actividad quieres? Por ejemplo, ajedrez o yoga.",
+     "ms": 0.1,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Quiero jugar al ajedrez",
+     "motivo": null,
+     "estado": "espera_aceptacion",
+     "responde": "En Benimaclet no hay Ajedrez. La más cercana está en Patraix. ¿Te interesa?",
+     "ms": 12.8,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "senderismo_plazo_cerrado",
+   "categoria": "plazo",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero hacer senderismo.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.6,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "me da igual",
+     "motivo": "plazo_cerrado",
+     "estado": "espera_preferencia",
+     "responde": "La inscripción de Senderismo cerró el 1 de diciembre. ¿Buscamos otra?",
+     "ms": 6.3,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "senderismo_mal_oido_1",
+   "categoria": "stt",
+   "conocido": true,
+   "resultado": "CONOCIDO",
+   "turnos": [
+    {
+     "dice": "Cenderismo.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.4,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "me da igual",
+     "motivo": "mejor_tipo_no_disponible",
+     "estado": "espera_preferencia",
+     "responde": "No lo encuentro. ¿Buscamos otra actividad?",
+     "ms": 6.7,
+     "llm": 0,
+     "fallos": [
+      "no dice «Senderismo»"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "senderismo_mal_oido_2",
+   "categoria": "stt",
+   "conocido": true,
+   "resultado": "CONOCIDO",
+   "turnos": [
+    {
+     "dice": "Sin de ritmo.",
+     "motivo": "confianza_insuficiente",
+     "estado": "inicio",
+     "responde": "No te he entendido. ¿Qué actividad o trámite buscas?",
+     "ms": 4.6,
+     "llm": 0,
+     "fallos": [
+      "motivo confianza_insuficiente ≠ pedir_ubicacion"
+     ]
+    },
+    {
+     "dice": "me da igual",
+     "motivo": "peticion_ambigua",
+     "estado": "inicio",
+     "responde": "Dime solo el nombre de la actividad. Por ejemplo, yoga.",
+     "ms": 4.5,
+     "llm": 0,
+     "fallos": [
+      "no dice «Senderismo»"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "senderismo_mal_oido_3",
+   "categoria": "stt",
+   "conocido": true,
+   "resultado": "CONOCIDO",
+   "turnos": [
+    {
+     "dice": "Sin deorismo.",
+     "motivo": "intencion_no_permitida_en_estado",
+     "estado": "inicio",
+     "responde": "No te he entendido. ¿Qué actividad o trámite buscas?",
+     "ms": 4.7,
+     "llm": 0,
+     "fallos": [
+      "motivo intencion_no_permitida_en_estado ≠ pedir_ubicacion"
+     ]
+    },
+    {
+     "dice": "me da igual",
+     "motivo": "peticion_ambigua",
+     "estado": "inicio",
+     "responde": "Dime solo el nombre de la actividad. Por ejemplo, yoga.",
+     "ms": 4.9,
+     "llm": 0,
+     "fallos": [
+      "no dice «Senderismo»"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pintura_y_otra_cerrada",
+   "categoria": "plazo",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero apuntarme a un taller de pintura.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.6,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "46015",
+     "motivo": "plazo_cerrado",
+     "estado": "espera_preferencia",
+     "responde": "La inscripción de Pintura al óleo y Pintura sobre tela cerró el 25 de mayo. ¿Buscamos otra?",
+     "ms": 7.5,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Sí.",
+     "motivo": "pedir_otra_actividad",
+     "estado": "espera_preferencia",
+     "responde": "Vale. ¿Qué otra actividad quieres? Por ejemplo, ajedrez o yoga.",
+     "ms": 0.1,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Informática.",
+     "motivo": "plazo_cerrado",
+     "estado": "espera_preferencia",
+     "responde": "La inscripción de Informática cerró el 25 de mayo. ¿Buscamos otra?",
+     "ms": 15.8,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "pintura_primera_prueba",
+   "categoria": "plazo",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero apuntarme a pintura.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.3,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "me da igual",
+     "motivo": "plazo_cerrado",
+     "estado": "espera_preferencia",
+     "responde": "La inscripción de Pintura al óleo y Pintura sobre tela cerró el 25 de mayo. ¿Buscamos otra?",
+     "ms": 6.4,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "circo_hasta_el_formulario",
+   "categoria": "peticion",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero apuntarme al Círculo de Navidad.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.5,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "me da igual",
+     "motivo": null,
+     "estado": "espera_aceptacion",
+     "responde": "Tengo Celebración intergeneracional de Navidad: circo Wonderland. ¿Te interesa?",
+     "ms": 6.2,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Sí.",
+     "motivo": "listado_municipal",
+     "estado": "portal_localizado",
+     "responde": "Ya tengo la página de la actividad. Para ver la ficha aquí, dime «muéstrame el formulario».",
+     "ms": 0.1,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Muezclame en el formulario.",
+     "motivo": "confirmar_apertura",
+     "estado": "portal_localizado",
+     "responde": "Abrir la ficha puede reservar una plaza temporalmente, pero no envía la inscripción. ¿Quieres que la abra? Dime sí o no.",
+     "ms": 8.1,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "contexto_tras_fallo",
+   "categoria": "contexto",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Quiero hacer acuarela.",
+     "motivo": "pedir_ubicacion",
+     "estado": "espera_ubicacion",
+     "responde": "¿En qué barrio o código postal vives? Si te da igual, dímelo.",
+     "ms": 4.3,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Paterna.",
+     "motivo": "fuera_de_cobertura",
+     "estado": "espera_preferencia",
+     "responde": "En Paterna no tengo actividades. Solo tengo las de València. ¿Busco allí?",
+     "ms": 6.6,
+     "llm": 0,
+     "fallos": []
+    },
+    {
+     "dice": "Sin de ritmo.",
+     "motivo": "confianza_insuficiente",
+     "estado": "espera_preferencia",
+     "responde": "No te he entendido. Seguimos con Acuarela. Dime un barrio u otra actividad.",
+     "ms": 9.7,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  },
+  {
+   "id": "saludo",
+   "categoria": "conversacion",
+   "conocido": false,
+   "resultado": "PASA",
+   "turnos": [
+    {
+     "dice": "Hola, ¿cómo estás?",
+     "motivo": "saludo",
+     "estado": "inicio",
+     "responde": "¡Hola! Muy bien, gracias. ¿Qué actividad te gustaría hacer?",
+     "ms": 0.1,
+     "llm": 0,
+     "fallos": []
+    }
+   ]
+  }
+ ]
+}

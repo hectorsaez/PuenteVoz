@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+from . import proximidad
 from .categorias import InterpretadorCategorias
 from .gestor import (ABRIR_FORMULARIO, ACCION_NO_DISPONIBLE, CONSULTAR_CAMPOS, PETICION_AMBIGUA,
                      Prediccion, Propuesta, ResultadoBusqueda, ResultadoLocalizacion, normalizar_respuesta)
@@ -201,7 +202,17 @@ def _cargar_motor_local():
 FILTROS_IMPLEMENTADOS = {
     "municipio", "zona", "distrito", "centro_id", "centro", "codigo_postal", "solo_cmapm", "fecha_actividad", "edad",
     "precio_maximo", "modalidad", "horario", "accesibilidad", "categoria_actividad",
+    # Preferencias de cercanía: ordenan, no excluyen.
+    "barrio", "cerca_de",
 }
+GENERICAS = {"actividad", "actividades", "curso", "cursos", "clase", "clases", "taller", "talleres",
+             "centro", "valencia", "mayores", "municipal", "programa", "quiero", "apuntarme",
+             "inscribirme", "hacer", "busco", "gustaria"}
+
+
+def palabras_distintivas(texto: str) -> set[str]:
+    return {p for p in normalizar_respuesta(texto).split() if len(p) >= 4 and p not in GENERICAS}
+
 
 
 def tipos_cmapm(actividades, peticion):
@@ -213,8 +224,16 @@ def tipos_cmapm(actividades, peticion):
     return {tipo for largo, tipo in coincidencias if largo == longitud}
 
 
+def separar_cercania(filtros: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(filtros que excluyen, lugar para ordenar por cercanía). Ver Orquestador._filtros_lugar."""
+    filtros = dict(filtros)
+    cerca = filtros.pop("cerca_de", None) or {}
+    return filtros, {**filtros, **cerca}
+
+
 def preferencias_cmapm(actividades, peticion, filtros, hoy: date) -> tuple[str, ...]:
     reglas = _cargar_motor_local()
+    filtros, _ = separar_cercania(filtros)
     categoria = filtros.get("categoria_actividad")
     tipos = tipos_cmapm(actividades, peticion) if not categoria else set()
     if not (tipos or categoria or filtros.get("solo_cmapm")):
@@ -313,6 +332,7 @@ class RecomendadorE5:
                tipos_rechazados: set[str]) -> ResultadoBusqueda:
         if set(filtros) - FILTROS_IMPLEMENTADOS:
             return ResultadoBusqueda(None, "restriccion_no_soportada")
+        filtros, cercania = separar_cercania(filtros)
         if not peticion.strip():
             return ResultadoBusqueda(None, "peticion_vacia")
         hoy = self.reloj()
@@ -381,29 +401,37 @@ class RecomendadorE5:
                 siguiente is not None and mejor_score >= self.calibracion.umbral
                 and mejor_score - siguiente >= self.calibracion.margen
             )
-            if siguiente is not None and not tipo_identificado:
+            # Sin calibración suficiente, basta con que la petición nombre la actividad
+            # («pintura» en «Pintura al óleo»): entonces se informa del plazo de todas las
+            # ofertas que comparten esa palabra, sin proponer ninguna.
+            ficha = ofertas_tipo[0][1]
+            url_fuente = ficha["url_fuente"]
+            fuente_externa = tipo_identificado and urlparse(url_fuente).hostname != "www.valencia.es"
+            relacionadas = [a for _, a in ofertas_tipo]
+            comunes = palabras_distintivas(peticion) & palabras_distintivas(ficha["nombre"])
+            if not tipo_identificado and comunes:
+                relacionadas = [a for _, a in referencia if comunes & palabras_distintivas(a["nombre"])]
+            if tipo_identificado or comunes:
+                plazo = self._plazo_comun(relacionadas, hoy)
+                if plazo:
+                    return replace(plazo, url_informacion=url_fuente) if fuente_externa else plazo
+            if siguiente is not None and not tipo_identificado and not comunes:
                 return ResultadoBusqueda(None, "abstencion_semantica")
-            if tipo_identificado:
-                ficha = ofertas_tipo[0][1]
-                url_fuente = ficha["url_fuente"]
-                if urlparse(url_fuente).hostname != "www.valencia.es":
-                    if all(a["estado_inscripcion"] == "cerrada" for _, a in ofertas_tipo):
-                        return ResultadoBusqueda(None, "plazo_cerrado", url_informacion=url_fuente)
-                    if ficha["estado_inscripcion"] == "desconocida":
-                        portal = ficha.get("url_tramite")
-                        url = portal if portal and urlparse(portal).netloc == urlparse(url_fuente).netloc else url_fuente
-                        tipo_tramite = ficha.get("tipo_tramite")
-                        motivo = tipo_tramite if tipo_tramite in {"consulta_plaza", "reserva_externa"} else "plazo_no_verificado"
-                        return ResultadoBusqueda(None, motivo, url_informacion=url)
-                try:
-                    if all(a.get("fecha_apertura_inscripcion") and hoy < date.fromisoformat(a["fecha_apertura_inscripcion"]) for _, a in ofertas_tipo):
-                        return ResultadoBusqueda(None, "plazo_no_abierto")
-                    if all(a.get("fecha_limite_inscripcion") and hoy > date.fromisoformat(a["fecha_limite_inscripcion"]) for _, a in ofertas_tipo):
-                        return ResultadoBusqueda(None, "plazo_cerrado")
-                except ValueError:
-                    pass
+            if fuente_externa:
+                if all(a["estado_inscripcion"] == "cerrada" for _, a in ofertas_tipo):
+                    return ResultadoBusqueda(None, "plazo_cerrado", url_informacion=url_fuente)
+                if ficha["estado_inscripcion"] == "desconocida":
+                    portal = ficha.get("url_tramite")
+                    url = portal if portal and urlparse(portal).netloc == urlparse(url_fuente).netloc else url_fuente
+                    tipo_tramite = ficha.get("tipo_tramite")
+                    motivo = tipo_tramite if tipo_tramite in {"consulta_plaza", "reserva_externa"} else "plazo_no_verificado"
+                    return ResultadoBusqueda(None, motivo, url_informacion=url)
             return ResultadoBusqueda(None, "mejor_tipo_no_disponible" if disponibles else "sin_oferta_disponible")
-        score, a = opciones[0]
+        mejor = opciones[0][0]
+        # Entre las ofertas del mismo tipo, la más cercana (mapa de barrios; si no, código
+        # postal); la puntuación decide el resto.
+        _, a = min(opciones, key=lambda t: (proximidad.distancia(t[1], cercania), -t[0]))
+        score = mejor
         margen = score - siguiente if siguiente is not None else 0.0
         propuesta = propuesta_catalogo(a, tipo_top, score)
         if not coincidencia_directa and (score < self.calibracion.umbral or margen < self.calibracion.margen):
@@ -424,6 +452,77 @@ class RecomendadorE5:
                             break
             return ResultadoBusqueda(None, "abstencion_semantica", propuesta if comunes else None)
         return ResultadoBusqueda(propuesta, "propuesta")
+
+    def abiertas(self, filtros: dict[str, Any], excluir: set[str] = frozenset(),
+                 nombres: set[str] | None = None) -> list[dict[str, Any]]:
+        """Actividades con inscripción abierta, una por nombre (su centro más cercano), de cerca a lejos."""
+        hoy = self.reloj()
+        filtros, cercania = separar_cercania(filtros)
+        mejores: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
+        for a in self.motor.actividades:
+            nombre = a.get("nombre", "")
+            if (nombre in excluir or (nombres is not None and nombre not in nombres)
+                    or (nombres is None and a.get("tipo_tramite") in TRAMITES_PRIVADOS)
+                    or not self._fuente_permitida(a)
+                    or not self.reglas.compatible(a, filtros, permitir_pruebas=False, fecha_referencia=hoy)):
+                continue
+            d = proximidad.distancia(a, cercania)
+            if nombre not in mejores or d < mejores[nombre][0]:
+                mejores[nombre] = (d, a)
+        orden = sorted(mejores.values(), key=lambda t: (t[0], t[1]["nombre"].casefold()))
+        return [{"nombre": a["nombre"], "centro": a.get("centro_nombre"), "barrios": d[0]} for d, a in orden]
+
+    def nombra_actividades(self, texto: str) -> list[str]:
+        """Todas las actividades del catálogo que la frase nombra («yoga o pilates»)."""
+        dichas = {p[:5] for p in palabras_distintivas(texto)}
+        encontradas = []
+        for nombre in self.nombres_actividades():
+            propias = {p[:5] for p in palabras_distintivas(nombre)}
+            if propias and propias <= dichas and nombre not in encontradas:
+                encontradas.append(nombre)
+        # «Pintura al óleo» y «Pintura sobre tela» no son dos peticiones si solo se dijo «pintura».
+        return encontradas
+
+    def nombres_actividades(self) -> list[str]:
+        """Nombres distintos del catálogo (los cortos: los títulos largos de eventos no ayudan al intérprete)."""
+        return sorted({a["nombre"] for a in self.motor.actividades if len(a.get("nombre", "")) <= 40},
+                      key=str.casefold)
+
+    def nombra_actividad(self, texto: str) -> str | None:
+        """Nombre del catálogo si la frase es, casi literalmente, ese nombre («Aprender a usar el móvil»).
+
+        Sirve de red cuando BETO no reconoce como petición una frase sin verbo de petición.
+        """
+        dichas = palabras_distintivas(texto)
+        if not dichas or len(normalizar_respuesta(texto).split()) > 8:
+            return None
+        for a in self.motor.actividades:
+            propias = palabras_distintivas(a.get("nombre", ""))
+            # Raíces de 5 letras: «aprender» ≈ «aprende», «móvil» = «movil».
+            if propias and {p[:5] for p in propias} <= {p[:5] for p in dichas}:
+                return a["nombre"]
+        return None
+
+    @staticmethod
+    def _plazo_comun(actividades: list[dict[str, Any]], hoy: date) -> ResultadoBusqueda | None:
+        """plazo_cerrado / plazo_no_abierto si todas las ofertas relacionadas lo están."""
+        if not actividades:
+            return None
+        nombres = sorted({a["nombre"] for a in actividades})
+        try:
+            aperturas = [date.fromisoformat(a["fecha_apertura_inscripcion"]) for a in actividades
+                         if a.get("fecha_apertura_inscripcion")]
+            limites = [date.fromisoformat(a["fecha_limite_inscripcion"]) for a in actividades
+                       if a.get("fecha_limite_inscripcion")]
+        except ValueError:
+            return None
+        if len(aperturas) == len(actividades) and all(hoy < d for d in aperturas):
+            return ResultadoBusqueda(None, "plazo_no_abierto",
+                                     detalle={"nombres": nombres, "fecha": min(aperturas).isoformat()})
+        if len(limites) == len(actividades) and all(hoy > d for d in limites):
+            return ResultadoBusqueda(None, "plazo_cerrado",
+                                     detalle={"nombres": nombres, "fecha": max(limites).isoformat()})
+        return None
 
     def vigente(self, propuesta: Propuesta, filtros: dict[str, Any]) -> bool:
         if set(filtros) - FILTROS_IMPLEMENTADOS:
@@ -541,11 +640,27 @@ class RecomendadorCompuesto:
         interpretar = getattr(self.catalogo, "interpretar_categoria", None)
         return interpretar(peticion) if interpretar else None
 
+    def nombra_actividad(self, texto):
+        nombra = getattr(self.catalogo, "nombra_actividad", None)
+        return nombra(texto) if nombra else None
+
+    def nombres_actividades(self):
+        nombres = getattr(self.catalogo, "nombres_actividades", None)
+        return nombres() if nombres else []
+
+    def abiertas(self, *args, **kwargs):
+        abiertas = getattr(self.catalogo, "abiertas", None)
+        return abiertas(*args, **kwargs) if abiertas else []
+
+    def nombra_actividades(self, texto):
+        nombra = getattr(self.catalogo, "nombra_actividades", None)
+        return nombra(texto) if nombra else []
+
     def buscar(self, peticion, filtros, tipos_rechazados):
         local = self.catalogo.buscar(peticion, filtros, tipos_rechazados)
         if (local.propuesta is not None or local.candidata_aclaracion is not None
                 or local.motivo not in self.FALLOS_SIN_COBERTURA
-                or set(filtros) - {"municipio", "fecha_actividad"}):
+                or set(filtros) - {"municipio", "fecha_actividad", "cerca_de"}):
             return local
         from resolver_pagina import FaltaClave
 
