@@ -75,6 +75,7 @@ AYUDA_DATO = {
     "email_puntos": "Hay un punto mal puesto. Dímelo otra vez, despacio.",
     "email_caracter_no_valido": "Hay un símbolo que no vale en un correo. Dímelo otra vez; "
                                 "puedes deletrearlo letra a letra.",
+    "email_en_frase": "Dime solo el correo, sin nada más. Por ejemplo: pepe, arroba, gmail, punto, com.",
     "email_dominio_no_valido": "Lo que va después de la arroba no parece correcto. Dímelo otra vez.",
     "codigo_postal_cifras": "Un código postal tiene cinco cifras. Dímelo otra vez.",
     "codigo_postal_no_valido": "Ese código postal no existe. Dímelo otra vez.",

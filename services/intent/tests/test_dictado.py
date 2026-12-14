@@ -111,9 +111,25 @@ def test_telefonos_invalidos(dicho, motivo):
     ("O'Neil&co@Example.org", "O'Neil&co@example.org"),  # escrito: se respetan los símbolos
     ("a{b}|c~d@example.com", "a{b}|c~d@example.com"),
     ("pepe porcentaje asterisco igual interrogación arroba telefonica punto net", "pepe%*=?@telefonica.net"),
+    # Las fórmulas de dictado y las cortesías no se pegan al correo.
+    ("Puedes apuntar pv punto voz nueve ocho tres nueve arroba g mail.", "pv.voz9839@gmail.com"),
+    ("Anota ana arroba correo punto example, por favor.", "ana@correo.example"),
+    ("Aquí lo tienes, pepe arroba hotmail punto com", "pepe@hotmail.com"),
+    ("ponce arroba gmail punto com", "ponce@gmail.com"),
+    ("anota pepe@x.com, por favor", "pepe@x.com"),
 ])
 def test_correos_validos(dicho, valor):
     assert dictado.email(dicho) == (valor, None)
+
+
+def test_correo_escrito_dentro_de_otra_frase_no_se_adivina():
+    # Antes se pegaba la frase entera al correo: «Eldepruebaerapv.voz0226@gmail.com».
+    assert dictado.email("El de prueba era pv.voz0226@gmail.com, el mío te lo doy luego.") == (None, "email_en_frase")
+
+
+def test_y_final_tras_las_cifras_es_la_letra():
+    assert dictado.documento("9 3 0 6 0 6 5 1 Y") == ("93060651Y", None)
+    assert dictado.documento("ocho y la letra zeta")[0] is None  # la «y» del medio sigue siendo relleno
 
 
 @pytest.mark.parametrize("dicho,motivo", [
@@ -125,7 +141,7 @@ def test_correos_validos(dicho, valor):
     ("punto maria arroba gmail punto com", "email_puntos"),
     ("maria arroba midominio", "email_sin_dominio"),
     ("maria@ejemplo.c", "email_dominio_no_valido"),
-    ("ma ria(x)@gmail.com", "email_caracter_no_valido"),
+    ("ma ria(x)@gmail.com", "email_en_frase")  # escrito con un espacio: no se adivina,
 ])
 def test_correos_invalidos(dicho, motivo):
     assert dictado.email(dicho) == (None, motivo)

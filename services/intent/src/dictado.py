@@ -120,6 +120,9 @@ def _fichas_documento(texto: str) -> list[str] | None:
         if p == "y" and not fichas:  # NIE que empieza por Y
             fichas.append("y")
             i += 1
+        elif p == "y" and i == len(palabras) - 1 and sum(f.isdigit() for f in fichas) >= 7:
+            fichas.append("y")  # «… cinco uno Y»: tras las cifras, la «y» final es la letra
+            i += 1
         elif p == "doble" and siguiente in (["ve"], ["uve"]):
             fichas.append("w")
             i += 2
@@ -270,6 +273,11 @@ DOMINIOS_DICTADOS = (  # cómo suele escribir Whisper estos nombres al oírlos, 
 )
 DOMINIOS_COM = {"gmail", "hotmail", "outlook", "yahoo", "icloud", "live", "msn", "aol", "protonmail"}
 PREFIJO_EMAIL = re.compile(r"^(?:(?:mi|el) (?:correo(?: electronico)?|email|e mail|mail) es|es) ")
+# Fórmulas de dictado delante y cortesías detrás: no son parte del correo («anota pepe arroba…»).
+INTRO_EMAIL = re.compile(r"^(?:para (?:el formulario|la ficha)[\s,.:]+)?(?:(?:el dato que quiero poner es|"
+                         r"en esa casilla pon|aqui lo tienes|(?:puedes |me puedes )?(?:anotar|apuntar|poner)|"
+                         r"anot[ae](?:lo|me)?|apunt[ae](?:lo|me)?|pon(?:lo|me)?)[\s,.:]+)?")
+COLA_EMAIL = re.compile(r"(?:^|[\s,.;:]+)(?:por favor|muchas gracias|gracias)$")
 MODIFICADORES_EMAIL = re.compile(r"\b(?:todo junto|todo seguido|sin espacios|en minusculas?|minusculas?|"
                                  r"en mayusculas?|mayusculas?|con mayusculas?)\b")
 LOCAL_VALIDO = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+")
@@ -307,9 +315,18 @@ def email(texto: str) -> tuple[str | None, str | None]:
     """Correo escrito o dictado. Las palabras de símbolo solo se convierten si aparece «arroba»."""
     bruto = texto.strip().strip(" .,;:")
     if "@" in bruto and not re.search(r"\s(?:arroba|punto)\s", normalizar(bruto)):
-        valor = re.sub(r"\s+", "", bruto)  # ya viene escrito: se respeta (mayúsculas incluidas)
+        # Ya viene escrito: se respeta (mayúsculas incluidas). Solo vale solo o tras una fórmula conocida
+        # («mi correo es…»); dentro de otra frase («el de prueba era…, el mío…») no se adivina.
+        escritos = re.findall(r"\S+@\S+", bruto)
+        resto = bruto.replace(escritos[0], " ", 1) if len(escritos) == 1 else bruto
+        resto = COLA_EMAIL.sub("", INTRO_EMAIL.sub("", normalizar(resto).strip(" .,;:"), count=1))
+        resto = PREFIJO_EMAIL.sub("", resto.strip(" .,;:") + " ").strip(" .,;:")
+        if len(escritos) != 1 or resto:
+            return None, "email_en_frase"
+        valor = escritos[0].strip(" .,;:")
     else:
-        n = MODIFICADORES_EMAIL.sub(" ", PREFIJO_EMAIL.sub("", normalizar(bruto)))
+        n = COLA_EMAIL.sub("", INTRO_EMAIL.sub("", normalizar(bruto), count=1)).strip(" .,;:")
+        n = MODIFICADORES_EMAIL.sub(" ", PREFIJO_EMAIL.sub("", n))
         n = n.replace("ñ", "n").replace("ç", "c")  # un correo no lleva ñ: «Núñez» se escribe «nunez»
         n = re.sub(r"\ba\s?r+o[bv]a\b|@", " @ ", n)
         if n.count("@") == 0:
