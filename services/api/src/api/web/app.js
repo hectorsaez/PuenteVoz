@@ -4,8 +4,10 @@ const SR = 16000;
 const MAX_SEGUNDOS = 30;
 const $ = id => document.getElementById(id);
 const chat = $("chat"), estado = $("estado"), boton = $("hablar");
+// La conversación se desplaza en <main>; el registro (#chat) va dentro.
+const bajarConversacion = () => { const zona = $("conversacion"); zona.scrollTop = zona.scrollHeight; };
 // Versión de la interfaz web. Dentro de la app Android se muestra la de la APK (PuenteVozApp/x.y.z).
-const VERSION_WEB = "0.2.0";
+const VERSION_WEB = "0.2.5";
 const versionApk = ((globalThis.navigator?.userAgent || "").match(/PuenteVozApp\/([\w.-]+)/) || [])[1];
 $("version").textContent = "v" + (versionApk || VERSION_WEB);
 $("version").title = versionApk ? `App ${versionApk} · Interfaz ${VERSION_WEB}` : `Interfaz ${VERSION_WEB}`;
@@ -33,6 +35,7 @@ const botonVoz = $("voz"), botonRepetir = $("repetir");
 function pintarVoz() {
   botonVoz.querySelector("use").setAttribute("href", vozActiva ? "#i-altavoz" : "#i-silencio");
   botonVoz.setAttribute("aria-label", vozActiva ? "Silenciar la voz" : "Activar la voz");
+  $("voz-texto").textContent = vozActiva ? "Voz" : "Sin voz";
 }
 function desbloquearAudio() { reproductor.src = SILENCIO; reproductor.play().catch(() => {}); }
 function callar() { reproductor.pause(); }
@@ -77,7 +80,7 @@ function burbuja(texto, clase, enlace, etiqueta = "Abrir la página encontrada")
     a.href = enlace; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = etiqueta;
     d.appendChild(a);
   }
-  chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
+  chat.appendChild(d); bajarConversacion();
 }
 const ponerEstado = (t, ocupado = false) => {
   estado.textContent = t; boton.disabled = ocupado; $("enviar-texto").disabled = ocupado;
@@ -163,6 +166,9 @@ async function api(ruta, opciones = {}) {
   return r.status === 204 ? null : r.json();
 }
 
+// Al empezar, un ejemplo de qué decir (lenguaje claro, para quien no sabe por dónde empezar).
+const AYUDA_INICIO = "Puedes decir, por ejemplo: «quiero hacer yoga cerca de casa».";
+
 async function nuevaConversacion() {
   const generacion = ++generacionSesion;
   revisionMostrada = 0;
@@ -184,7 +190,7 @@ async function nuevaConversacion() {
       api("/api/sesiones/" + d.sesion_id, { method: "DELETE" }).catch(() => {});
       return;
     }
-    sesion = d.sesion_id; ponerConexion(true); burbuja(d.pregunta, "sistema"); ponerEstado("");
+    sesion = d.sesion_id; ponerConexion(true); burbuja(d.pregunta, "sistema"); ponerEstado(AYUDA_INICIO);
     mostrarRotuloHablar(true);
   } catch (e) {
     if (generacion === generacionSesion) {
@@ -445,7 +451,7 @@ function abrirTeclado(abrir) {
   botonTeclado.setAttribute("aria-label", abrir ? "Cerrar la casilla para escribir" : "Escribir con el teclado");
   if (abrir) {
     mensaje.focus();
-    chat.scrollTop = chat.scrollHeight;
+    bajarConversacion();
   } else {
     botonTeclado.focus();
   }

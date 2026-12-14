@@ -623,7 +623,7 @@ class Orquestador:
         elif s.estado == Estado.ACTIVIDAD_ACEPTADA:
             texto = "La actividad está elegida. Falta localizar y verificar el formulario."
         elif s.estado == Estado.PORTAL_LOCALIZADO:
-            texto = "Ya tienes el portal de inscripción. No se ha enviado ninguna solicitud."
+            texto = "Ya tienes la página para apuntarte. Aún no se ha enviado nada."
         elif s.estado == Estado.ESPERA_AUTORIZACION_DATOS:
             texto = "¿Me autorizas a usar tus datos solo en esta conversación? Puedes decir sí o no."
         elif s.estado == Estado.ESPERA_DATO and s.campos_pendientes:
@@ -651,7 +651,7 @@ class Orquestador:
                                    "listado_municipal",
                                    texto_usuario="Sigo en la página de la actividad. Si quieres ver la ficha aquí, "
                                                  "dime «muéstrame el formulario».")
-        return self._responder(s, "Ya tienes el portal de inscripción. No se ha enviado ninguna solicitud.",
+        return self._responder(s, "Ya tienes la página para apuntarte. Aún no se ha enviado nada.",
                                "portal_ya_localizado")
 
     def _buscar(self, s: Sesion) -> Respuesta:
@@ -1058,15 +1058,15 @@ class Orquestador:
                 if p.tipo_tramite == "solicitud_clase_prueba":
                     return self._responder(s, "He localizado la solicitud de clase de prueba del centro. "
                                            "Para leer sus campos, dime «muéstrame el formulario».", "listado_municipal")
-                return self._responder(s, "Puedo intentar traer el formulario aquí. El portal puede iniciar una reserva "
-                                       "temporal al abrirlo. Puedes pedirme que te muestre el formulario.",
+                return self._responder(s, "Puedo traer aquí la hoja para apuntarte. Al abrirla, la página del Ayuntamiento "
+                                       "puede guardarte la plaza un rato. Dime «muéstrame el formulario».",
                                        "listado_municipal",
                                        texto_usuario="Ya tengo la página de la actividad. Para ver la ficha aquí, "
                                                      "dime «muéstrame el formulario».")
             elif localizacion.motivo == "requiere_identificacion":
-                texto = "El portal pide iniciar sesión para continuar."
+                texto = "La página del Ayuntamiento pide entrar con usuario y contraseña."
             elif localizacion.motivo == "navegador_no_disponible":
-                texto = "El navegador de verificación no está disponible."
+                texto = "Ahora no puedo comprobar la página del Ayuntamiento."
             elif localizacion.motivo in {"portal_sin_respuesta", "formulario_no_verificado"}:
                 s.intentos_apertura += 1
                 s.fallo_apertura = ("portal_sin_respuesta" if localizacion.motivo == "portal_sin_respuesta"
@@ -1144,13 +1144,13 @@ class Orquestador:
             return self._responder(s, "Te llevo a la pestaña del Ayuntamiento para que revises el aviso. "
                                    "No he aceptado nada.", "bloqueo_municipal", "enfocar_portal_municipal")
         detalle = {
-            "identificacion": "El portal municipal pide iniciar sesión.",
-            "verificacion": "El portal municipal pide que completes una verificación.",
-            "condicion": "El portal municipal muestra una condición que debes revisar.",
-            "aviso": "El portal municipal muestra un aviso antes de continuar.",
+            "identificacion": "La página del Ayuntamiento pide entrar con usuario y contraseña.",
+            "verificacion": "La página del Ayuntamiento pide comprobar que eres una persona.",
+            "condicion": "La página del Ayuntamiento muestra unas condiciones que debes leer.",
+            "aviso": "La página del Ayuntamiento muestra un aviso antes de seguir.",
         }[s.bloqueo_municipal]
         return self._responder(s, detalle + " No he aceptado nada ni enviado la solicitud. "
-                               "Di «muéstrame el formulario» o pulsa «Revisar en el portal» para ver esa pestaña.",
+                               "Di «muéstrame el formulario» o pulsa «Ver la página del Ayuntamiento».",
                                "bloqueo_municipal")
 
     @staticmethod
@@ -1193,13 +1193,13 @@ class Orquestador:
 
     def _explicar_fallo_apertura(self, s: Sesion) -> Respuesta:
         if s.fallo_apertura == "extension_no_disponible":
-            return self._responder(s, "La extensión de PuenteVoz no está disponible. Revisa su permiso en el navegador.",
+            return self._responder(s, "En este navegador falta la ayuda de PuenteVoz para la página del Ayuntamiento. Pide a alguien que la active.",
                                    s.fallo_apertura)
         if s.fallo_apertura == "portal_sin_respuesta" and s.intentos_apertura < 2:
             s.confirmacion_apertura = True
-            return self._responder(s, "El portal tarda en responder. ¿Quieres que lo intente una vez más?",
+            return self._responder(s, "La página del Ayuntamiento tarda en responder. ¿Lo intento otra vez?",
                                    s.fallo_apertura)
-        texto = ("El portal sigue sin responder." if s.fallo_apertura == "portal_sin_respuesta" else
+        texto = ("La página del Ayuntamiento sigue sin responder." if s.fallo_apertura == "portal_sin_respuesta" else
                  "La página ha cargado, pero no he podido comprobar qué campos pide.")
         return self._responder(s, texto + " ¿Buscamos otra actividad?", s.fallo_apertura)
 
@@ -2541,7 +2541,7 @@ class Orquestador:
                                    "¿Puedes decirme su nombre o describirlo un poco?", PETICION_AMBIGUA)
         if pred.intencion == ABRIR_FORMULARIO:
             if not municipal:
-                return self._responder(s, "No hay un formulario municipal pendiente de abrir.", "sin_apertura_pendiente")
+                return self._responder(s, "No hay ninguna hoja de inscripción pendiente de abrir.", "sin_apertura_pendiente")
             if not (s.bloqueo_municipal or s.apertura_municipal) and rechaza_el_paso(literal):
                 return self._responder(s, "De acuerdo. No he abierto el formulario.", "apertura_rechazada")
             return self._solicitar_apertura(s)

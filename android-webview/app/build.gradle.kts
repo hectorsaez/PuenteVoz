@@ -23,8 +23,8 @@ android {
         minSdk = 29
         targetSdk = 37
         // Súbelos en cada APK que se reparta: versionCode +1 y versionName (se ve en la app como «v0.1.0»).
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.2.5"
         buildConfigField("String", "SERVIDOR_URL", "\"${propiedad("puentevoz.url")}\"")
         buildConfigField("String", "SERVIDOR_TOKEN", "\"${propiedad("puentevoz.token")}\"")
         // Huella SHA-256 de la clave pública del servidor (no del certificado): no cambia con la IP.

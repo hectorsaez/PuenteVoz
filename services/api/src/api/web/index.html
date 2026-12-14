@@ -31,36 +31,38 @@
     <div class="marca">
       <button id="servidor" class="servidor" type="button" aria-live="polite" aria-label="Comprobando el servidor"
               title="Comprobando el servidor"><span class="bolita"><svg aria-hidden="true"><use id="servidor-icono" href="#i-reloj"/></svg></span></button>
-      <div class="titulo"><h1>PuenteVoz</h1><span id="version" class="version" title="Versión">v0.1.0</span></div>
+      <div class="titulo"><h1>PuenteVoz</h1><span id="version" class="version" title="Versión">v0.2.5</span></div>
     </div>
     <div class="acciones">
       <button id="repetir" type="button" aria-label="Repetir la última respuesta" title="Repetir" hidden>
-        <svg class="icono"><use href="#i-repetir"/></svg></button>
+        <svg class="icono" aria-hidden="true"><use href="#i-repetir"/></svg><span class="rotulo-ancho">Repetir</span></button>
       <button id="voz" type="button" aria-label="Silenciar la voz" title="Voz" hidden>
-        <svg class="icono"><use href="#i-altavoz"/></svg></button>
+        <svg class="icono" aria-hidden="true"><use href="#i-altavoz"/></svg><span id="voz-texto" class="rotulo-ancho">Voz</span></button>
       <button id="letra" type="button" aria-label="Letra y colores" aria-expanded="false"
-              aria-controls="ajuste-letra" title="Letra y colores"><span class="aa">Aa</span></button>
+              aria-controls="ajuste-letra" title="Letra y colores"><span class="aa" aria-hidden="true">Aa</span><span class="rotulo-ancho">Letra</span></button>
       <button id="nueva" type="button" aria-label="Empezar una conversación nueva" title="Nueva conversación">
-        <svg class="icono"><use href="#i-nueva"/></svg><span class="rotulo">Nueva</span></button>
+        <svg class="icono" aria-hidden="true"><use href="#i-nueva"/></svg><span class="rotulo">Nueva</span></button>
     </div>
   </header>
-  <div id="ajuste-letra" class="ajuste-letra" role="group" aria-label="Letra y colores" hidden>
+  <section id="ajuste-letra" class="ajuste-letra" aria-label="Letra y colores" hidden>
     <div class="grupo-letra">
       <button id="letra-menos" type="button" aria-label="Letra más pequeña">A−</button>
       <span id="letra-nivel" aria-live="polite">Normal</span>
       <button id="letra-mas" type="button" aria-label="Letra más grande">A+</button>
     </div>
     <button id="tema" type="button" class="tema" aria-label="Cambiar entre modo claro y oscuro">
-      <svg class="icono"><use href="#i-tema"/></svg><span id="tema-texto">Modo oscuro</span></button>
-  </div>
-  <main id="chat" role="log" aria-live="polite" aria-label="Conversación"></main>
+      <svg class="icono" aria-hidden="true"><use href="#i-tema"/></svg><span id="tema-texto">Modo oscuro</span></button>
+  </section>
+  <main id="conversacion" tabindex="0" aria-label="Conversación">
+    <div id="chat" role="log" aria-live="polite"></div>
+  </main>
   <section id="borrador" class="borrador" aria-labelledby="titulo-borrador" hidden>
     <h2 id="titulo-borrador">Borrador de inscripción</h2>
     <dl id="campos"></dl>
   </section>
   <footer>
     <p id="estado" role="status"></p>
-    <button id="revisar-portal" type="button" hidden>Revisar en el portal</button>
+    <button id="revisar-portal" type="button" hidden>Ver la página del Ayuntamiento</button>
     <!-- Escribir en lugar de hablar: aparece al pulsar «Escribir», junto al botón de hablar. -->
     <form id="escribir" class="escribir" hidden>
       <label for="mensaje">Escribe tu mensaje</label>

@@ -75,7 +75,7 @@ def test_portal_verificado_en_el_servidor_solo_reintenta_tras_un_si():
     g.localizador = PortalLento()
     s = propuesta(g)
     primera = g.procesar(s, "Sí")
-    assert primera.motivo == "portal_sin_respuesta" and "una vez más" in primera.texto
+    assert primera.motivo == "portal_sin_respuesta" and "¿Lo intento otra vez?" in primera.texto
     assert g.localizador.visitas == 1
     segunda = g.procesar(s, "Sí")
     assert g.localizador.visitas == 2 and "¿Buscamos otra actividad?" in segunda.texto
