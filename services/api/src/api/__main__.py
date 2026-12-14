@@ -132,12 +132,17 @@ def main():
                    help="Registra transcripciones y predicciones de BETO (contiene lo que dice el usuario).")
     p.add_argument("--dispositivo", choices=["auto", "cpu", "cuda"], default="auto")
     p.add_argument("--modelo-e5-local", type=Path)
-    p.add_argument("--sin-web", action="store_true", help="Solo catálogo municipal, sin búsqueda en internet.")
+    p.add_argument("--sin-web", action="store_true", help="Usa solo el catálogo municipal.")
+    p.add_argument("--con-web", dest="sin_web", action="store_false",
+                   help="Activa la búsqueda externa cuando el catálogo no cubre la petición.")
     p.add_argument("--interprete", choices=["ninguno", "local"],
                    default=os.environ.get("PUENTEVOZ_INTERPRETE", "ninguno"),
                    help="local: intérprete LLM de respaldo en GPU (Qwen2.5-1.5B en models/llm). "
                         "Solo entra cuando no se entiende una frase; local y sin red.")
-    p.add_argument("--sin-nuextract3", action="store_true", help="Usa solo reglas al extraer datos dictados.")
+    nuextract = p.add_mutually_exclusive_group()
+    nuextract.add_argument("--sin-nuextract3", action="store_true", help="Usa solo reglas al extraer datos dictados.")
+    nuextract.add_argument("--nuextract3-mlx", action="store_true",
+                           help="Exige NuExtract3 de 4 bits con el adaptador LoRA en Apple Silicon.")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--ssl-certfile", type=Path)
@@ -174,7 +179,7 @@ def main():
         from .privacidad import configurar_logs_privados, desactivar_volcados_memoria
         configurar_logs_privados()
         desactivar_volcados_memoria()
-        # TEMPORAL: la búsqueda web (Anthropic y Tavily) sigue activa en modo privado.
+        # TEMPORAL: la búsqueda web externa sigue activa en modo privado.
         # Lo recomendable es sustituirla por un LLM local para que el texto no salga del equipo.
     from modelos_voz import STT, TTS, leer_audio
     from orquestador.adaptadores import Calibracion
@@ -200,7 +205,20 @@ def main():
     from nuextract3 import ADAPTADOR
 
     adaptador = Path(os.environ.get("PUENTEVOZ_ADAPTADOR_NUEXTRACT3") or ADAPTADOR)
-    estado_dictado = cargar_nuextract3(gestor.extractor, None if args.sin_nuextract3 else adaptador, args.dispositivo)
+    if args.nuextract3_mlx:
+        print("Cargando NuExtract3 en Metal con el adaptador LoRA de PuenteVoz.", flush=True)
+        try:
+            from nuextract3_mlx import MODELO_MLX, NuExtract3MLX
+
+            ruta_mlx = os.environ.get("PUENTEVOZ_MODELO_NUEXTRACT3_MLX") or MODELO_MLX
+            gestor.extractor.respaldo = NuExtract3MLX(adaptador, ruta_mlx)
+        except Exception as error:
+            p.exit(1, f"No se pudo cargar NuExtract3 MLX: {type(error).__name__}: {error}\n")
+        estado_dictado = "reglas contextuales + NuExtract3 ajustado con LoRA en Metal (MLX, 4 bits)."
+    else:
+        estado_dictado = cargar_nuextract3(
+            gestor.extractor, None if args.sin_nuextract3 else adaptador, args.dispositivo,
+        )
     print(f"Extracción de datos: {estado_dictado}", flush=True)
     carpeta_audio = None
     if args.guardar_audio:

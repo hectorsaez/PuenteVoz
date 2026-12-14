@@ -153,10 +153,8 @@ def test_ayuda_con_datos_no_busca_ni_pide_un_dato_hasta_autorizacion(dialogo, fr
     assert not permiso["campos_confirmados"]
     assert di("Sí.", revision=permiso["revision"] - 1)["estado"] == "espera_autorizacion_datos"
     assert di("Sí, te autorizo.")["estado"] == "espera_dato"
-    assert di("Ana")["estado"] == "espera_confirmacion_dato"
-    assert di("Sí.")["campos_confirmados"] == ["Nombre*"]
-    assert di("García")["estado"] == "espera_confirmacion_dato"
-    listo = di("Es correcto.")
+    assert di("Ana")["campos_confirmados"] == ["Nombre*"]
+    listo = di("García")
     assert listo["estado"] == "datos_listos" and listo["campos_confirmados"] == ["Nombre*", "Primer apellido*"]
     assert peticiones == ["Quiero ir al circo."]
 
@@ -167,11 +165,10 @@ def test_un_si_breve_solo_responde_a_una_oferta_vigente(dialogo):
     di("Muéstrame el formulario.")
     formulario = muestra(di("Sí.")["apertura_municipal"])
     ha_de_verla = di("Sí.", revision=formulario["revision"] - 1)
-    assert ha_de_verla["estado"] == "portal_localizado" and "ayude" in ha_de_verla["texto"]
+    assert ha_de_verla["estado"] == "portal_localizado" and "autorizas" in ha_de_verla["texto"]
     assert di("Ahora no.")["motivo"] == "datos_rechazados"
     assert di("Sí.")["estado"] == "portal_localizado"
-    assert di("Sí.")["estado"] == "espera_autorizacion_datos"
-    assert di("Ahora no.")["estado"] == "portal_localizado"
+    assert di("Sí.")["estado"] == "espera_dato"
 
 
 def prepara_borrador(di, muestra, campos):
@@ -206,7 +203,6 @@ def test_obligatorio_omitido_no_deja_el_borrador_listo_y_se_puede_retomar(dialog
     prepara_borrador(di, muestra, ["Núm. Documento*", "Nombre*", "Correo electrónico"])
     di("Saltar.")
     di("Ana.")
-    di("Sí.")
     parcial = di("Saltar.")
     assert parcial["estado"] == "borrador_incompleto" and parcial["campos_confirmados"] == ["Nombre*"]
     assert "obligatorio «Núm. Documento»" in parcial["texto"] and "Correo" not in parcial["texto"]
@@ -220,8 +216,7 @@ def test_obligatorio_omitido_no_deja_el_borrador_listo_y_se_puede_retomar(dialog
 def test_campo_obligatorio_sin_soporte_se_informa_en_el_cierre(dialogo):
     di, muestra, _ = dialogo
     prepara_borrador(di, muestra, ["Nombre*", "Nacionalidad*"])
-    di("Ana.")
-    r = di("Sí.")
+    r = di("Ana.")
     assert r["estado"] == "borrador_incompleto" and "obligatorio «Nacionalidad»" in r["texto"]
     assert r["campos_confirmados"] == ["Nombre*"]
     assert di("borra mis datos")["campos_confirmados"] == []

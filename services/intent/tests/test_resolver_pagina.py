@@ -4,7 +4,7 @@ from datetime import date
 import httpx
 import pytest
 
-from resolver_pagina import web
+from resolver_pagina import clientes, web
 from resolver_pagina import resolver as rs
 from resolver_pagina.esquemas import Eleccion, Entidad, Plazo
 
@@ -24,6 +24,38 @@ def plazo(estado):
 @pytest.fixture(autouse=True)
 def cache_limpia():
     web._CACHE.clear()
+
+
+def test_gemini_extrae_entidad_con_el_esquema_del_resolver(monkeypatch):
+    monkeypatch.setattr(clientes, "load_dotenv", lambda: None)
+    monkeypatch.setenv("PUENTEVOZ_LLM_WEB", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "clave-de-prueba")
+    monkeypatch.delenv("PUENTEVOZ_MODELO_GEMINI", raising=False)
+
+    def post(url, *, headers, json, timeout):
+        assert url.endswith("/gemini-3.1-flash-lite:generateContent")
+        assert headers["x-goog-api-key"] == "clave-de-prueba"
+        assert json["contents"][0]["parts"][0]["text"] == "Busco gimnasia en Valencia"
+        config = json["generationConfig"]
+        assert config["responseMimeType"] == "application/json"
+        assert config["responseJsonSchema"]["required"] == ["evento", "fecha", "ciudad", "tipo"]
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "candidates": [{
+                "finishReason": "STOP",
+                "content": {"parts": [{"text": ENT.model_dump_json()}]},
+            }],
+        })
+
+    monkeypatch.setattr(httpx, "post", post)
+    assert rs.extraer_entidad("Busco gimnasia en Valencia") == ENT
+
+
+def test_gemini_sin_clave_informa_al_recomendador(monkeypatch):
+    monkeypatch.setattr(clientes, "load_dotenv", lambda: None)
+    monkeypatch.setenv("PUENTEVOZ_LLM_WEB", "gemini")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    with pytest.raises(clientes.FaltaClave, match="GEMINI_API_KEY"):
+        rs.extraer_entidad("Busco gimnasia en Valencia")
 
 
 # --- filtrar / decidir ------------------------------------------------------------------------

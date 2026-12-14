@@ -68,36 +68,7 @@ def comprobar_adaptador(ruta: Path) -> None:
         raise ValueError("La configuración del adaptador no corresponde a NuExtract3 LoRA.")
 
 
-class NuExtract3Local:
-    def __init__(self, adaptador: Path):
-        comprobar_adaptador(adaptador)
-        import torch
-        from peft import PeftModel, prepare_model_for_kbit_training
-        from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
-
-        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-        cuantizacion = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
-                                         bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=dtype)
-        opciones = {"revision": REVISION, "cache_dir": CACHE_BASE, "local_files_only": True,
-                    "trust_remote_code": False}
-        self.procesador = AutoProcessor.from_pretrained(MODELO, **opciones)
-        self.tokenizador = self.procesador.tokenizer
-        if self.tokenizador.eos_token_id is None:
-            raise ValueError("El tokenizador de NuExtract3 necesita un token de fin.")
-        if self.tokenizador.pad_token_id is None:
-            self.tokenizador.pad_token = self.tokenizador.eos_token
-        base = AutoModelForImageTextToText.from_pretrained(
-            MODELO, **opciones, dtype=dtype, quantization_config=cuantizacion, device_map={"": 0},
-        )
-        # La preparación numérica reproduce la restauración del adaptador en el notebook.
-        base.config.use_cache = False
-        base.config.text_config.use_cache = False
-        base = prepare_model_for_kbit_training(base, use_gradient_checkpointing=False)
-        self.modelo = PeftModel.from_pretrained(base, adaptador, is_trainable=False).eval()
-        self.dispositivo = next(self.modelo.parameters()).device
-        self.torch = torch
-        self.cerrojo = Lock()
-
+class NuExtract3:
     def __call__(self, texto: str, campo: str) -> str | None:
         instrucciones = (
             "Extrae solo el dato aportado por el usuario para el campo esperado. "
@@ -142,7 +113,7 @@ class NuExtract3Local:
     def _generar(self, texto: str, plantilla: dict[str, str], instrucciones: str) -> str | None:
         mensajes = [{"role": "user", "content": [{"type": "text", "text": texto}]}]
         # El servidor atiende sesiones en paralelo. Se serializa la generación en la GPU.
-        with self.cerrojo, self.torch.inference_mode():
+        with self.cerrojo:
             prompt = self.procesador.apply_chat_template(
                 mensajes, tokenize=False, add_generation_prompt=True,
                 template=json.dumps(plantilla), instructions=instrucciones, enable_thinking=False,
@@ -150,6 +121,41 @@ class NuExtract3Local:
             tokens = self.tokenizador.encode(prompt, add_special_tokens=False)
             if not tokens or len(tokens) > MAX_ENTRADA:
                 return None
+            return self._inferir(prompt, tokens)
+
+
+class NuExtract3Local(NuExtract3):
+    def __init__(self, adaptador: Path):
+        comprobar_adaptador(adaptador)
+        import torch
+        from peft import PeftModel, prepare_model_for_kbit_training
+        from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
+
+        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        cuantizacion = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                                         bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=dtype)
+        opciones = {"revision": REVISION, "cache_dir": CACHE_BASE, "local_files_only": True,
+                    "trust_remote_code": False}
+        self.procesador = AutoProcessor.from_pretrained(MODELO, **opciones)
+        self.tokenizador = self.procesador.tokenizer
+        if self.tokenizador.eos_token_id is None:
+            raise ValueError("El tokenizador de NuExtract3 necesita un token de fin.")
+        if self.tokenizador.pad_token_id is None:
+            self.tokenizador.pad_token = self.tokenizador.eos_token
+        base = AutoModelForImageTextToText.from_pretrained(
+            MODELO, **opciones, dtype=dtype, quantization_config=cuantizacion, device_map={"": 0},
+        )
+        # La preparación numérica reproduce la restauración del adaptador en el notebook.
+        base.config.use_cache = False
+        base.config.text_config.use_cache = False
+        base = prepare_model_for_kbit_training(base, use_gradient_checkpointing=False)
+        self.modelo = PeftModel.from_pretrained(base, adaptador, is_trainable=False).eval()
+        self.dispositivo = next(self.modelo.parameters()).device
+        self.torch = torch
+        self.cerrojo = Lock()
+
+    def _inferir(self, prompt: str, tokens: list[int]) -> str:
+        with self.torch.inference_mode():
             ids = self.torch.tensor([tokens], device=self.dispositivo)
             salida = self.modelo.generate(
                 input_ids=ids, attention_mask=self.torch.ones_like(ids), max_new_tokens=MAX_SALIDA,

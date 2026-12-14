@@ -9,7 +9,7 @@ import pytest
 from extractor import Extractor
 from recomendar import cargar_catalogo, compatible_ubicacion
 from orquestador.adaptadores import Calibracion, RecomendadorCompuesto, RecomendadorE5
-from orquestador.gestor import Estado, Orquestador, Prediccion
+from orquestador.gestor import Estado, Orquestador, Prediccion, Propuesta, ResultadoBusqueda
 
 
 CATALOGO = Path(__file__).resolve().parents[3] / "datasets/actividades/catalogo_cmapm.json"
@@ -127,6 +127,70 @@ def test_cambio_a_otra_actividad_mientras_se_pregunta_el_lugar():
     r = g.procesar(s, "Quiero ir al circo")
     assert r.estado == Estado.ESPERA_ACEPTACION and r.propuesta.tipo == "circo_navidad"
     assert not s.preferencia_pendiente and not s.filtros
+
+
+@pytest.mark.parametrize("alternativa", ["Mejor en Patraix", "Patraix", "Cualquier zona"])
+def test_sin_resultado_tras_indicar_municipio_mantiene_la_actividad(alternativa):
+    extractor = Extractor()
+    patraix = extractor.extraer("En Patraix", "proporcionar_preferencia", campo_esperado="ubicacion")
+    assert patraix.filtros.keys() & {"zona", "centro_id"}
+    oferta = Propuesta("planetario", "planetario", "Planetario", "Patraix", None,
+                       "https://www.valencia.es/", None, .95)
+
+    class RecomendadorPorZona:
+        def __init__(self):
+            self.consultas = []
+
+        def buscar(self, peticion, filtros, tipos):
+            self.consultas.append((peticion, filtros))
+            if filtros == {"municipio": "València"}:
+                return ResultadoBusqueda(None, "abstencion_semantica")
+            return ResultadoBusqueda(oferta, "propuesta")
+
+    recomendador = RecomendadorPorZona()
+    gestor = Orquestador(ModeloConversacion(), recomendador, extractor=extractor, preguntar_ubicacion=True)
+    sesion = gestor.crear_sesion()
+    assert gestor.procesar(sesion, "Quiero ir al planetario").motivo == "pedir_ubicacion"
+    assert gestor.procesar(sesion, "En València").motivo == "sin_oferta_ubicacion"
+    peticion = sesion.peticion
+    respuesta = gestor.procesar(sesion, alternativa)
+    assert respuesta.estado == Estado.ESPERA_ACEPTACION and respuesta.propuesta == oferta
+    esperados = {} if alternativa == "Cualquier zona" else patraix.filtros
+    assert recomendador.consultas == [(peticion, {"municipio": "València"}), (peticion, esperados)]
+
+
+@pytest.mark.parametrize("peticion,web_activa,destino,motivo", [
+    ("Quiero entradas para las Nocturnas del Hemisfèric", True, "Hemisfèric", None),
+    ("Quiero ir a la feria de grabado", True, "Pabellón de la Seda", None),
+    ("Quiero ir a la feria de grabado", True, None, "pedir_ubicacion"),
+    ("Quiero ir a la feria de grabado", False, "Pabellón de la Seda", "pedir_ubicacion"),
+])
+def test_la_web_evita_preguntar_el_barrio_solo_con_recinto_verificado(peticion, web_activa, destino, motivo):
+    class RecomendadorConWeb:
+        web = object() if web_activa else None
+
+        def preferencias(self, consulta, filtros):
+            return ("ubicacion",)
+
+        def buscar(self, consulta, filtros, excluidos):
+            return buscar(consulta, filtros, excluidos)
+
+    portal = "https://example.org/programacion/actividad"
+    oferta = Propuesta("web:" + portal, "web:" + portal, "Actividad", None, None,
+                       portal, None, .8, destino=destino)
+    buscar = Mock(return_value=ResultadoBusqueda(oferta, "propuesta"))
+    gestor = Orquestador(ModeloConversacion(), RecomendadorConWeb(),
+                         extractor=Extractor(), preguntar_ubicacion=True)
+    sesion = gestor.crear_sesion()
+    respuesta = gestor.procesar(sesion, peticion)
+    assert respuesta.motivo == motivo
+    if web_activa:
+        buscar.assert_called_once_with(sesion.peticion, {}, set())
+    else:
+        buscar.assert_not_called()
+    if motivo is None:
+        assert respuesta.propuesta == oferta
+        assert not sesion.ubicacion_preguntada
 
 
 def test_peticion_general_de_centros_conserva_el_ambito_al_elegir_categoria():

@@ -24,6 +24,9 @@ class Eleccion(BaseModel):
     indice: int | None = Field(description="Índice (0-based) del resultado elegido, o null si ninguno sirve")
     confianza: float = Field(description="0 a 1")
     motivo: str
+    recinto: str | None = Field(default=None, description=(
+        "Nombre o dirección literal del recinto donde se celebra el evento pedido, en el resultado elegido. "
+        "Null si la petición es genérica, la sede es ambigua, o el resultado solo da la ciudad o el organizador."))
 
 
 class Plazo(BaseModel):
