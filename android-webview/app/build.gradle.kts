@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-// Dirección, token y huella del certificado del servidor, generados por
+// Dirección inicial, token y huella de la clave del servidor, generados por
 // scripts/certificado_lan.sh en android-webview/puentevoz.properties (no se versiona).
 val servidor = Properties().apply {
     val fichero = rootProject.file("puentevoz.properties")
@@ -23,11 +23,12 @@ android {
         minSdk = 29
         targetSdk = 37
         // Súbelos en cada APK que se reparta: versionCode +1 y versionName (se ve en la app como «v0.1.0»).
-        versionCode = 2
-        versionName = "0.1.0"
+        versionCode = 3
+        versionName = "0.2.0"
         buildConfigField("String", "SERVIDOR_URL", "\"${propiedad("puentevoz.url")}\"")
         buildConfigField("String", "SERVIDOR_TOKEN", "\"${propiedad("puentevoz.token")}\"")
-        buildConfigField("String", "CERT_SHA256", "\"${propiedad("puentevoz.cert_sha256")}\"")
+        // Huella SHA-256 de la clave pública del servidor (no del certificado): no cambia con la IP.
+        buildConfigField("String", "CLAVE_SHA256", "\"${propiedad("puentevoz.clave_sha256")}\"")
     }
 
     buildTypes {

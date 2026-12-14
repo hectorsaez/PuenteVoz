@@ -61,8 +61,17 @@ fi
 
 fuser -k "$PUERTO/tcp" 2>/dev/null || true
 
+# La app PuenteVoz encuentra el servidor por mDNS aunque cambie la IP (scripts/anunciar_lan.py).
+anunciador=
+if [[ "${PUENTEVOZ_RED:-}" == "lan" ]]; then
+  uv run --no-project --quiet --with "zeroconf>=0.132" python scripts/anunciar_lan.py \
+    --ip "$ip_lan" --puerto "$PUERTO" &
+  anunciador=$!
+fi
+
 cleanup() {
   echo -e "\nDeteniendo servidor PuenteVoz y liberando recursos..."
+  [[ -n "$anunciador" ]] && kill "$anunciador" 2>/dev/null || true
   fuser -k "$PUERTO/tcp" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
