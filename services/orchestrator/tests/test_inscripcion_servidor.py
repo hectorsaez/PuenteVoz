@@ -5,6 +5,7 @@ Nunca se prueba contra el portal real: crearía inscripciones falsas en un siste
 from __future__ import annotations
 
 import importlib.util
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -297,3 +298,18 @@ def test_modo_tablet_acepta_cualquier_actividad_del_catalogo():
         assert nav.reservas_simuladas == ["99"]
     finally:
         nav.cerrar()
+
+
+def test_en_modo_simulado_toda_actividad_municipal_va_al_portal_de_pruebas():
+    from orquestador.adaptadores import LocalizadorPortalSimulado
+
+    class Original:
+        def localizar(self, propuesta):
+            return ResultadoLocalizacion("https://centro.example/clase-de-prueba", "formulario_verificado")
+
+    loc = LocalizadorPortalSimulado(Original())
+    municipal = Propuesta("a", "acuarela", "Acuarela", None, None, "https://www.valencia.es/folleto.pdf", None, .9)
+    r = loc.localizar(municipal)
+    assert r.url == LocalizadorPortalSimulado.URL and r.motivo == "listado_municipal"
+    privada = replace(municipal, tipo_tramite="solicitud_clase_prueba")
+    assert loc.localizar(privada).url == "https://centro.example/clase-de-prueba"

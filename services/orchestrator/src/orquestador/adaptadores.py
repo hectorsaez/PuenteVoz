@@ -541,6 +541,27 @@ class RecomendadorE5:
         )
 
 
+class LocalizadorPortalSimulado:
+    """SOLO en modo de pruebas (--inscripcion simulado): manda toda actividad municipal al portal simulado.
+
+    Las actividades de prueba enlazan a folletos y las reales del catálogo pueden tener el plazo cerrado,
+    así que con el localizador real ninguna llegaría al formulario. El navegador del servidor abre el portal
+    simulado (datasets/portal_simulado), que nunca sale a internet. Los trámites que no son del portal
+    municipal (clases de prueba de centros privados, etc.) siguen con el localizador normal.
+    """
+
+    URL = "https://www.valencia.es/apuntate-online/"
+
+    def __init__(self, original=None):
+        self.original = original
+
+    def localizar(self, propuesta: Propuesta) -> ResultadoLocalizacion:
+        if propuesta.tipo_tramite not in (None, "solicitud_inscripcion_online"):
+            return (self.original.localizar(propuesta) if self.original is not None
+                    else ResultadoLocalizacion(None, "portal_no_verificado"))
+        return ResultadoLocalizacion(self.URL, "listado_municipal")
+
+
 class LocalizadorCatalogo:
     """Puente con resolver_pagina: transmite únicamente la ficha pública aceptada."""
 

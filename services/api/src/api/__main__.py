@@ -111,6 +111,9 @@ def cargar_inscripcion(gestor, modo):
         return f"desactivada (no se pudo arrancar: {type(e).__name__})."
     gestor.portal = navegador
     if modo == "simulado":
+        # Para probar el formulario con cualquier actividad abierta, aunque su ficha no enlace al portal.
+        from orquestador.adaptadores import LocalizadorPortalSimulado
+        gestor.localizador = LocalizadorPortalSimulado(gestor.localizador)
         return "PORTAL SIMULADO (pruebas: no se envía nada al Ayuntamiento)."
     return "REAL: envía solicitudes al portal del Ayuntamiento tras el «sí» final."
 
