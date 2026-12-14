@@ -77,11 +77,24 @@ En un lanzamiento directo con `uv run`, añade `--with-requirements datasets/ext
 antes de `python -m api`. `PUENTEVOZ_ADAPTADOR_NUEXTRACT3` permite indicar otra carpeta
 de adaptador con `experimento.json` en su carpeta padre.
 
-Con `--sin-nuextract3`, sin CUDA o si faltan artefactos, el servidor usa solo reglas.
+El arranque por defecto usa solo reglas si falta CUDA o si faltan los artefactos.
+`--sin-nuextract3` desactiva el respaldo.
 NuExtract3 usó unos 4,5 GiB de VRAM en el notebook, antes de cargar Whisper y Qwen.
 En una GPU de 6 GiB, `--stt-cpu` ejecuta Whisper en CPU y reserva CUDA para el extractor.
 En el lanzador Android, configura también `PUENTEVOZ_INTERPRETE=ninguno` si los dos modelos
 de respaldo no caben juntos.
+
+En Apple Silicon, puedes exigir NuExtract3 MLX junto con Whisper Turbo.
+
+```bash
+bash scripts/servidor_pruebas_voz.sh --stt turbo-mlx --nuextract3-mlx --port 8765 --medir-stt
+```
+
+El primer arranque descarga la versión MLX de 4 bits de NuMind (3,03 GB) y
+aplica el adaptador LoRA de `models/NuExtract3/adaptador`. Para usar una copia
+ya descargada, define `PUENTEVOZ_MODELO_NUEXTRACT3_MLX` con su ruta.
+La cuantización MLX es distinta de NF4. Comprueba en la terminal que aparezca
+`NuExtract3 ajustado con LoRA en Metal` antes de probar el dictado.
 
 En un Mac con Apple Silicon, puedes comparar Whisper Turbo en CPU y en la GPU con Metal.
 Arranca un servidor cada vez y repite las mismas frases después del primer turno.
@@ -97,8 +110,25 @@ Compara también si reconoce los nombres de barrios y actividades que usas habit
 
 PuenteVoz consulta primero el catálogo de las fuentes municipales seleccionadas. Si falta
 cobertura y puede respetar las preferencias, consulta primero los dominios autorizados y
-después amplía la búsqueda. Para ese respaldo web hacen falta `ANTHROPIC_API_KEY` y
-`TAVILY_API_KEY` en `.env`. Si falta una de ellas, se conserva el resultado local.
+después amplía la búsqueda. Tavily busca páginas. El modelo configurado interpreta
+la petición, elige resultados y comprueba el plazo. Define `TAVILY_API_KEY` y, para
+usar Claude, `ANTHROPIC_API_KEY` en el `.env` de la raíz. Si falta una clave
+necesaria, se conserva el resultado local.
+
+Para usar Gemini como intérprete de la búsqueda web, configura el `.env` de la raíz.
+
+```dotenv
+PUENTEVOZ_LLM_WEB=gemini
+GEMINI_API_KEY=tu_clave_de_google_ai_studio
+TAVILY_API_KEY=tu_clave_de_tavily
+```
+
+El modelo por defecto es `gemini-3.1-flash-lite`. Puedes elegir otro modelo con
+`PUENTEVOZ_MODELO_GEMINI`. Activa la búsqueda externa al usar el lanzador de voz.
+
+```bash
+bash scripts/servidor_pruebas_voz.sh --con-web --port 8765
+```
 
 El asistente entiende la categoría y el lugar juntos, por ejemplo «cultura en Benimaclet».
 Usa E5-small para interpretar categorías en la petición inicial y al responder una
@@ -136,7 +166,7 @@ indica si está activado o no, y `GET /api/salud` lo devuelve en `modo_privado`.
 | Sesiones caducan a los 10 min sin actividad (30 en pruebas) | Los datos personales en memoria duran lo mínimo |
 | Sin volcados de memoria si el proceso se cae | No acaban datos en disco |
 
-**Temporal:** la búsqueda web (Anthropic y Tavily) sigue activa también en modo privado,
+**Temporal:** la búsqueda web externa sigue activa también en modo privado,
 así que la petición del usuario sale a esos servicios. Lo recomendable es sustituirla
 por un LLM local que haga la búsqueda sin enviar el texto fuera del equipo.
 

@@ -73,9 +73,17 @@ def dictar_datos(turno, **cambios):
     while r.estado.value == "espera_dato":
         dicho = next(v for clave, v in respuestas if clave in r.texto.lower())
         r = turno(dicho)
-        assert r.estado.value == "espera_confirmacion_dato", (dicho, r.texto)
-        r = turno("sí")
+        # Un nombre dicho tal cual se guarda sin preguntar (PR #23); el resto se confirma.
+        if r.estado.value == "espera_confirmacion_dato":
+            r = turno("sí")
+        else:
+            assert clave_nombre(dicho, respuestas), (dicho, r.texto)
     return r
+
+
+def clave_nombre(dicho, respuestas):
+    return any(v == dicho and clave in {"nombre", "primer apellido", "segundo apellido", "apellidos"}
+               for clave, v in respuestas)
 
 
 # --- Doble del navegador: comprueba la lógica del diálogo sin Playwright ------------------------

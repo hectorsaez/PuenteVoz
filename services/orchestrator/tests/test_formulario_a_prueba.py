@@ -23,7 +23,8 @@ def responder(turno, s, hasta=None):
     r = SimpleNamespace(texto=s.pregunta, estado=s.estado, motivo=s.motivo_previo)
     while r.estado.value == "espera_dato" and (hasta is None or hasta not in r.texto.lower()):
         r = turno(next(v for clave, v in RESPUESTAS if clave in r.texto.lower()))
-        r = turno("sí")
+        if r.estado.value == "espera_confirmacion_dato":  # un nombre dicho tal cual no se confirma
+            r = turno("sí")
     return r
 
 
