@@ -45,7 +45,7 @@ class EstadoPortal:
     """Lo que hay en pantalla. `fase` resume el paso: ficha_no_encontrada, aviso, bloqueo,
     sin_plazas, formulario, enviada, rechazada o error."""
     fase: str
-    campos: tuple[str, ...] = ()
+    campos: tuple[tuple[str, str], ...] = ()
     controles: tuple[Control, ...] = ()
     bloqueo: str | None = None
     aviso_texto: str | None = None
@@ -62,6 +62,17 @@ class EstadoPortal:
 
 def _script() -> str:
     return SERVIDOR_JS.read_text(encoding="utf-8").replace("/*PORTAL_JS*/", PORTAL_JS.read_text(encoding="utf-8"))
+
+
+def _campos_dictables(campos) -> tuple[tuple[str, str], ...]:
+    """(etiqueta, tipo) de cada campo leído por portal.js. Las casillas (declaraciones, condiciones) se
+    preguntan aparte, una a una, así que no van con los datos que se dictan."""
+    pares = []
+    for c in campos:
+        etiqueta, tipo = (c["etiqueta"], c["tipo"]) if isinstance(c, dict) else (c, "") if isinstance(c, str) else c
+        if tipo not in {"checkbox", "radio", "file"}:
+            pares.append((etiqueta, tipo))
+    return tuple(pares)
 
 
 class NavegadorMunicipal:
@@ -217,7 +228,7 @@ class SesionPortal:
             return EstadoPortal("error")
         controles = tuple(Control(i, c["etiqueta"], c["tipo"], bool(c["obligatorio"]), tuple(c["opciones"]))
                           for i, c in enumerate(marcado["controles"]))
-        self.formulario = EstadoPortal("formulario", campos=tuple(e["campos"]), controles=controles,
+        self.formulario = EstadoPortal("formulario", campos=_campos_dictables(e["campos"]), controles=controles,
                                        se_puede_enviar=bool(marcado["envio"]) and not marcado["raros"])
         return self.formulario
 

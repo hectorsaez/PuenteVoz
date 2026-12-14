@@ -146,14 +146,17 @@ class RecomendadorTFIDFAdapter:
         acts = cargar_catalogo(ruta_catalogo) + cargar_catalogo(RAIZ / "datasets/recomendacion/catalogo_pruebas.json")
         self.motor = MotorRecomendador(acts, backend="tfidf")
 
-    def preferencias(self, peticion, filtros):
-        return preferencias_cmapm(self.motor.actividades, peticion, filtros, fecha_valencia())
+    def preferencias(self, peticion, filtros, *, fichas_rechazadas=frozenset(), tipos_rechazados=frozenset()):
+        fichas = [a for a in self.motor.actividades if a["id"] not in fichas_rechazadas
+                  and a.get("actividad_tipo_id") not in tipos_rechazados]
+        return preferencias_cmapm(fichas, peticion, filtros, fecha_valencia())
 
     def buscar(
         self,
         peticion: str,
         filtros: dict[str, Any],
         tipos_rechazados: set[str],
+        *, fichas_rechazadas=frozenset(),
     ) -> ResultadoBusqueda:
         if set(filtros) - FILTROS_IMPLEMENTADOS:
             return ResultadoBusqueda(None, "restriccion_no_soportada")
@@ -166,7 +169,7 @@ class RecomendadorTFIDFAdapter:
         for idx in orden:
             act = self.motor.actividades[int(idx)]
             tipo = act.get("actividad_tipo_id") or act.get("categoria") or act["id"]
-            if not tipo or tipo in tipos_rechazados or (tipos and tipo not in tipos):
+            if act["id"] in fichas_rechazadas or not tipo or tipo in tipos_rechazados or (tipos and tipo not in tipos):
                 continue
             if not compatible(act, filtros, permitir_pruebas=True):
                 continue

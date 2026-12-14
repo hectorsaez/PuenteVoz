@@ -365,7 +365,7 @@ PARTICULAS = {"de", "del", "la", "las", "los", "y", "i", "e", "da", "das", "do",
 PALABRA_NOMBRE = re.compile(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*")
 NO_ES_NOMBRE = re.compile(r"\b(?:quiero|necesito|gusta|gustaria|puedo|puedes|tengo|hacer|dime|gracias|si|vale|"
                           r"cancelar|llamo|nombre|apellido|apellidos|es|soy)\b")
-MAXIMO_PALABRAS = {"nombre": 3, "apellidos": 3, "nombre_completo": 6, "localidad": 5, "provincia": 5}
+MAXIMO_PALABRAS = {"nombre": 3, "apellidos": 3, "primer_apellido": 3, "segundo_apellido": 3, "nombre_completo": 6, "localidad": 5, "provincia": 5}
 
 
 def _capitalizar(palabra: str) -> str:

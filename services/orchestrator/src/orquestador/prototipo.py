@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from .adaptadores import (Calibracion, ClasificadorBETO, LocalizadorCatalogo, LocalizadorCompuesto,
                           LocalizadorWeb, RecomendadorCompuesto, RecomendadorE5, RecomendadorWeb)
+from .dictado import ExtractorDictado
 from .gestor import Orquestador
 
 FUENTES_CANDIDATAS = Path(__file__).resolve().parents[4] / "datasets/actividades/fuentes_candidatas.json"
@@ -31,7 +32,6 @@ def crear_orquestador_prototipo(checkpoint: Path, catalogo: Path, calibracion: C
                                 modelo_e5_local: Path | None = None,
                                 web: bool = True, preguntar_ubicacion: bool = False,
                                 reloj=fecha_valencia, interprete=None) -> Orquestador:
-    from extractor import Extractor
     from .detalles_actividad import InterpretadorDetalles
 
     recomendador = RecomendadorE5.desde_catalogo(catalogo, calibracion, reloj=reloj,
@@ -44,7 +44,7 @@ def crear_orquestador_prototipo(checkpoint: Path, catalogo: Path, calibracion: C
         localizador = LocalizadorCompuesto(LocalizadorWeb(), localizador)
     return Orquestador(
         ClasificadorBETO(checkpoint, dispositivo_beto), recomendador,
-        extractor=Extractor(), localizador=localizador, reloj=reloj, recoger_datos=True,
+        extractor=ExtractorDictado(), localizador=localizador, reloj=reloj, recoger_datos=True,
         preguntar_ubicacion=preguntar_ubicacion, interprete=interprete,
         interpretar_detalle=detalles.interpretar,
     )

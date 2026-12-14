@@ -29,13 +29,22 @@
     }).map(el => [el, etiquetaDeCampo(el)]).filter(([, e]) => e);
   }
 
-  // El <form> cuyas etiquetas son exactamente las que reconoce camposDeSolicitud().
+  // Los campos de un <form> descritos con el mismo criterio que camposDeSolicitud().
+  function descritosDe(form) {
+    return camposUnicos([[...form.querySelectorAll("input,select,textarea")].filter(el => {
+      if (el.disabled || el.readOnly || !controlAdmitido(el)) return false;
+      const menu = el.tagName === "SELECT" && el.closest?.(".ui-selectonemenu");
+      return esVisible(el) || (menu && esVisible(menu));
+    }).map(el => describirCampo(el)).filter(Boolean)]);
+  }
+
+  // El <form> cuyos campos son exactamente los que reconoce camposDeSolicitud().
   function formularioDeSolicitud(nombre, centro) {
     const campos = camposDeSolicitud(nombre, centro);
     if (!campos.length) return null;
     const clave = JSON.stringify(campos);
     const forms = [...document.querySelectorAll("form")].filter(f => esVisible(f) &&
-      JSON.stringify([...new Set(etiquetasDe(f).map(([, e]) => e))].slice(0, 40)) === clave);
+      JSON.stringify(descritosDe(f)) === clave);
     return forms.length === 1 ? forms[0] : null;
   }
 

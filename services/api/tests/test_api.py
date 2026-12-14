@@ -421,3 +421,31 @@ def test_interprete_se_desactiva_sin_romper_el_arranque(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "orquestador.interprete", types.SimpleNamespace(InterpreteLocal=Roto))
     assert "FileNotFoundError" in cargar_interprete(gestor, "local", "auto") and gestor.interprete is None
+
+
+def test_arranque_activa_nuextract3_solo_con_cuda_y_conserva_las_reglas_si_falta_la_base(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    import nuextract3
+    from api.__main__ import cargar_nuextract3
+    from orquestador.dictado import ExtractorDictado
+
+    extractor = ExtractorDictado()
+    assert "solo reglas" in cargar_nuextract3(extractor, None, "auto")
+    assert "necesita CUDA" in cargar_nuextract3(extractor, tmp_path, "cpu")
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True)))
+
+    def sin_base(_):
+        raise FileNotFoundError("sin base")
+
+    monkeypatch.setattr(nuextract3, "NuExtract3Local", sin_base)
+    assert "FileNotFoundError" in cargar_nuextract3(extractor, tmp_path, "auto")
+    assert extractor.respaldo is None
+
+    def inferir(texto, campo):
+        return '{"telefono": "612345678"}'
+
+    monkeypatch.setattr(nuextract3, "NuExtract3Local", lambda _: inferir)
+    assert "ajustado en CUDA" in cargar_nuextract3(extractor, tmp_path, "auto")
+    assert extractor.respaldo is inferir

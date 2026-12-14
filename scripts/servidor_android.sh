@@ -118,6 +118,10 @@ extras_llm=()
 if [[ "$INTERPRETE" == "local" ]]; then
   extras_llm=(--with bitsandbytes --with accelerate)
 fi
+if [[ " $* " != *" --sin-nuextract3 "* && -f "${PUENTEVOZ_ADAPTADOR_NUEXTRACT3:-models/NuExtract3/adaptador}/adapter_model.safetensors" ]] \
+  && command -v nvidia-smi >/dev/null && nvidia-smi -L >/dev/null 2>&1; then
+  extras_llm+=(--with-requirements datasets/extraccion/requirements_nuextract3.txt)
+fi
 
 # Inscripción desde el servidor (docs/plan-inscripcion-servidor.md): PuenteVoz abre la ficha, rellena
 # y envía tras el «sí» final. no (por defecto) | simulado (portal de pruebas) | real (Ayuntamiento).

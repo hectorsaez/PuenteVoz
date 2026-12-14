@@ -49,7 +49,7 @@ de experimentación están disponibles para reproducir los resultados.
 | `notebooks/resolver_pagina.ipynb` | Demo del módulo (necesita claves) |
 | `services/orchestrator/src/orquestador/` | Gestor de diálogo con BETO (13 intenciones), interpretación semántica y memoria de sesión |
 | `services/intent/src/recomendar.py` | Recomendador E5-small y referencia TF-IDF |
-| `services/intent/src/extractor.py` | Extractor contextual mediante reglas; benchmark de NuExtract3 aparte |
+| `services/intent/src/extractor.py` | Reglas de extracción contextual. El dictado puede usar NuExtract3 ajustado como respaldo en CUDA. |
 | `services/asr/src/asr/` y `services/tts/src/tts/` | Interfaces STT y TTS con adaptadores compartidos en `shared/modelos_voz.py` |
 | `datasets/` | Bancos de evaluación sintéticos, catálogo municipal y scripts de reproducibilidad |
 | `notebooks/PuenteVoz_benchmark_*.ipynb` | Seis notebooks de experimentación |
@@ -185,4 +185,4 @@ uv run jupyter lab
 
 - Validar por voz con personas mayores la comprensión de las respuestas y la
   recuperación cuando hay dudas.
-- Evaluar NuExtract3 y las reglas contextuales con el mismo conjunto de pruebas.
+- Validar con voz real el dictado híbrido de reglas contextuales y NuExtract3 ajustado.

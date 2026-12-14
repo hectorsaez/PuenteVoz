@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from functools import partial
 from pathlib import Path
@@ -26,6 +26,8 @@ INTENCIONES = {
 PESOS_CONSULTA_FORMULARIO = Path(__file__).with_name("consulta_formulario.json")
 PESOS_APERTURA_FORMULARIO = Path(__file__).with_name("apertura_formulario.json")
 PESOS_DIAGNOSTICO = Path(__file__).with_name("diagnostico_peticiones.json")
+DIRECTORIO_ACTIVIDADES = Path(__file__).resolve().parents[4] / "datasets" / "actividades"
+TRAMITES_PRIVADOS = frozenset({"solicitud_clase_prueba", "consulta_plaza", "reserva_externa"})
 # El estado es el mismo antes y después de una aclaración del asistente.
 # Su redacción no debe decidir si la misma petición se reconoce.
 CONTEXTO_APERTURA_MUNICIPAL = "La actividad ya está elegida. Puedes pedirme que te muestre el formulario."
@@ -260,7 +262,12 @@ def propuesta_catalogo(a: dict[str, Any], tipo: str, score: float) -> Propuesta:
                      municipio=a.get("municipio"), direccion=a.get("direccion_sede"),
                      horarios=tuple(a.get("horarios") or ()), descripcion=a.get("descripcion") or None,
                      precio_euros=a.get("precio_euros"), fecha_limite_inscripcion=a.get("fecha_limite_inscripcion"),
-                     destino=a.get("destino_actividad"))
+                     destino=a.get("destino_actividad"), tipo_tramite=a.get("tipo_tramite"))
+
+
+def coincide_peticion_directa(actividad, frase, *, dentro_de_frase=False):
+    alias = [normalizar_respuesta(nombre) for nombre in actividad.get("peticiones_directas", ())]
+    return any(frase == nombre or (dentro_de_frase and f" {nombre} " in f" {frase} ") for nombre in alias if nombre)
 
 
 class RecomendadorE5:
@@ -287,7 +294,11 @@ class RecomendadorE5:
                        reloj: Callable[[], date] = date.today,
                        modelo_e5_local: str | Path | None = None) -> RecomendadorE5:
         reglas = _cargar_motor_local()
-        motor = reglas.Recomendador(reglas.cargar_catalogo(ruta), backend="e5",
+        actividades = reglas.cargar_catalogo(ruta)
+        if Path(ruta).resolve() == DIRECTORIO_ACTIVIDADES / "catalogo_cmapm.json":
+            for complemento in ("catalogo_formularios_municipales.json", "catalogo_formularios_privados.json"):
+                actividades.extend(reglas.cargar_catalogo(DIRECTORIO_ACTIVIDADES / complemento))
+        motor = reglas.Recomendador(actividades, backend="e5",
                                      modelo_e5_local=modelo_e5_local)
         return cls(motor, calibracion, reloj=reloj, categorias=InterpretadorCategorias(motor.modelo.encode))
 
@@ -295,8 +306,9 @@ class RecomendadorE5:
         if self.categorias is None or tipos_cmapm(self.motor.actividades, peticion):
             return None
         literal = normalizar_respuesta(peticion)
-        if any(literal == normalizar_respuesta(alias)
-               for actividad in self.motor.actividades for alias in actividad.get("peticiones_directas", ())):
+        if any(coincide_peticion_directa(actividad, literal,
+                                        dentro_de_frase=urlparse(actividad.get("url_fuente") or "").hostname != "www.valencia.es")
+               for actividad in self.motor.actividades):
             return None
         return self.categorias.interpretar(peticion)
 
@@ -306,20 +318,30 @@ class RecomendadorE5:
                 and bool(a.get("fecha_verificacion"))
                 and url.scheme == "https" and url.hostname in self.reglas.DOMINIOS_PROTOTIPO)
 
-    def preferencias(self, peticion, filtros):
-        actividades = [a for a in self.motor.actividades if self._fuente_permitida(a)]
+    def _actividades_relevantes(self, frase: str):
+        return [a for a in self.motor.actividades
+                if a.get("tipo_tramite") not in TRAMITES_PRIVADOS
+                or coincide_peticion_directa(a, frase, dentro_de_frase=True)]
+
+    def preferencias(self, peticion, filtros, *, fichas_rechazadas=frozenset(), tipos_rechazados=frozenset()):
+        actividades = [a for a in self._actividades_relevantes(normalizar_respuesta(peticion))
+                       if a["id"] not in fichas_rechazadas and a.get("actividad_tipo_id") not in tipos_rechazados
+                       and self._fuente_permitida(a)]
         return preferencias_cmapm(actividades, peticion, filtros, self.reloj())
 
     def buscar(self, peticion: str, filtros: dict[str, Any],
-               tipos_rechazados: set[str]) -> ResultadoBusqueda:
+               tipos_rechazados: set[str], *, fichas_rechazadas=frozenset()) -> ResultadoBusqueda:
         if set(filtros) - FILTROS_IMPLEMENTADOS:
             return ResultadoBusqueda(None, "restriccion_no_soportada")
         filtros, cercania = separar_cercania(filtros)
         if not peticion.strip():
             return ResultadoBusqueda(None, "peticion_vacia")
         hoy = self.reloj()
+        frase = normalizar_respuesta(peticion)
+        relevantes = [a for a in self._actividades_relevantes(frase) if a["id"] not in fichas_rechazadas]
+        ids_relevantes = {a["id"] for a in relevantes}
         disponibles = [
-            a for a in self.motor.actividades
+            a for a in relevantes
             if a.get("actividad_tipo_id") not in tipos_rechazados
             and self.reglas.compatible(a, filtros, permitir_pruebas=False, fecha_referencia=hoy)
         ]
@@ -341,13 +363,13 @@ class RecomendadorE5:
             score, a = max(opciones, key=lambda par: par[0])
             return ResultadoBusqueda(propuesta_catalogo(a, a["actividad_tipo_id"], score), "propuesta")
         tipos_identificados = tipos_cmapm([
-            a for a in self.motor.actividades if self._fuente_permitida(a)
+            a for a in relevantes if self._fuente_permitida(a)
             and self.reglas.compatible_ubicacion(a, {"municipio": filtros.get("municipio")})
         ], peticion)
         referencia = []
         for a, score in zip(self.motor.actividades, puntuaciones):
             tipo = a.get("actividad_tipo_id")
-            if not tipo or tipo in tipos_rechazados or not self._fuente_permitida(a):
+            if a["id"] not in ids_relevantes or not tipo or tipo in tipos_rechazados or not self._fuente_permitida(a):
                 continue
             if not self.reglas.compatible_ubicacion(a, filtros):
                 continue
@@ -360,10 +382,11 @@ class RecomendadorE5:
             return ResultadoBusqueda(None, "mejor_tipo_no_disponible")
         if not referencia:
             return ResultadoBusqueda(None, "sin_referencia" if disponibles else "sin_oferta_disponible")
-        frase = normalizar_respuesta(peticion)
         tipos_por_peticion = {
             a["actividad_tipo_id"] for _, a in referencia
-            if any(frase == normalizar_respuesta(alias) for alias in a.get("peticiones_directas", ()))
+            if normalizar_respuesta(a["nombre"]) == frase or coincide_peticion_directa(a, frase, dentro_de_frase=bool(
+                filtros.get("municipio") and urlparse(a.get("url_fuente") or "").hostname != "www.valencia.es"
+            ))
         }
         if not tipos_por_peticion:
             tipos_por_peticion = tipos_identificados
@@ -382,16 +405,28 @@ class RecomendadorE5:
             # Sin calibración suficiente, basta con que la petición nombre la actividad
             # («pintura» en «Pintura al óleo»): entonces se informa del plazo de todas las
             # ofertas que comparten esa palabra, sin proponer ninguna.
+            ficha = ofertas_tipo[0][1]
+            url_fuente = ficha["url_fuente"]
+            fuente_externa = tipo_identificado and urlparse(url_fuente).hostname != "www.valencia.es"
             relacionadas = [a for _, a in ofertas_tipo]
-            comunes = palabras_distintivas(peticion) & palabras_distintivas(ofertas_tipo[0][1]["nombre"])
+            comunes = palabras_distintivas(peticion) & palabras_distintivas(ficha["nombre"])
             if not tipo_identificado and comunes:
                 relacionadas = [a for _, a in referencia if comunes & palabras_distintivas(a["nombre"])]
             if tipo_identificado or comunes:
                 plazo = self._plazo_comun(relacionadas, hoy)
                 if plazo:
-                    return plazo
+                    return replace(plazo, url_informacion=url_fuente) if fuente_externa else plazo
             if siguiente is not None and not tipo_identificado and not comunes:
                 return ResultadoBusqueda(None, "abstencion_semantica")
+            if fuente_externa:
+                if all(a["estado_inscripcion"] == "cerrada" for _, a in ofertas_tipo):
+                    return ResultadoBusqueda(None, "plazo_cerrado", url_informacion=url_fuente)
+                if ficha["estado_inscripcion"] == "desconocida":
+                    portal = ficha.get("url_tramite")
+                    url = portal if portal and urlparse(portal).netloc == urlparse(url_fuente).netloc else url_fuente
+                    tipo_tramite = ficha.get("tipo_tramite")
+                    motivo = tipo_tramite if tipo_tramite in {"consulta_plaza", "reserva_externa"} else "plazo_no_verificado"
+                    return ResultadoBusqueda(None, motivo, url_informacion=url)
             return ResultadoBusqueda(None, "mejor_tipo_no_disponible" if disponibles else "sin_oferta_disponible")
         mejor = opciones[0][0]
         # Entre las ofertas del mismo tipo, la más cercana (mapa de barrios; si no, código
@@ -420,14 +455,17 @@ class RecomendadorE5:
         return ResultadoBusqueda(propuesta, "propuesta")
 
     def abiertas(self, filtros: dict[str, Any], excluir: set[str] = frozenset(),
-                 nombres: set[str] | None = None) -> list[dict[str, Any]]:
+                 nombres: set[str] | None = None, *, fichas_rechazadas=frozenset(),
+                 tipos_rechazados=frozenset()) -> list[dict[str, Any]]:
         """Actividades con inscripción abierta, una por nombre (su centro más cercano), de cerca a lejos."""
         hoy = self.reloj()
         filtros, cercania = separar_cercania(filtros)
         mejores: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
         for a in self.motor.actividades:
             nombre = a.get("nombre", "")
-            if (nombre in excluir or (nombres is not None and nombre not in nombres)
+            if (a["id"] in fichas_rechazadas or a.get("actividad_tipo_id") in tipos_rechazados
+                    or nombre in excluir or (nombres is not None and nombre not in nombres)
+                    or (nombres is None and a.get("tipo_tramite") in TRAMITES_PRIVADOS)
                     or not self._fuente_permitida(a)
                     or not self.reglas.compatible(a, filtros, permitir_pruebas=False, fecha_referencia=hoy)):
                 continue
@@ -513,12 +551,11 @@ class LocalizadorCatalogo:
         self.resolver = resolver
 
     def localizar(self, propuesta: Propuesta) -> ResultadoLocalizacion:
-        from resolver_pagina.catalogo import DOMINIOS
-        from resolver_pagina.web import url_autorizada
+        from resolver_pagina.catalogo import url_catalogo
 
         resultado = self.resolver(propuesta.nombre, propuesta.url_fuente, propuesta.url_tramite)
         url = resultado.get("url")
-        if resultado.get("accion") != "mostrar_portal" or not url or not url_autorizada(url, DOMINIOS):
+        if resultado.get("accion") != "mostrar_portal" or not url or not url_catalogo(url):
             return ResultadoLocalizacion(None, resultado.get("motivo", "portal_no_verificado"))
         return inspeccionar_propuesta(propuesta, url)
 
@@ -548,7 +585,7 @@ class RecomendadorWeb:
         self.resolver = resolver
 
     def buscar(self, peticion: str, filtros: dict[str, Any],
-               tipos_rechazados: set[str]) -> ResultadoBusqueda:
+               tipos_rechazados: set[str], *, fichas_rechazadas=frozenset()) -> ResultadoBusqueda:
         if not peticion.strip():
             return ResultadoBusqueda(None, "peticion_vacia")
         municipio = filtros.get("municipio")
@@ -565,7 +602,7 @@ class RecomendadorWeb:
         if accion not in ("enviar", "confirmar") or urlparse(url or "").scheme not in ("http", "https"):
             return ResultadoBusqueda(None, "no_encontrado")
         tipo = PREFIJO_WEB + url
-        if tipo in tipos_rechazados:
+        if tipo in tipos_rechazados or tipo in fichas_rechazadas:
             return ResultadoBusqueda(None, "no_encontrado")
         return ResultadoBusqueda(
             Propuesta(tipo, tipo, r.get("titulo") or ent.get("evento") or url, None,
@@ -598,9 +635,9 @@ class RecomendadorCompuesto:
     def __init__(self, catalogo, web):
         self.catalogo, self.web = catalogo, web
 
-    def preferencias(self, peticion, filtros):
+    def preferencias(self, peticion, filtros, **exclusiones):
         consultar = getattr(self.catalogo, "preferencias", None)
-        return consultar(peticion, filtros) if consultar else ()
+        return consultar(peticion, filtros, **exclusiones) if consultar else ()
 
     def interpretar_categoria(self, peticion: str) -> str | None:
         interpretar = getattr(self.catalogo, "interpretar_categoria", None)
@@ -622,8 +659,8 @@ class RecomendadorCompuesto:
         nombra = getattr(self.catalogo, "nombra_actividades", None)
         return nombra(texto) if nombra else []
 
-    def buscar(self, peticion, filtros, tipos_rechazados):
-        local = self.catalogo.buscar(peticion, filtros, tipos_rechazados)
+    def buscar(self, peticion, filtros, tipos_rechazados, **exclusiones):
+        local = self.catalogo.buscar(peticion, filtros, tipos_rechazados, **exclusiones)
         if (local.propuesta is not None or local.candidata_aclaracion is not None
                 or local.motivo not in self.FALLOS_SIN_COBERTURA
                 or set(filtros) - {"municipio", "fecha_actividad", "cerca_de"}):
@@ -631,7 +668,7 @@ class RecomendadorCompuesto:
         from resolver_pagina import FaltaClave
 
         try:
-            externo = self.web.buscar(peticion, filtros, tipos_rechazados)
+            externo = self.web.buscar(peticion, filtros, tipos_rechazados, **exclusiones)
         except FaltaClave:
             return local
         return local if externo.motivo == "no_encontrado" else externo

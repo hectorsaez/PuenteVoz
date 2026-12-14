@@ -21,6 +21,9 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
       querySelector() { return nodo(); }};
   }
   const nodos = new Map(), escuchas = new Map(), eventos = [], posts = [];
+  const temporizadores = new Map();
+  const memoriaSesion = new Map();
+  let secuencia = 0;
   const doc = {
     documentElement: {dataset: {puentevozMunicipal: "8"}, style: {setProperty() {}}},
     createElement: nodo,
@@ -30,13 +33,20 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
   };
   const ctx = vm.createContext({
     document: doc, location: {hash: ""}, localStorage: {getItem: () => "0"},
-    sessionStorage: {getItem: () => null}, navigator: {},
+    sessionStorage: {getItem: k => memoriaSesion.get(k), setItem: (k, v) => memoriaSesion.set(k, v),
+      removeItem: k => memoriaSesion.delete(k)}, navigator: {},
     Audio: class {pause() {}}, CustomEvent: class {constructor(type, x) {this.type = type; this.detail = x.detail;}},
-    setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, matchMedia: () => ({matches: false}),
+    setTimeout: fn => { temporizadores.set(++secuencia, fn); return secuencia; },
+    clearTimeout: id => temporizadores.delete(id),
+    setInterval: () => 1, matchMedia: () => ({matches: false}),
     performance: {now: () => 0}, AbortController: class {abort() {}},
     fetch: async (url, opts) => ({ok: true, json: async () => {
       if (url === "/api/salud") return {voz: false};
       if (url === "/api/sesiones") return {sesion_id: "sesion-test", pregunta: "¿En qué puedo ayudarte?"};
+      if (url === "/api/sesiones/sesion-test/reanudar-formulario") {
+        assert.deepEqual(JSON.parse(opts.body), {extension_disponible: true});
+        return {revision: 10, motivo: "listado_municipal", texto: "Ya puedes usar la extensión."};
+      }
       if (url === "/api/sesiones/sesion-test/bloqueo-municipal") {
         const {apertura, bloqueo} = JSON.parse(opts.body);
         return {revision: 2, motivo: "bloqueo_municipal", texto: "Revisa la condición.",
@@ -45,8 +55,8 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
       assert.equal(url, "/api/sesiones/sesion-test/formulario-municipal");
       posts.push(JSON.parse(opts.body));
       if (!posts.at(-1).campos.length) {
-        return {motivo: "formulario_no_verificado", texto: "No he podido verificar el formulario.",
-          url_portal: "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4"};
+        const motivo = posts.at(-1).fallo;
+        return {motivo, texto: motivo === "extension_no_disponible" ? "Revisa su permiso en el navegador." : "El portal no ha respondido."};
       }
       return {motivo: "formulario_verificado", texto: "Ya tienes el formulario del circo.",
         campos_formulario: posts.at(-1).campos, campos_confirmados: [], apertura_municipal: null};
@@ -97,12 +107,29 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
     apertura_municipal: "oferta-con-centro"})`, ctx);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(eventos.filter(e => e.type === "puentevoz-abrir").length, 2);
-  assert.equal(nodos.get("chat").children.at(-1).children.at(-1).textContent, "Abrir el portal del Ayuntamiento");
+  assert.equal(posts.at(-1).fallo, "extension_no_disponible");
 
   delete doc.documentElement.dataset.puentevozMunicipal;
   vm.runInContext('mostrarRespuesta({...r, apertura_municipal: "pestana-sin-extension"})', ctx);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(eventos.filter(e => e.type === "puentevoz-abrir").length, 2);
-  assert.match(nodos.get("chat").children.at(-2).textContent, /permiso para localhost/);
-  assert.equal(nodos.get("chat").children.at(-1).children.at(-1).href, r.url_portal);
+  assert.match(nodos.get("chat").children.at(-1).textContent, /permiso en el navegador/);
+  assert.equal(nodos.get("chat").children.at(-1).children.length, 0);
+  assert.equal(memoriaSesion.get("pv_permiso_formulario"), "sesion-test");
+
+  doc.documentElement.dataset.puentevozMunicipal = "11";
+  await vm.runInContext('sesion = null; revisionMostrada = 0; iniciarConversacion()', ctx);
+  assert.match(nodos.get("chat").children.at(-1).textContent, /puedes usar la extensión/);
+  assert.equal(eventos.filter(e => e.type === "puentevoz-abrir").length, 2);
+  assert.equal(memoriaSesion.get("pv_permiso_formulario"), undefined);
+  vm.runInContext('mostrarRespuesta({...r, apertura_municipal: "portal-lento"})', ctx);
+  await temporizadores.get(vm.runInContext("aperturaMunicipal.limite", ctx))();
+  assert.equal(posts.at(-1).fallo, "portal_sin_respuesta");
+  vm.runInContext('mostrarRespuesta({...r, apertura_municipal: "ficha-ilegible"})', ctx);
+  doc.dispatchEvent({type: "puentevoz-formulario", detail: {
+    apertura: "ficha-ilegible", campos: [], fallo: "campos_no_verificados"
+  }});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(posts.at(-1).fallo, "campos_no_verificados");
+  assert.equal(eventos.filter(e => e.type === "puentevoz-abrir").length, 4);
 });

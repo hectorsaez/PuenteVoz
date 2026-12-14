@@ -47,6 +47,41 @@ def propuesta(g):
     g.procesar(s,"Quiero ir a un taller")
     return s
 
+
+def test_reanuda_la_ficha_tras_revisar_el_permiso_sin_autorizar_otra_apertura():
+    g = sistema()
+    s = propuesta(g)
+    g.procesar(s, "Sí")
+    g.procesar(s, "Abre el formulario")
+    apertura = g.procesar(s, "Sí").apertura_municipal
+    g.recibir_formulario_municipal(s, apertura, (), "extension_no_disponible")
+    r = g.reanudar_formulario(s, extension_disponible=True)
+    assert r.propuesta.id == "x" and r.apertura_municipal is None
+    assert g.reanudar_formulario(s, extension_disponible=True) is None
+    assert g.recibir_formulario_municipal(s, apertura, ("Nombre",)) is None
+    assert g.procesar(s, "Abre el formulario").motivo == "confirmar_apertura"
+    assert not s.apertura_municipal
+
+
+def test_portal_verificado_en_el_servidor_solo_reintenta_tras_un_si():
+    class PortalLento:
+        visitas = 0
+
+        def localizar(self, p):
+            self.visitas += 1
+            return ResultadoLocalizacion(p.url_fuente, "portal_sin_respuesta")
+
+    g = sistema()
+    g.localizador = PortalLento()
+    s = propuesta(g)
+    primera = g.procesar(s, "Sí")
+    assert primera.motivo == "portal_sin_respuesta" and "una vez más" in primera.texto
+    assert g.localizador.visitas == 1
+    segunda = g.procesar(s, "Sí")
+    assert g.localizador.visitas == 2 and "¿Buscamos otra actividad?" in segunda.texto
+    assert not g.procesar(s, "Sí").apertura_municipal
+    assert g.localizador.visitas == 2
+
 def test_aclaraciones_avanzan_sin_cambiar_el_contexto_del_clasificador():
     g=sistema()
     s=propuesta(g)

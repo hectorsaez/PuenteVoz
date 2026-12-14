@@ -45,6 +45,44 @@ CUDA y Whisper Base si usa la CPU. Cuando `nvidia-smi` detecta una GPU NVIDIA, e
 Puedes elegir otro modelo con `--stt` o forzar la CPU con `--dispositivo cpu`.
 Si tienes Piper disponible, usa `bash scripts/servidor_pruebas_voz.sh --con-voz` para oír las respuestas.
 
+### NuExtract3 como respaldo del dictado
+
+Tras autorizar el uso de datos, PuenteVoz intenta resolver cada campo dictable del
+formulario con las reglas contextuales. Si el dictado queda sin resolver, NuExtract3
+recibe únicamente el campo esperado y la transcripción de ese turno. El gestor valida
+el resultado y pide confirmación antes de incorporarlo al borrador. El ajuste fino se
+evaluó con teléfono, DNI, documento, código postal y correo. Los demás campos y el
+reconocimiento de etiquetas utilizan el mismo adaptador con una plantilla específica.
+
+La lectura del formulario combina el nombre accesible de los controles con las marcas de
+obligatoriedad del portal. Las reglas reconocen etiquetas conocidas y NuExtract3 ayuda
+con las ambiguas. PuenteVoz lee primero los campos obligatorios. Los consentimientos y
+firmas aparecen para que la persona los revise en el portal.
+
+En el servidor con GPU NVIDIA y CUDA, ejecuta desde la raíz del proyecto con el ZIP
+del adaptador ajustado en la ruta indicada:
+
+```bash
+unzip -n resultados_nuextract_puentevoz.zip -d models/NuExtract3
+(cd models/NuExtract3 && sha256sum -c SHA256SUMS)
+uvx --from 'huggingface-hub==2.7.0' hf download numind/NuExtract3 \
+  --revision c99dc8f5641b866aa0192b6ea78f84bf9f3535f1 \
+  --cache-dir models/NuExtract3/base
+bash scripts/servidor_pruebas_voz.sh --stt base --stt-cpu
+```
+
+El arranque muestra `Extracción de datos: reglas contextuales + NuExtract3 ajustado en CUDA (NF4).`
+Los dos lanzadores de servidor cargan el adaptador si está instalado y hay CUDA.
+En un lanzamiento directo con `uv run`, añade `--with-requirements datasets/extraccion/requirements_nuextract3.txt`
+antes de `python -m api`. `PUENTEVOZ_ADAPTADOR_NUEXTRACT3` permite indicar otra carpeta
+de adaptador con `experimento.json` en su carpeta padre.
+
+Con `--sin-nuextract3`, sin CUDA o si faltan artefactos, el servidor usa solo reglas.
+NuExtract3 usó unos 4,5 GiB de VRAM en el notebook, antes de cargar Whisper y Qwen.
+En una GPU de 6 GiB, `--stt-cpu` ejecuta Whisper en CPU y reserva CUDA para el extractor.
+En el lanzador Android, configura también `PUENTEVOZ_INTERPRETE=ninguno` si los dos modelos
+de respaldo no caben juntos.
+
 En un Mac con Apple Silicon, puedes comparar Whisper Turbo en CPU y en la GPU con Metal.
 Arranca un servidor cada vez y repite las mismas frases después del primer turno.
 
@@ -192,6 +230,21 @@ y selecciona `services/api/extension-municipal`. Si ya tenías la extensión ins
 desde el gestor de extensiones. Después recarga la demo.
 Para reproducir el caso del catálogo, añade `--sin-web --port 8000` al comando de arranque.
 El catálogo se consulta sin claves de búsqueda. La lectura del portal municipal requiere internet.
+
+Recarga la extensión **0.11.0** para leer los tipos de control y las marcas de obligatoriedad.
+Si falta la extensión, PuenteVoz pide revisar el permiso y conserva la ficha al recargar la
+pestaña. Si el portal tarda en responder, ofrece un reintento con confirmación. Si la página
+carga pero los campos no se pueden verificar, propone buscar otra actividad.
+En Torrent, prueba con «Quiero ir a la charla de comunicación y gestión de conflictos en Torrent».
+Tras aceptar la actividad, pide «muéstrame el formulario» y confirma la apertura. La extensión lee las etiquetas de la ficha pública.
+La convocatoria de Xirivella y los formularios de Alboraia, Quart de Poblet, Manises y Burjassot
+figuran en el catálogo complementario con el estado verificado de cada convocatoria y un enlace de consulta.
+
+Para probar una solicitud privada, di «Quiero probar una clase de yoga en Manises».
+Saluda al Sol publica la solicitud de prueba en su web. Tras confirmar la apertura,
+PuenteVoz lee sus etiquetas y muestra el enlace al centro para continuar.
+Aliarte muestra el enlace de consulta de plazas. Pádel Alboraya Indoor y Vest Pádel Club
+abren sus agendas de clases en el navegador para que la persona revise allí los horarios y la disponibilidad.
 
 En una conversación nueva, di «Me gustaría reservar invitaciones para el circo Wonderland en Valencia»,
 acepta la propuesta y pide ver la solicitud, por ejemplo «Muéstrame aquí el impreso de inscripción».
