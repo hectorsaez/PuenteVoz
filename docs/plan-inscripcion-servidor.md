@@ -112,6 +112,7 @@ Envía → lee el resultado del portal → «Ya estás apuntada a Acuarela. Te l
 - Las **declaraciones legales** (empadronado, pensionista, política de privacidad) las confirma la
   persona una a una; PuenteVoz no las acepta por ella.
 - **Captcha, Cl@ve, certificado o contraseña** → se para y lo explica: no se intenta saltar.
+  Plan para que la propia persona pase el captcha: `docs/plan-captcha.md`.
 - Pagos o tasas → se para.
 - Si algo no coincide (otra actividad, otro centro, un campo que no sabe rellenar) → se para sin
   enviar.
