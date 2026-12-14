@@ -1,8 +1,15 @@
 /* PuenteVoz — interfaz para personas mayores.
    Letra base grande (22,5 px) y ajustable; botones grandes; sin emojis (iconos de línea SVG).
-   Paleta tomada de la app Android (ui/theme/Color.kt). */
+   Paleta tomada de la app Android (ui/theme/Color.kt).
+   Accesibilidad (WCAG 2.x y uifrommars.com/como-disenar-web-app-accesible): texto ≥ 4,5:1 y
+   texto grande, iconos y bordes de campos ≥ 3:1 en los dos modos; el estado nunca se indica solo
+   con color (icono y texto); botones de ≥ 48 px separados entre sí; sin títulos en mayúsculas. */
 :root {
   --fondo: #f4f6f9; --cabecera: #0d253f; --texto-cab: #fff; --accion: #1565c0; --accion-oscura: #0d47a1;
+  --accion-texto: #1565c0;   /* acción como texto o borde sobre el panel (5,75:1) */
+  --rojo-boton: #c62828;     /* fondo del botón al grabar, con texto blanco (5,6:1) */
+  --borde-campo: #5b6b80;    /* borde de los campos de texto (5,4:1) */
+  --enfoque: #b45309;        /* anillo de foco (5:1 sobre blanco) */
   --b-usuario: #dceafa; --t-usuario: #0d253f; --b-asistente: #fff; --t-asistente: #111827;
   --borde: #c3cdd9; --t-sec: #3f4d5e; --rojo: #c62828; --rojo-fondo: #fdecec;
   --verde: #15803d; --verde-fondo: #e6f4ea; --ambar: #b45309; --ambar-fondo: #fef3c7;
@@ -11,17 +18,19 @@
   --ancho: 640px;            /* ancho máximo de la conversación; crece en tabletas */
 }
 :root[data-tema="oscuro"] {
-  --fondo: #0f141a; --cabecera: #162230; --accion: #3b82f6; --accion-oscura: #2563eb;
+  --fondo: #0f141a; --cabecera: #162230; --accion: #2563eb; --accion-oscura: #1d4ed8;
+  --accion-texto: #60a5fa; --rojo-boton: #dc2626; --borde-campo: #7d8da3; --enfoque: #f59e0b;
   --b-usuario: #1e3a5f; --t-usuario: #e2e8f0; --b-asistente: #1c2530; --t-asistente: #f1f5f9;
-  --borde: #2e3b4e; --t-sec: #a7b4c6; --rojo: #ef4444; --rojo-fondo: #3b1a1a;
+  --borde: #2e3b4e; --t-sec: #a7b4c6; --rojo: #f87171; --rojo-fondo: #3b1a1a;
   --verde: #22c55e; --verde-fondo: #143823; --ambar: #f59e0b; --ambar-fondo: #3a270d;
   --tarjeta: #162b42; --tarjeta-borde: #26476b; --panel: #162230;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-tema]) {
-    --fondo: #0f141a; --cabecera: #162230; --accion: #3b82f6; --accion-oscura: #2563eb;
+    --fondo: #0f141a; --cabecera: #162230; --accion: #2563eb; --accion-oscura: #1d4ed8;
+  --accion-texto: #60a5fa; --rojo-boton: #dc2626; --borde-campo: #7d8da3; --enfoque: #f59e0b;
     --b-usuario: #1e3a5f; --t-usuario: #e2e8f0; --b-asistente: #1c2530; --t-asistente: #f1f5f9;
-    --borde: #2e3b4e; --t-sec: #a7b4c6; --rojo: #ef4444; --rojo-fondo: #3b1a1a;
+    --borde: #2e3b4e; --t-sec: #a7b4c6; --rojo: #f87171; --rojo-fondo: #3b1a1a;
     --verde: #22c55e; --verde-fondo: #143823; --ambar: #f59e0b; --ambar-fondo: #3a270d;
     --tarjeta: #162b42; --tarjeta-borde: #26476b; --panel: #162230;
   }
@@ -32,7 +41,8 @@ html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; font: calc(18px * var(--escala))/1.5 system-ui, sans-serif;
        background: var(--fondo); color: var(--t-asistente); -webkit-text-size-adjust: 100%; }
 button { font: inherit; -webkit-tap-highlight-color: transparent; }
-:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--enfoque); outline-offset: 2px; }
+header :focus-visible { outline-color: #f59e0b; }   /* la cabecera es oscura en los dos modos */
 [hidden] { display: none !important; }
 
 /* --- Cabecera: estado del servidor, nombre, versión y acciones ----------------------------- */
@@ -42,18 +52,22 @@ header { display: flex; justify-content: space-between; align-items: center; gap
 .marca { display: flex; align-items: center; gap: .1rem; min-width: 0; }
 .titulo { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
 h1 { font-size: 22px; margin: 0; font-weight: 700; white-space: nowrap; }  /* fijo: no empuja los botones */
-.version { font-size: 12px; font-weight: 600; opacity: .85; letter-spacing: .02em; white-space: nowrap; }
-/* La bolita mide 14 px pero su zona táctil 44 px; en rojo, tocarla reintenta. */
-.servidor { display: grid; place-items: center; width: 36px; height: 44px; margin-left: -.35rem;
+.version { font-size: 14px; font-weight: 600; opacity: .9; white-space: nowrap; }
+/* La bolita mide 20 px pero su zona táctil 44 px; en rojo, tocarla reintenta. Lleva un icono
+   (✓ conectado, reloj lento, ! sin conexión) para que el estado no dependa solo del color. */
+.servidor { display: grid; place-items: center; width: 40px; height: 44px; margin-left: -.35rem;
             background: none; border: 0; padding: 0; cursor: default; }
-.bolita { width: 14px; height: 14px; border-radius: 50%; background: #94a3b8; box-shadow: 0 0 0 3px #fff3; }
+.bolita { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #94a3b8;
+          box-shadow: 0 0 0 3px #fff3; }
+.bolita svg { width: 16px; height: 16px; fill: none; stroke: #0d253f; stroke-width: 3; stroke-linecap: round;
+              stroke-linejoin: round; }
 .servidor[data-estado="ok"] .bolita { background: #22c55e; }
 .servidor[data-estado="lento"] .bolita { background: #f59e0b; }
 .servidor[data-estado="fuera"] { cursor: pointer; }
 .servidor[data-estado="fuera"] .bolita { background: #ef4444; animation: latido 1.6s ease-in-out infinite; }
 @keyframes latido { 50% { box-shadow: 0 0 0 7px #ef444455; } }
 
-.acciones { display: flex; gap: .35rem; align-items: center; }
+.acciones { display: flex; gap: .6rem; align-items: center; }   /* ≥ 8 px entre botones: menos toques erróneos */
 header .acciones button { display: inline-flex; align-items: center; justify-content: center; gap: .3rem;
   color: #fff; background: transparent; border: 1.5px solid #fff8; border-radius: 12px;
   min-width: 48px; height: 48px; padding: 0 .55rem; cursor: pointer; font-size: 18px; }
@@ -70,10 +84,10 @@ header .acciones button[aria-expanded="true"] { background: #fff3; }
                 padding: .6rem 1rem; background: var(--panel); border-bottom: 1px solid var(--borde); }
 .grupo-letra { display: flex; align-items: center; gap: 1rem; }
 .ajuste-letra .tema { display: inline-flex; align-items: center; gap: .5rem; min-height: 56px; padding: 0 1rem;
-                      border-radius: 12px; border: 2px solid var(--accion); background: transparent;
-                      color: var(--accion); font-weight: 600; cursor: pointer; }
-.ajuste-letra button { min-width: 64px; height: 56px; border-radius: 12px; border: 2px solid var(--accion);
-                       background: transparent; color: var(--accion); font-weight: 700; font-size: 22px; cursor: pointer; }
+                      border-radius: 12px; border: 2px solid var(--accion-texto); background: transparent;
+                      color: var(--accion-texto); font-weight: 600; cursor: pointer; }
+.ajuste-letra button { min-width: 64px; height: 56px; border-radius: 12px; border: 2px solid var(--accion-texto);
+                       background: transparent; color: var(--accion-texto); font-weight: 700; font-size: 22px; cursor: pointer; }
 .ajuste-letra button:disabled { opacity: .4; cursor: default; }
 #letra-nivel { min-width: 7.5em; text-align: center; font-weight: 600; }
 
@@ -86,19 +100,24 @@ main { flex: 1; overflow-y: auto; padding: 1rem max(1rem, calc((100% - var(--anc
 .sistema { margin-right: auto; margin-left: 0; background: var(--b-asistente); color: var(--t-asistente);
            border: 1px solid var(--borde); border-bottom-left-radius: 6px; }
 .usuario { margin-left: auto; margin-right: 0; background: var(--b-usuario); color: var(--t-usuario); border-bottom-right-radius: 6px; }
-.error { margin-inline: auto; background: var(--rojo-fondo); color: var(--rojo); border: 1px solid var(--rojo); }
+.error { display: flex; gap: .5rem; align-items: flex-start; margin-inline: auto; background: var(--rojo-fondo);
+         color: var(--rojo); border: 2px solid var(--rojo); font-weight: 600; }
+.icono-error { flex: none; width: 1.3em; height: 1.3em; margin-top: .05em; border-radius: 50%; background: var(--rojo);
+               fill: none; stroke: var(--rojo-fondo); stroke-width: 3; stroke-linecap: round; }
 .burbuja a { display: inline-block; margin-top: .5rem; padding: .6rem 1rem; border-radius: 12px; min-height: 48px;
              background: var(--accion); color: #fff; text-decoration: none; font-weight: 600; }
 
 .borrador { max-height: 34vh; overflow-y: auto; margin: 0 auto .5rem; width: calc(100% - 2rem); max-width: var(--ancho);
             padding: .65rem 1rem; border: 1px solid var(--tarjeta-borde); border-radius: 14px; background: var(--tarjeta); }
-.borrador h2 { font-size: 1em; margin: 0; color: var(--accion); }
+.borrador h2 { font-size: 1em; margin: 0; color: var(--accion-texto); }
 .borrador dl { margin: .35rem 0 0; }
 .borrador dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem;
                    padding: .35rem 0; border-top: 1px solid var(--tarjeta-borde); }
 .borrador dt { font-weight: 600; }
 .borrador dd { margin: 0; overflow-wrap: anywhere; min-width: 0; color: var(--t-sec); }
-.borrador dd.ok { color: var(--verde); font-weight: 700; }
+.borrador dd.ok { display: inline-flex; align-items: center; gap: .25rem; color: var(--verde); font-weight: 700; }
+.borrador dd.ok svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 3;
+                      stroke-linecap: round; stroke-linejoin: round; }
 
 /* --- Pie: estado y botón de hablar ------------------------------------------------------------------ */
 footer { padding: .7rem 1rem calc(.8rem + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--borde); }
@@ -106,9 +125,38 @@ footer > * { max-width: var(--ancho); margin-inline: auto; }
 #estado { margin-bottom: .5rem; min-height: 1.5em; text-align: center; font-size: .9em; color: var(--t-sec); }
 #revisar-portal { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 56px;
                   margin-bottom: .5rem; font-weight: 700; border-radius: 14px; background: transparent;
-                  color: var(--accion); border: 2px solid var(--accion); cursor: pointer; }
+                  color: var(--accion-texto); border: 2px solid var(--accion-texto); cursor: pointer; }
+/* Botones del pie: «Escribir» a la izquierda (secundario, con contorno) y «Hablar», el principal,
+   ocupando el resto. Separados 16 px para no pulsar uno por otro. */
+.controles { display: flex; gap: 1rem; align-items: stretch; }
+#teclado { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
+           gap: .2rem; width: clamp(96px, 26%, 150px); min-height: clamp(84px, 13vh, 128px); padding: .5rem;
+           border-radius: 18px; border: 2px solid var(--accion-texto); background: var(--panel);
+           color: var(--accion-texto); font-weight: 700; font-size: .85em; cursor: pointer; }
+#teclado[aria-expanded="true"] { background: var(--tarjeta); border-width: 3px; }
+#teclado:disabled { opacity: .45; cursor: default; }
+.icono-teclado { width: clamp(36px, 5.5vh, 48px); height: clamp(36px, 5.5vh, 48px); fill: none; stroke: currentColor;
+                 stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Casilla para escribir: aparece encima de los botones, con su rótulo visible. */
+.escribir { display: flex; flex-direction: column; gap: .4rem; margin-bottom: .75rem; }
+.escribir label { font-weight: 700; }
+.escribir textarea { width: 100%; min-height: 3.2em; max-height: 30vh; padding: .6rem .8rem; resize: none;
+                     font: inherit; line-height: 1.4; color: var(--t-asistente); background: var(--b-asistente);
+                     border: 2px solid var(--borde-campo); border-radius: 14px; }
+.escribir textarea:focus-visible { outline: 3px solid var(--enfoque); outline-offset: 1px; border-color: var(--accion-texto); }
+.escribir textarea::placeholder { color: var(--t-sec); opacity: 1; }
+.escribir .ayuda { margin: 0; font-size: .8em; color: var(--t-sec); }
+.botones-escribir { display: flex; gap: 1rem; justify-content: flex-end; }
+.botones-escribir button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+                           min-height: 56px; padding: 0 1.2rem; border-radius: 14px; font-weight: 700; cursor: pointer; }
+.botones-escribir .secundario { background: transparent; color: var(--accion-texto); border: 2px solid var(--accion-texto); }
+.botones-escribir .primario { flex: 1; max-width: 16rem; background: var(--accion); color: #fff; border: 0;
+                              box-shadow: 0 3px 0 var(--accion-oscura); }
+.botones-escribir button:disabled { opacity: .5; box-shadow: none; cursor: default; }
+
 /* Rectangular y grande: el control principal para personas mayores. */
-#hablar { display: flex; align-items: center; justify-content: center; gap: .75rem; width: 100%;
+#hablar { display: flex; align-items: center; justify-content: center; gap: .75rem; flex: 1; min-width: 0;
           min-height: clamp(84px, 13vh, 128px); padding: .8rem 1.2rem; border: 0; border-radius: 18px;
           background: var(--accion); color: #fff; font-weight: 700; font-size: 1.1em; cursor: pointer;
           box-shadow: 0 4px 0 var(--accion-oscura); }
@@ -116,7 +164,7 @@ footer > * { max-width: var(--ancho); margin-inline: auto; }
 .icono-hablar { width: clamp(44px, 7vh, 64px); height: clamp(44px, 7vh, 64px); fill: none; stroke: currentColor;
                 stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 #hablar:not(.con-texto) #hablar-texto { display: none; }
-#hablar.grabando { background: var(--rojo); box-shadow: 0 4px 0 #8e1c1c; }
+#hablar.grabando { background: var(--rojo-boton); box-shadow: 0 4px 0 #8e1c1c; }
 #hablar.grabando .icono-hablar { fill: currentColor; stroke: none; width: clamp(36px, 5.5vh, 50px); }
 #hablar .ondas { display: none; gap: 4px; align-items: center; height: 1.4em; }
 #hablar.grabando .ondas { display: inline-flex; }
@@ -130,7 +178,7 @@ footer > * { max-width: var(--ancho); margin-inline: auto; }
 /* Móvil estrecho: la cabecera solo muestra iconos. */
 @media (max-width: 399px) { .rotulo { display: none; } }
 @media (max-width: 479px) {
-  header .acciones { gap: .25rem; }
+  header .acciones { gap: .45rem; }
   header .acciones button { min-width: 44px; height: 44px; padding: 0 .4rem; }
   h1 { font-size: 20px; }
 }
@@ -143,7 +191,7 @@ footer > * { max-width: var(--ancho); margin-inline: auto; }
   h1 { font-size: 26px; }
   main { padding-block: 1.5rem; }
   body { font-size: calc(19.5px * var(--escala)); }   /* la tableta se mira desde más lejos */
-  #hablar { max-width: 560px; }
+  .controles, .escribir { max-width: 680px; }   /* casilla y botones alineados */
 }
 /* Tableta u ordenador en horizontal. */
 @media (min-width: 1100px) { :root { --ancho: 900px; } }
@@ -153,6 +201,10 @@ footer > * { max-width: var(--ancho); margin-inline: auto; }
   footer { display: flex; align-items: center; gap: 1rem; padding-block: .4rem; }
   footer > * { margin: 0; }
   #estado { flex: 1; margin: 0; text-align: left; }
+  .controles { flex: 0 0 auto; }
   #hablar { width: auto; min-width: 220px; min-height: 64px; }
+  #teclado { width: 110px; min-height: 64px; flex-direction: row; gap: .4rem; }
+  .escribir { position: fixed; inset: auto .75rem .75rem; z-index: 2; padding: .75rem; background: var(--panel);
+              border: 1px solid var(--borde); border-radius: 16px; box-shadow: 0 6px 18px #0005; }
   .borrador { max-height: 26vh; }
 }

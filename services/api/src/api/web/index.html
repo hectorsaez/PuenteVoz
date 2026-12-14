@@ -19,12 +19,18 @@
     <symbol id="i-repetir" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7"/><path d="M20 4v4.7h-4.7"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.3"/><path d="M4 20v-4.7h4.7"/></symbol>
     <symbol id="i-tema" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" class="relleno"/></symbol>
     <symbol id="i-nueva" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-teclado" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M6.5 13.5h.01M17 13.5h.01M9.5 14h5"/></symbol>
+    <symbol id="i-enviar" viewBox="0 0 24 24"><path d="M4 12l16-7-6.5 15-2.5-6z"/><path d="M11 14l9-9"/></symbol>
+    <symbol id="i-cerrar" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-ok" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-aviso" viewBox="0 0 24 24"><path d="M12 7.5v6M12 17h.01"/></symbol>
+    <symbol id="i-reloj" viewBox="0 0 24 24"><path d="M12 7v5.5l3 2"/></symbol>
   </svg>
 
   <header>
     <div class="marca">
       <button id="servidor" class="servidor" type="button" aria-live="polite" aria-label="Comprobando el servidor"
-              title="Comprobando el servidor"><span class="bolita"></span></button>
+              title="Comprobando el servidor"><span class="bolita"><svg aria-hidden="true"><use id="servidor-icono" href="#i-reloj"/></svg></span></button>
       <div class="titulo"><h1>PuenteVoz</h1><span id="version" class="version" title="Versión">v0.1.0</span></div>
     </div>
     <div class="acciones">
@@ -47,7 +53,7 @@
     <button id="tema" type="button" class="tema" aria-label="Cambiar entre modo claro y oscuro">
       <svg class="icono"><use href="#i-tema"/></svg><span id="tema-texto">Modo oscuro</span></button>
   </div>
-  <main id="chat" aria-live="polite"></main>
+  <main id="chat" role="log" aria-live="polite" aria-label="Conversación"></main>
   <section id="borrador" class="borrador" aria-labelledby="titulo-borrador" hidden>
     <h2 id="titulo-borrador">Borrador de inscripción</h2>
     <dl id="campos"></dl>
@@ -55,11 +61,32 @@
   <footer>
     <p id="estado" role="status"></p>
     <button id="revisar-portal" type="button" hidden>Revisar en el portal</button>
-    <button id="hablar" class="con-texto" type="button" aria-label="Pulsa para hablar">
-      <span class="ondas" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-      <svg class="icono-hablar" aria-hidden="true"><use id="hablar-icono" href="#i-micro"/></svg>
-      <span id="hablar-texto">Pulsa para hablar</span>
-    </button>
+    <!-- Escribir en lugar de hablar: aparece al pulsar «Escribir», junto al botón de hablar. -->
+    <form id="escribir" class="escribir" hidden>
+      <label for="mensaje">Escribe tu mensaje</label>
+      <textarea id="mensaje" rows="2" maxlength="500" enterkeyhint="send" autocomplete="off"
+                autocapitalize="sentences" spellcheck="true" aria-describedby="ayuda-mensaje"
+                placeholder="Por ejemplo: quiero hacer yoga"></textarea>
+      <p id="ayuda-mensaje" class="ayuda">Pulsa «Enviar» o la tecla Intro cuando termines.</p>
+      <div class="botones-escribir">
+        <button id="cerrar-teclado" type="button" class="secundario">
+          <svg class="icono" aria-hidden="true"><use href="#i-cerrar"/></svg><span>Cerrar</span></button>
+        <button id="enviar-texto" type="submit" class="primario">
+          <svg class="icono" aria-hidden="true"><use href="#i-enviar"/></svg><span>Enviar</span></button>
+      </div>
+    </form>
+    <div class="controles">
+      <button id="teclado" type="button" aria-expanded="false" aria-controls="escribir"
+              aria-label="Escribir con el teclado">
+        <svg class="icono-teclado" aria-hidden="true"><use href="#i-teclado"/></svg>
+        <span>Escribir</span>
+      </button>
+      <button id="hablar" class="con-texto" type="button" aria-label="Pulsa para hablar">
+        <span class="ondas" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <svg class="icono-hablar" aria-hidden="true"><use id="hablar-icono" href="#i-micro"/></svg>
+        <span id="hablar-texto">Pulsa para hablar</span>
+      </button>
+    </div>
   </footer>
   <script src="app.js"></script>
 </body>

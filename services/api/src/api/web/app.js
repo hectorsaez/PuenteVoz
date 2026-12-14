@@ -5,7 +5,7 @@ const MAX_SEGUNDOS = 30;
 const $ = id => document.getElementById(id);
 const chat = $("chat"), estado = $("estado"), boton = $("hablar");
 // Versión de la interfaz web. Dentro de la app Android se muestra la de la APK (PuenteVozApp/x.y.z).
-const VERSION_WEB = "0.1.0";
+const VERSION_WEB = "0.2.0";
 const versionApk = ((globalThis.navigator?.userAgent || "").match(/PuenteVozApp\/([\w.-]+)/) || [])[1];
 $("version").textContent = "v" + (versionApk || VERSION_WEB);
 $("version").title = versionApk ? `App ${versionApk} · Interfaz ${VERSION_WEB}` : `Interfaz ${VERSION_WEB}`;
@@ -64,7 +64,13 @@ fetch("/api/salud").then(r => r.json()).then(d => {
 function burbuja(texto, clase, enlace, etiqueta = "Abrir la página encontrada") {
   const d = document.createElement("div");
   d.className = "burbuja " + clase;
-  d.textContent = texto;
+  if (clase === "error") {  // el error se distingue por el icono y el texto, no solo por el color
+    d.setAttribute("role", "alert");
+    d.innerHTML = '<svg class="icono-error" aria-hidden="true"><use href="#i-aviso"/></svg><span></span>';
+    d.querySelector("span").textContent = texto;
+  } else {
+    d.textContent = texto;
+  }
   if (enlace && /^https?:\/\//i.test(enlace)) {
     d.appendChild(document.createElement("br"));
     const a = document.createElement("a");
@@ -73,7 +79,9 @@ function burbuja(texto, clase, enlace, etiqueta = "Abrir la página encontrada")
   }
   chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
 }
-const ponerEstado = (t, ocupado = false) => { estado.textContent = t; boton.disabled = ocupado; };
+const ponerEstado = (t, ocupado = false) => {
+  estado.textContent = t; boton.disabled = ocupado; $("enviar-texto").disabled = ocupado;
+};
 
 // --- Tema claro/oscuro y tamaño de letra (como en la app Android) ---
 const raiz = document.documentElement;
@@ -117,6 +125,7 @@ const bolita = $("servidor");
 function ponerConexion(estadoServidor) {
   if (typeof estadoServidor === "boolean") estadoServidor = estadoServidor ? "ok" : "fuera";
   bolita.dataset.estado = estadoServidor;
+  $("servidor-icono").setAttribute("href", {ok: "#i-ok", lento: "#i-reloj", fuera: "#i-aviso"}[estadoServidor]);
   const texto = {ok: "Servidor conectado", lento: "El servidor responde despacio",
                  fuera: "Sin conexión con el servidor. Toca para reintentar"}[estadoServidor];
   bolita.setAttribute("aria-label", texto); bolita.title = texto;
@@ -145,7 +154,10 @@ async function api(ruta, opciones = {}) {
   if (r.status === 401) throw new Error("Acceso no autorizado. Abre de nuevo el enlace que muestra el servidor.");
   if (!r.ok) {
     let msg = "Error " + r.status;
-    try { msg = (await r.json()).detail || msg; } catch (_) {}
+    try {
+      const detalle = (await r.json()).detail;
+      msg = typeof detalle === "string" ? detalle : r.status === 422 ? "No he podido usar ese mensaje. Revísalo, por favor." : msg;
+    } catch (_) {}
     throw Object.assign(new Error(msg), {estadoHttp: r.status});
   }
   return r.status === 204 ? null : r.json();
@@ -304,8 +316,12 @@ function mostrarRespuesta(r) {
   for (const etiqueta of campos) {
     const fila = document.createElement("div"), nombre = document.createElement("dt"), valor = document.createElement("dd");
     nombre.textContent = etiqueta;
-    valor.textContent = confirmados.has(etiqueta) ? "Confirmado" : "Sin preparar";
-    if (confirmados.has(etiqueta)) valor.className = "ok";
+    if (confirmados.has(etiqueta)) {
+      valor.className = "ok";
+      valor.innerHTML = '<svg aria-hidden="true"><use href="#i-ok"/></svg><span>Confirmado</span>';
+    } else {
+      valor.textContent = "Sin preparar";
+    }
     fila.append(nombre, valor);
     $("campos").appendChild(fila);
   }
@@ -404,16 +420,81 @@ async function enviar(sesionOrigen, audio, revisionAlGrabar) {
   } catch (e) {
     if (sesion === sesionOrigen) burbuja(e.message, "error");
   } finally {
-    if (sesion === sesionOrigen) {
-      turnoPendiente = false;
-      const resultado = formularioDiferido;
-      formularioDiferido = null;
-      if (resultado) debeHablar = mostrarVigente(resultado) || debeHablar;
-      ponerEstado("");
-      if (vozActiva && debeHablar) hablar();
-    }
+    cerrarTurno(sesionOrigen, debeHablar);
   }
 }
+
+// Fin de un turno (hablado o escrito): muestra lo que llegó mientras tanto y lee la respuesta.
+function cerrarTurno(sesionOrigen, debeHablar) {
+  if (sesion !== sesionOrigen) return;
+  turnoPendiente = false;
+  const resultado = formularioDiferido;
+  formularioDiferido = null;
+  if (resultado) debeHablar = mostrarVigente(resultado) || debeHablar;
+  ponerEstado("");
+  if (vozActiva && debeHablar) hablar();
+}
+
+// --- Escribir con el teclado en lugar de hablar ---------------------------------------------------
+// El botón «Escribir», junto al de hablar, muestra una casilla con su rótulo. Intro envía; Esc cierra.
+const formEscribir = $("escribir"), mensaje = $("mensaje"), botonTeclado = $("teclado");
+
+function abrirTeclado(abrir) {
+  formEscribir.hidden = !abrir;
+  botonTeclado.setAttribute("aria-expanded", String(abrir));
+  botonTeclado.setAttribute("aria-label", abrir ? "Cerrar la casilla para escribir" : "Escribir con el teclado");
+  if (abrir) {
+    mensaje.focus();
+    chat.scrollTop = chat.scrollHeight;
+  } else {
+    botonTeclado.focus();
+  }
+}
+
+function ajustarAltura() {  // la casilla crece con el texto hasta su máximo
+  mensaje.style.height = "auto";
+  mensaje.style.height = mensaje.scrollHeight + "px";
+}
+
+async function enviarTexto(sesionOrigen, texto, revision) {
+  turnoPendiente = true;
+  ponerEstado("Enviando…", true);
+  burbuja(texto, "usuario");
+  mensaje.value = "";
+  ajustarAltura();
+  mensaje.blur();  // en el móvil se esconde el teclado para ver la respuesta
+  let debeHablar = false;
+  try {
+    const d = await api("/api/sesiones/" + sesionOrigen + "/texto", {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({texto, revision})});
+    if (sesion !== sesionOrigen) return;
+    debeHablar = mostrarVigente(d.respuesta);
+  } catch (e) {
+    if (sesion === sesionOrigen) {
+      burbuja(e.message, "error");
+      if (!mensaje.value) { mensaje.value = texto; ajustarAltura(); }  // no se pierde lo escrito
+    }
+  } finally {
+    cerrarTurno(sesionOrigen, debeHablar);
+  }
+}
+
+botonTeclado.addEventListener("click", () => { desbloquearAudio(); abrirTeclado(formEscribir.hidden); });
+$("cerrar-teclado").addEventListener("click", () => abrirTeclado(false));
+mensaje.addEventListener("input", ajustarAltura);
+mensaje.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); formEscribir.requestSubmit(); }
+  else if (e.key === "Escape") abrirTeclado(false);
+});
+formEscribir.addEventListener("submit", async e => {
+  e.preventDefault();
+  const texto = mensaje.value.trim();
+  if (!texto) { ponerEstado("Escribe algo antes de enviar."); mensaje.focus(); return; }
+  if (turnoPendiente || grabador?.state === "recording") return;
+  callar();
+  if (!sesion) await nuevaConversacion();
+  if (sesion) enviarTexto(sesion, texto, revisionMostrada);
+});
 
 boton.addEventListener("click", () => (grabador && grabador.state === "recording") ? parar() : empezar());
 $("nueva").addEventListener("click", nuevaConversacion);

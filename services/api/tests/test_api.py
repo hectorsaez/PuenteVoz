@@ -101,6 +101,30 @@ def test_aceptacion_devuelve_url_del_portal():
     assert d["respuesta"]["url_portal"] == "https://www.valencia.es/portal"
 
 
+def test_texto_escrito_sigue_el_mismo_camino_que_el_audio_sin_stt():
+    c, _, llamadas = sistema("no debería usarse")
+    sid = sesion(c)
+    r = c.post(f"/api/sesiones/{sid}/texto", json={"texto": "  quiero\n pintar  "}, headers=auth())
+    assert r.status_code == 200
+    d = r.json()
+    assert llamadas == []                      # no pasa por el transcriptor
+    assert d["transcripcion"] == "quiero pintar"
+    assert d["respuesta"]["revision"] == 1
+    assert d["respuesta"]["estado"] == "espera_aceptacion"
+    assert r.headers["cache-control"] == "no-store"
+
+
+def test_texto_escrito_valida_y_exige_token():
+    c, *_ = sistema()
+    sid = sesion(c)
+    assert c.post(f"/api/sesiones/{sid}/texto", json={"texto": "hola"}).status_code == 401
+    assert c.post(f"/api/sesiones/{sid}/texto", json={"texto": "   "}, headers=auth()).status_code == 422
+    assert c.post(f"/api/sesiones/{sid}/texto", json={"texto": "x" * 501}, headers=auth()).status_code == 422
+    assert c.post(f"/api/sesiones/{sid}/texto", json={"texto": "hola", "revision": -1},
+                  headers=auth()).status_code == 422
+    assert c.post("/api/sesiones/nope/texto", json={"texto": "hola"}, headers=auth()).status_code == 404
+
+
 def test_sesion_desconocida_404():
     c, *_ = sistema()
     assert c.post("/api/sesiones/nope/audio", content=WAV, headers=auth()).status_code == 404
