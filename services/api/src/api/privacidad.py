@@ -4,7 +4,7 @@ Se activa con `--modo-privado` o con PUENTEVOZ_MODO_PRIVADO=1 en .env. Durante l
 pruebas puede estar desactivado; en producción debe estar activado. Con él:
 
 - No se permite `--depurar` (escribiría transcripciones en el log).
-- TEMPORAL: la búsqueda web (Anthropic y Tavily) sigue activa, así que la petición del
+- TEMPORAL: la búsqueda web externa sigue activa, así que la petición del
   usuario sí sale a esos servicios. Lo recomendable es sustituirla por un LLM local.
   STT y TTS ya son locales.
 - Los logs no incluyen trazas de excepciones, cuyos mensajes podrían contener texto

@@ -608,7 +608,8 @@ class RecomendadorWeb:
             Propuesta(tipo, tipo, r.get("titulo") or ent.get("evento") or url, None,
                       None, url, r.get("url_inscripcion"),
                       float(r.get("confianza", 0.0)),
-                      ent.get("tipo") == "tramite_administrativo"),
+                      ent.get("tipo") == "tramite_administrativo",
+                      destino=r.get("recinto_verificado")),
             "propuesta",
         )
 

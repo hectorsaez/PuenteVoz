@@ -54,8 +54,8 @@ def di(sistema, texto, intencion="intencion_desconocida", confianza=.99):
 def hasta_autorizacion(sistema):
     di(sistema, "Quiero renovar el DNI", "solicitar_actividad")
     r = di(sistema, "Sí", "aceptar_actividad")
-    assert r.estado == Estado.PORTAL_LOCALIZADO and "preparar tus datos" in r.texto
-    r = di(sistema, "Sí")
+    assert r.estado == Estado.PORTAL_LOCALIZADO and "autorizas" in r.texto
+    r = di(sistema, "Ayúdame")
     assert r.estado == Estado.ESPERA_AUTORIZACION_DATOS
     return r
 
@@ -63,7 +63,8 @@ def hasta_autorizacion(sistema):
 def recoger_todo(sistema):
     hasta_autorizacion(sistema)
     di(sistema, "Sí, autorizo")
-    for dicho in (NOMBRE, DNI, TEL, EMAIL):
+    assert di(sistema, NOMBRE).estado == Estado.ESPERA_DATO
+    for dicho in (DNI, TEL, EMAIL):
         assert di(sistema, dicho).estado == Estado.ESPERA_CONFIRMACION_DATO
         r = di(sistema, "Sí, es correcto")
     return r
@@ -87,7 +88,7 @@ def test_sin_oferta_si_no_se_recogen_datos():
     g.procesar(s, "Quiero renovar el DNI")
     beto.p = Prediccion("aceptar_actividad", .99)
     r = g.procesar(s, "Sí")
-    assert r.estado == Estado.PORTAL_LOCALIZADO and "preparar tus datos" not in r.texto
+    assert r.estado == Estado.PORTAL_LOCALIZADO and "autorizas" not in r.texto
     with pytest.raises(ValueError):
         Orquestador(Beto(), Recomendador(), recoger_datos=True)
 
@@ -97,6 +98,16 @@ def test_negarse_no_recoge_nada(sistema):
     r = di(sistema, "No, no autorizo")
     assert r.estado == Estado.PORTAL_LOCALIZADO and r.motivo == "datos_rechazados"
     assert not sistema[2].datos and not sistema[2].campos_pendientes
+
+
+def test_un_solo_si_autoriza_el_borrador_y_el_nombre_avanza(sistema):
+    di(sistema, "Quiero renovar el DNI", "solicitar_actividad")
+    oferta = di(sistema, "Sí")
+    assert "autorizas" in oferta.texto and not sistema[2].datos
+    assert di(sistema, "Sí", "autorizar_uso_datos").estado == Estado.ESPERA_DATO
+    assert di(sistema, NOMBRE).estado == Estado.ESPERA_DATO
+    assert sistema[2].datos == {"nombre_completo": NOMBRE}
+    assert di(sistema, DNI).estado == Estado.ESPERA_CONFIRMACION_DATO
 
 
 @pytest.mark.parametrize("frase", ["No", "No, no autorizo", "Sí, pero no guardes nada", "No sé, quizá no", "Ahora no"])
@@ -128,7 +139,6 @@ def test_dni_con_letra_incorrecta_se_rechaza_y_se_puede_omitir(sistema):
     hasta_autorizacion(sistema)
     di(sistema, "Sí, autorizo")
     di(sistema, NOMBRE)
-    di(sistema, "Sí, es correcto")
     r = di(sistema, "12345678A")  # letra incorrecta
     assert r.estado == Estado.ESPERA_DATO and r.motivo == "dato_no_valido"
     r = di(sistema, "Saltar")
@@ -139,13 +149,14 @@ def test_dni_con_letra_incorrecta_se_rechaza_y_se_puede_omitir(sistema):
 def test_si_no_es_correcto_se_repite_y_se_puede_corregir_dictando(sistema):
     hasta_autorizacion(sistema)
     di(sistema, "Sí, autorizo")
-    di(sistema, "Ana García")
+    di(sistema, NOMBRE)
+    di(sistema, DNI)
     r = di(sistema, "No")
-    assert r.estado == Estado.ESPERA_DATO and not sistema[2].datos
-    di(sistema, "Ana García")
-    r = di(sistema, "Ana García López")  # en vez de sí/no, dicta el valor correcto
-    assert r.estado == Estado.ESPERA_CONFIRMACION_DATO and "López" in r.texto
-    assert sistema[2].dato_pendiente[1] == "Ana García López"
+    assert r.estado == Estado.ESPERA_DATO and "dni" not in sistema[2].datos
+    di(sistema, DNI)
+    r = di(sistema, "00000000T")  # en vez de sí/no, dicta el valor correcto
+    assert r.estado == Estado.ESPERA_CONFIRMACION_DATO
+    assert sistema[2].dato_pendiente == ("dni", "00000000T")
 
 
 @pytest.mark.parametrize("frase", ["Cancela", "borra mis datos"])

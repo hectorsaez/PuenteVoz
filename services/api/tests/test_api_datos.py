@@ -38,7 +38,7 @@ class Portal:
 
 def test_nuextract_recibe_solo_el_turno_de_dictado_y_exige_confirmar_el_valor():
     dicho = "Un momento, ahora sí: 612345678."
-    dichos = iter(["quiero renovar el dni", "sí", "sí", "sí autorizo", "Ana García López", "sí",
+    dichos = iter(["quiero renovar el dni", "sí", "sí", "Ana García López",
                    "12345678Z", "sí", dicho, "sí"])
     inferir = Mock(return_value='{"telefono": "612345678"}')
     beto = Beto()
@@ -53,7 +53,7 @@ def test_nuextract_recibe_solo_el_turno_de_dictado_y_exige_confirmar_el_valor():
 
     turno("solicitar_actividad")
     turno("aceptar_actividad")
-    for _ in range(6):
+    for _ in range(4):
         turno()
     inferir.assert_not_called()
     pendiente = turno()
@@ -84,8 +84,7 @@ def test_formulario_clasifica_etiquetas_y_dicta_un_campo_fuera_del_banco_origina
     assert "obligatorios" in formulario.texto and "Nacimiento" in formulario.texto
     assert infiere.clasificar_campos.call_args.args[0] == ["Nacimiento", "Talla de camiseta"]
     infiere.assert_not_called()
-    g.procesar(s, "Sí")
-    assert "fecha de nacimiento" in g.procesar(s, "Sí autorizo").texto
+    assert "fecha de nacimiento" in g.procesar(s, "Sí").texto
     dicho = "Un momento, nací el día cuatro de diciembre de mil novecientos cincuenta"
     nacimiento = g.procesar(s, dicho)
     assert nacimiento.estado.value == "espera_confirmacion_dato" and not s.datos
@@ -98,7 +97,7 @@ def test_formulario_clasifica_etiquetas_y_dicta_un_campo_fuera_del_banco_origina
 
 
 def test_el_registro_se_oculta_solo_mientras_se_dictan_datos_personales_y_cerrar_la_sesion_los_borra():
-    beto, vistos, dichos = Beto(), [], iter(["quiero renovar el dni", "sí", "sí", "sí autorizo", "Ana García López"])
+    beto, vistos, dichos = Beto(), [], iter(["quiero renovar el dni", "sí", "sí", "Ana García López"])
 
     def transcriptor(audio):
         vistos.append(sensible.get())  # lo que vería el registro en este turno
@@ -116,12 +115,10 @@ def test_el_registro_se_oculta_solo_mientras_se_dictan_datos_personales_y_cerrar
 
     assert turno("solicitar_actividad")["estado"] == "espera_aceptacion"
     assert turno("aceptar_actividad")["estado"] == "portal_localizado"
-    assert turno("intencion_desconocida")["estado"] == "espera_autorizacion_datos"   # "sí" a la oferta
-    assert turno("intencion_desconocida")["estado"] == "espera_dato"                 # "sí autorizo"
+    assert turno("intencion_desconocida")["estado"] == "espera_dato"
     r = turno("intencion_desconocida")                                              # dicta el nombre
-    assert r["estado"] == "espera_confirmacion_dato"
-    # Turnos 1-3 (petición, aceptar, oferta) se registran; 4 (autorización) y 5 (nombre) se ocultan.
-    assert vistos == [False, False, False, True, True]
+    assert r["estado"] == "espera_dato" and r["campos_confirmados"] == ["Nombre completo"]
+    assert vistos == [False, False, True, True]
     assert c.delete(f"/api/sesiones/{sid}", headers=CABECERAS).status_code == 204
     assert c.post(f"/api/sesiones/{sid}/audio", headers=CABECERAS, content=b"x").status_code == 404
 
@@ -136,7 +133,7 @@ def test_formulario_municipal_devuelve_campos_y_prepara_borrador_en_la_app():
     dichos = iter(["quiero ir al circo", "sí", "Muéstrame la solicitud aquí", "sí", "Abre el formulario",
                    "Quisiera saber qué información hace falta poner en la ficha", "Le el formulario",
                    "No veo la pantalla, ¿qué casillas salen?", "sí",
-                   "sí autorizo", "Ana", "correcto", "García", "correcto", "borra mis datos"])
+                   "Ana", "García", "borra mis datos"])
     gestor = Orquestador(beto, Recomendador(), extractor=Extractor(), localizador=Municipal(), recoger_datos=True)
     c = TestClient(crear_app(lambda _: next(dichos), gestor, token="t", servir_web=False))
     sid = c.post("/api/sesiones", headers=CABECERAS).json()["sesion_id"]
@@ -166,11 +163,8 @@ def test_formulario_municipal_devuelve_campos_y_prepara_borrador_en_la_app():
     assert consulta["motivo"] == "consultar_campos_formulario" and "Nacionalidad" in consulta["texto"]
     assert turno()["motivo"] == "formulario_disponible"
     assert turno("consultar_campos_formulario")["motivo"] == "consultar_campos_formulario"
-    assert turno()["estado"] == "espera_autorizacion_datos"
     assert turno()["estado"] == "espera_dato"
-    assert turno()["campos_confirmados"] == []
     assert turno()["campos_confirmados"] == ["Nombre*"]
-    turno()
     borrador = turno()
     assert borrador["estado"] == "borrador_incompleto" and "obligatorio «Nacionalidad»" in borrador["texto"]
     assert borrador["campos_confirmados"] == ["Nombre*", "Primer apellido*"]
