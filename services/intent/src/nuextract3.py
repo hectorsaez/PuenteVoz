@@ -144,6 +144,7 @@ class NuExtract3Local(NuExtract3):
             self.tokenizador.pad_token = self.tokenizador.eos_token
         base = AutoModelForImageTextToText.from_pretrained(
             MODELO, **opciones, dtype=dtype, quantization_config=cuantizacion, device_map={"": 0},
+            use_kernels=False,  # los kernels del Hub se descargan en el arranque; el servidor funciona sin red
         )
         # La preparación numérica reproduce la restauración del adaptador en el notebook.
         base.config.use_cache = False

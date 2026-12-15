@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<!-- Portal SIMULADO de «Apúntate online» para desarrollar y probar la inscripción desde el servidor.
+     Imita la estructura que conoce la extensión del equipo (services/api/extension-municipal/portal.js).
+     No es el portal real: nunca se envía nada al Ayuntamiento. -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Apúntate online - Actividades</title>
+<style>
+  .oculto { display: none; }
+  .ui-dialog { border: 2px solid #333; padding: 1em; background: #fff; }
+</style>
+</head>
+<body>
+<h1>Actividades socioculturales para personas mayores</h1>
+<div id="listaCursos">
+  <table id="tablaCursos"></table>
+</div>
+<div id="dialogos"></div>
+<div id="ficha" class="oculto"></div>
+<script>
+const CURSOS = [
+  {id: 11, nombre: "Pintura al óleo", centro: "Centro Municipal de Mayores Benicalap", variante: "normal"},
+  {id: 12, nombre: "Celebración intergeneracional de Navidad: circo Wonderland", centro: "Campanar", variante: "normal"},
+  {id: 13, nombre: "Informática básica", centro: "Centro Municipal de Mayores Russafa", variante: "login"},
+  {id: 14, nombre: "Yoga suave", centro: "Centro Municipal de Mayores Benimaclet", variante: "captcha"},
+  {id: 15, nombre: "Ajedrez", centro: "Centro Municipal de Mayores Campanar", variante: "completo"},
+];
+// El servidor puede añadir la actividad pedida (solo en el modo simulado de la tablet).
+const extra = window.CURSO_EXTRA;
+if (extra && !CURSOS.some(c => c.nombre === extra.nombre)) {
+  CURSOS.push({id: 99, nombre: extra.nombre, centro: extra.centro ? "Centro Municipal de Mayores " + extra.centro : "",
+               variante: "normal"});
+}
+const tabla = document.getElementById("tablaCursos");
+for (const c of CURSOS) {
+  const fila = document.createElement("tr");
+  fila.innerHTML = `<td>${c.nombre}<br>${c.centro}<br><button type="button" data-curso="${c.id}">Inscribirse</button></td>`;
+  tabla.appendChild(fila);
+}
+
+function dialogo(id, titulo, cuerpo) {
+  const d = document.createElement("div");
+  d.id = id;
+  d.className = "ui-dialog";
+  d.setAttribute("role", "dialog");
+  d.innerHTML = `<div class="ui-dialog-titlebar"><span class="ui-dialog-title">${titulo}</span>` +
+    `<a href="#" class="ui-dialog-titlebar-close" aria-label="Cerrar">x</a></div>` +
+    `<div class="ui-dialog-content">${cuerpo}</div>`;
+  d.querySelector(".ui-dialog-titlebar-close").addEventListener("click", ev => {
+    ev.preventDefault();
+    d.remove();
+    if (d.dataset.alCerrar === "ficha") mostrarFicha(Number(d.dataset.curso));
+  });
+  document.getElementById("dialogos").appendChild(d);
+  return d;
+}
+
+function mostrarFicha(id) {
+  const c = CURSOS.find(x => x.id === id);
+  const ficha = document.getElementById("ficha");
+  ficha.className = "";
+  ficha.innerHTML = `<table><tr><td>${c.nombre}<br>${c.centro}<br>` +
+    `<a href="/apuntate-online/solicitud.xhtml?curso=${c.id}">Formulario de inscripción</a></td></tr></table>`;
+}
+
+tabla.addEventListener("click", async ev => {
+  const boton = ev.target.closest("button[data-curso]");
+  if (!boton) return;
+  const c = CURSOS.find(x => x.id === Number(boton.dataset.curso));
+  // El portal real hace aquí una petición POST que puede reservar la plaza.
+  await fetch("/apuntate-online/reservar", {method: "POST", body: String(c.id)});
+  if (c.variante === "login") {
+    dialogo("dlgAcceso", "Acceso", `Identifícate para continuar.<br><label>Usuario <input type="text"></label>` +
+      `<label>Contraseña <input type="password"></label><button type="button">Entrar</button>`);
+  } else if (c.variante === "captcha") {
+    dialogo("dlgCaptcha", "Verificación", `Marca la casilla: no soy un robot.<br><input type="checkbox"> ` +
+      `<button type="button">Continuar</button>`);
+  } else if (c.variante === "completo") {
+    dialogo("dlgCompleto", "Aviso", `No quedan plazas disponibles en esta actividad.`);
+  } else {
+    const d = dialogo("dlgInformacionCurso", "Información muy importante",
+      "INFORMACIÓN MUY IMPORTANTE: es imprescindible disponer de correo electrónico. " +
+      "Para inscribirse hay que ser mayor de 60 años, estar empadronado o empadronada en València " +
+      "y ser jubilado o pensionista.");
+    d.dataset.alCerrar = "ficha";
+    d.dataset.curso = c.id;
+  }
+});
+</script>
+</body>
+</html>

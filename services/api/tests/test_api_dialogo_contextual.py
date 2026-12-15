@@ -80,8 +80,8 @@ def elige_circo(di):
 
 
 @pytest.mark.parametrize(("fallo", "frase"), [
-    ("extension_no_disponible", "Revisa su permiso"),
-    ("portal_sin_respuesta", "una vez más"),
+    ("extension_no_disponible", "falta la ayuda de PuenteVoz"),
+    ("portal_sin_respuesta", "¿Lo intento otra vez?"),
     ("campos_no_verificados", "¿Buscamos otra actividad?"),
 ])
 def test_fallos_del_formulario_tienen_una_salida_sin_reabrir(dialogo, fallo, frase):

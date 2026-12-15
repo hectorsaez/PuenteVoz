@@ -61,8 +61,17 @@ fi
 
 fuser -k "$PUERTO/tcp" 2>/dev/null || true
 
+# La app PuenteVoz encuentra el servidor por mDNS aunque cambie la IP (scripts/anunciar_lan.py).
+anunciador=
+if [[ "${PUENTEVOZ_RED:-}" == "lan" ]]; then
+  uv run --no-project --quiet --with "zeroconf>=0.132" python scripts/anunciar_lan.py \
+    --ip "$ip_lan" --puerto "$PUERTO" &
+  anunciador=$!
+fi
+
 cleanup() {
   echo -e "\nDeteniendo servidor PuenteVoz y liberando recursos..."
+  [[ -n "$anunciador" ]] && kill "$anunciador" 2>/dev/null || true
   fuser -k "$PUERTO/tcp" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
@@ -123,8 +132,17 @@ if [[ " $* " != *" --sin-nuextract3 "* && -f "${PUENTEVOZ_ADAPTADOR_NUEXTRACT3:-
   extras_llm+=(--with-requirements datasets/extraccion/requirements_nuextract3.txt)
 fi
 
+# Inscripción desde el servidor (docs/plan-inscripcion-servidor.md): PuenteVoz abre la ficha, rellena
+# y envía tras el «sí» final. no (por defecto) | simulado (portal de pruebas) | real (Ayuntamiento).
+INSCRIPCION="${PUENTEVOZ_INSCRIPCION:-no}"
+extras_inscripcion=()
+if [[ "$INSCRIPCION" != "no" ]]; then
+  extras_inscripcion=(--group inscripcion)
+  export PLAYWRIGHT_BROWSERS_PATH="$PWD/models/playwright"
+fi
+
 PYTHONPATH=services/api/src:services/asr/src:services/intent/src:services/orchestrator/src:services/tts/src:shared \
-uv run --with-requirements datasets/voz/requirements_stt.txt \
+uv run "${extras_inscripcion[@]}" --with-requirements datasets/voz/requirements_stt.txt \
        --with-requirements datasets/recomendacion/requirements.txt \
        --with "piper-tts>=1.3" --with huggingface_hub "${extras_llm[@]}" \
 python -m api \
@@ -136,4 +154,5 @@ python -m api \
   "${movil[@]}" \
   "${extras_audio[@]}" \
   --interprete "$INTERPRETE" \
+  --inscripcion "$INSCRIPCION" \
   "$@"

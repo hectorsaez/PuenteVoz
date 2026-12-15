@@ -14,7 +14,7 @@ ALIASES = {
     "nombre": "nombre", "nom": "nombre", "apellidos": "apellidos", "cognoms": "apellidos",
     "primer apellido": "primer_apellido", "primer cognom": "primer_apellido",
     "segundo apellido": "segundo_apellido", "segon cognom": "segundo_apellido",
-    "dni": "dni", "nif": "dni", "nie": "documento", "dni nie": "documento", "nif nie cif": "documento",
+    "dni": "dni", "nif": "dni", "nie": "documento", "dni nie": "documento", "nif nie": "documento", "nif nie cif": "documento",
     "num documento": "documento", "num de documento": "documento", "numero documento": "documento",
     "numero de documento": "documento", "no documento": "documento", "no de documento": "documento",
     "telefono": "telefono", "telefon": "telefono", "telefono de contacto": "telefono",

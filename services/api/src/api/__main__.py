@@ -92,6 +92,32 @@ def cargar_interprete(gestor, modo, dispositivo):
     return "Qwen2.5-1.5B en GPU (4 bits), solo para frases que BETO no entiende."
 
 
+def cargar_inscripcion(gestor, modo):
+    """Navegador del servidor para apuntar a la persona sin que toque el portal municipal.
+
+    simulado: portal de pruebas en datasets/portal_simulado (no sale nada a internet).
+    real: el portal del Ayuntamiento. Envía solicitudes de verdad tras el «sí» final de la persona.
+    """
+    if modo == "no":
+        return "desactivada (la ficha se abre en el navegador de la persona)."
+    try:
+        from resolver_pagina.inscripcion import NavegadorMunicipal
+        simulado = Path("datasets/portal_simulado") if modo == "simulado" else None
+        navegador = NavegadorMunicipal(portal_simulado=simulado, cualquier_actividad=simulado is not None)
+        if not navegador.disponible():
+            return "desactivada (falta Playwright: uv sync --group inscripcion)."
+    except Exception as e:
+        logging.getLogger(__name__).warning("No se pudo arrancar el navegador de inscripción: %s", e)
+        return f"desactivada (no se pudo arrancar: {type(e).__name__})."
+    gestor.portal = navegador
+    if modo == "simulado":
+        # Para probar el formulario con cualquier actividad abierta, aunque su ficha no enlace al portal.
+        from orquestador.adaptadores import LocalizadorPortalSimulado
+        gestor.localizador = LocalizadorPortalSimulado(gestor.localizador)
+        return "PORTAL SIMULADO (pruebas: no se envía nada al Ayuntamiento)."
+    return "REAL: envía solicitudes al portal del Ayuntamiento tras el «sí» final."
+
+
 def cargar_nuextract3(extractor, adaptador: Path | None, dispositivo: str) -> str:
     if adaptador is None:
         return "solo reglas (respaldo desactivado)."
@@ -139,6 +165,10 @@ def main():
                    default=os.environ.get("PUENTEVOZ_INTERPRETE", "ninguno"),
                    help="local: intérprete LLM de respaldo en GPU (Qwen2.5-1.5B en models/llm). "
                         "Solo entra cuando no se entiende una frase; local y sin red.")
+    p.add_argument("--inscripcion", choices=["no", "simulado", "real"],
+                   default=os.environ.get("PUENTEVOZ_INSCRIPCION", "no"),
+                   help="simulado: PuenteVoz rellena y envía la inscripción en un portal de pruebas; "
+                        "real: en el portal del Ayuntamiento (envía de verdad tras el «sí» final).")
     nuextract = p.add_mutually_exclusive_group()
     nuextract.add_argument("--sin-nuextract3", action="store_true", help="Usa solo reglas al extraer datos dictados.")
     nuextract.add_argument("--nuextract3-mlx", action="store_true",
@@ -197,6 +227,7 @@ def main():
         preguntar_ubicacion=True)
     estado_interprete = cargar_interprete(gestor, args.interprete, args.dispositivo)
     print(f"Intérprete LLM: {estado_interprete}", flush=True)
+    print(f"Inscripción desde el servidor: {cargar_inscripcion(gestor, args.inscripcion)}", flush=True)
     if usa_mlx:
         print("Cargando Whisper Turbo en Metal. Si es el primer arranque, se descargarán los pesos.", flush=True)
     stt = STT(args.stt, dispositivo_stt,

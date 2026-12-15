@@ -4,3 +4,4 @@ peft==0.22.0
 accelerate==1.16.0
 bitsandbytes==0.51.0
 huggingface-hub==2.7.0
+torchvision  # el procesador de NuExtract3 (Qwen3-VL) lo exige; Kaggle lo trae instalado

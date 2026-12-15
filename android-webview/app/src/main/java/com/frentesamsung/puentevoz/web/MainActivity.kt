@@ -9,8 +9,12 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.WindowInsets
 import android.widget.FrameLayout
@@ -23,15 +27,26 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.window.OnBackInvokedDispatcher
+import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import java.util.concurrent.Executors
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
 
 /**
  * App PuenteVoz: muestra la web del servidor de PuenteVoz a pantalla completa, sin navegador.
  *
- * - La dirección, el token y la huella del certificado vienen de BuildConfig
+ * - El token y la huella de la clave del servidor vienen de BuildConfig
  *   (scripts/certificado_lan.sh → android-webview/puentevoz.properties).
- * - Solo acepta el certificado propio del servidor cuya huella SHA-256 coincide.
+ * - No depende de la IP: prueba la última dirección que funcionó y la de la compilación, busca el
+ *   servidor en la red local (mDNS, servicio «_puentevoz._tcp») y, si no lo encuentra, deja escribir
+ *   la dirección que muestra el portátil.
+ * - Solo acepta un servidor cuya clave pública tenga la huella SHA-256 esperada (aunque cambie el
+ *   certificado o la IP); antes de enviar el token comprueba esa clave.
  * - Solo carga páginas del servidor; los demás enlaces (p. ej. el portal municipal)
  *   se abren en el navegador del móvil.
  * - El micrófono solo se concede al servidor y tras el permiso de Android.
@@ -40,8 +55,13 @@ import java.security.MessageDigest
 class MainActivity : Activity() {
 
     private lateinit var web: WebView
-    private val servidor: Uri? = BuildConfig.SERVIDOR_URL.takeIf { it.isNotBlank() }?.let(Uri::parse)
+    private var servidor: Uri? = null
     private var peticionMicrofono: PermissionRequest? = null
+    private val hilos = Executors.newCachedThreadPool()
+    private val principal = Handler(Looper.getMainLooper())
+    private var busqueda = 0              // cada búsqueda nueva invalida los resultados de la anterior
+    private var descubrimiento: NsdManager.DiscoveryListener? = null
+    private val preferencias by lazy { getSharedPreferences("servidor", MODE_PRIVATE) }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +78,8 @@ class MainActivity : Activity() {
                 allowContentAccess = false
                 setSupportMultipleWindows(false)
                 cacheMode = WebSettings.LOAD_DEFAULT
+                // La página muestra la versión de la APK junto al título (p. ej. «v0.1.0»).
+                userAgentString = "$userAgentString PuenteVozApp/${BuildConfig.VERSION_NAME}"
             }
             webViewClient = Cliente()
             webChromeClient = Navegador()
@@ -72,49 +94,197 @@ class MainActivity : Activity() {
         aplicarMargenesDelSistema(contenedor)
         setContentView(contenedor)
         registrarAtras()
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) cargarInicio()
+        servidor = savedInstanceState?.getString("servidor")?.let(Uri::parse)
+        if (savedInstanceState == null || servidor == null || web.restoreState(savedInstanceState) == null) {
+            servidor = null
+            cargarInicio()
+        }
     }
 
+    // --- Encontrar el servidor -------------------------------------------------------------------
+
     private fun cargarInicio() {
-        if (servidor == null) {
+        if (BuildConfig.CLAVE_SHA256.isBlank()) {
             mostrarAviso("La app no está configurada.",
                 "Ejecuta scripts/certificado_lan.sh en el portátil y vuelve a compilar la app.")
             return
         }
-        val token = BuildConfig.SERVIDOR_TOKEN
-        val url = if (token.isBlank()) servidor.toString()
-        else "$servidor#t=${URLEncoder.encode(token, "UTF-8")}"
-        web.loadUrl(url)
+        val id = ++busqueda
+        pararDescubrimiento()
+        mostrarAviso("Buscando PuenteVoz…", "Un momento, estoy buscando el portátil en esta Wi-Fi.",
+            boton = false)
+        val conocidas = listOfNotNull(preferencias.getString("ultima", null),
+            BuildConfig.SERVIDOR_URL.takeIf { it.isNotBlank() }).distinct()
+        hilos.execute { conocidas.forEach { probar(id, it) } }
+        buscarEnLaRed(id)
+        principal.postDelayed({ if (id == busqueda && servidor == null) pedirDireccion(null) }, ESPERA_MS)
     }
 
-    private fun esServidor(uri: Uri?): Boolean =
-        uri != null && servidor != null && uri.scheme == "https" &&
-            uri.host == servidor.host && uri.port == servidor.port
+    /** Si la dirección responde con la clave esperada, se usa (solo la primera que llegue). */
+    private fun probar(id: Int, url: String) {
+        if (!responde(url)) return
+        principal.post { if (id == busqueda && servidor == null) usar(url) }
+    }
 
-    private fun huellaSha256(error: SslError): String? {
-        val certificado = error.certificate.x509Certificate ?: return null
-        return MessageDigest.getInstance("SHA-256").digest(certificado.encoded)
+    private fun usar(url: String) {
+        busqueda++
+        pararDescubrimiento()
+        val uri = Uri.parse(url)
+        servidor = uri
+        preferencias.edit().putString("ultima", url).apply()
+        val token = BuildConfig.SERVIDOR_TOKEN
+        web.loadUrl(if (token.isBlank()) url else "$url#t=${URLEncoder.encode(token, "UTF-8")}")
+    }
+
+    /** GET /api/salud solo si el servidor presenta la clave esperada; sin token. */
+    private fun responde(url: String): Boolean = try {
+        val contexto = SSLContext.getInstance("TLS").apply { init(null, arrayOf(ConfiaEnLaClave()), null) }
+        val conexion = (URL(url.trimEnd('/') + "/api/salud").openConnection() as HttpsURLConnection).apply {
+            sslSocketFactory = contexto.socketFactory
+            hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true } // la identidad la da la clave
+            connectTimeout = 2500
+            readTimeout = 3000
+        }
+        try { conexion.responseCode == 200 } finally { conexion.disconnect() }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun buscarEnLaRed(id: Int) {
+        val nsd = getSystemService(NSD_SERVICE) as NsdManager
+        val oyente = object : NsdManager.DiscoveryListener {
+            override fun onServiceFound(info: NsdServiceInfo) {
+                if (id == busqueda) resolver(nsd, info, id)
+            }
+            override fun onDiscoveryStarted(tipo: String) {}
+            override fun onDiscoveryStopped(tipo: String) {}
+            override fun onServiceLost(info: NsdServiceInfo) {}
+            override fun onStartDiscoveryFailed(tipo: String, codigo: Int) {}
+            override fun onStopDiscoveryFailed(tipo: String, codigo: Int) {}
+        }
+        descubrimiento = oyente
+        try {
+            nsd.discoverServices(SERVICIO, NsdManager.PROTOCOL_DNS_SD, oyente)
+        } catch (_: Exception) {
+            descubrimiento = null
+        }
+    }
+
+    @Suppress("DEPRECATION") // resolveService sigue funcionando y cubre desde Android 10
+    private fun resolver(nsd: NsdManager, info: NsdServiceInfo, id: Int) {
+        nsd.resolveService(info, object : NsdManager.ResolveListener {
+            override fun onServiceResolved(resuelto: NsdServiceInfo) {
+                val ip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+                    resuelto.hostAddresses.firstOrNull { it is java.net.Inet4Address }?.hostAddress
+                else resuelto.host?.hostAddress
+                if (ip != null) hilos.execute { probar(id, "https://$ip:${resuelto.port}/") }
+            }
+            override fun onResolveFailed(info: NsdServiceInfo, codigo: Int) {
+                // Solo se resuelve uno a la vez: si estaba ocupado, se reintenta.
+                if (codigo == NsdManager.FAILURE_ALREADY_ACTIVE && id == busqueda)
+                    principal.postDelayed({ resolver(nsd, info, id) }, 300)
+            }
+        })
+    }
+
+    private fun pararDescubrimiento() {
+        val oyente = descubrimiento ?: return
+        descubrimiento = null
+        try {
+            (getSystemService(NSD_SERVICE) as NsdManager).stopServiceDiscovery(oyente)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Pantalla para escribir la dirección que muestra el portátil al arrancar el servidor. */
+    private fun pedirDireccion(error: String?) {
+        val anterior = Uri.parse(preferencias.getString("ultima", null) ?: BuildConfig.SERVIDOR_URL).host ?: ""
+        val html = """
+            <!doctype html><html lang="es"><head><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>
+              body{font-family:sans-serif;background:#f4f6f9;color:#1f3a5f;margin:0;padding:32px 20px;text-align:center}
+              h1{font-size:1.4rem} p{font-size:1.1rem;line-height:1.5}
+              input{font-size:1.6rem;padding:12px;width:100%;max-width:360px;box-sizing:border-box;
+                    border:2px solid #1f3a5f;border-radius:12px;text-align:center}
+              button,a{display:inline-block;margin-top:16px;padding:14px 28px;border-radius:12px;border:0;
+                       background:#1f3a5f;color:#fff;text-decoration:none;font-size:1.15rem}
+              a{background:#e3e9f1;color:#1f3a5f} .error{color:#b3261e;font-weight:bold}
+            </style></head><body>
+            <h1>No encuentro PuenteVoz en esta Wi-Fi</h1>
+            <p>Comprueba que el portátil está encendido y en la misma Wi-Fi.
+               Al arrancar el servidor, el portátil muestra una dirección «En el móvil: https://…».
+               Escribe aquí los números de esa dirección.</p>
+            ${if (error != null) "<p class=\"error\">${escapar(error)}</p>" else ""}
+            <form onsubmit="location.href='puentevoz://direccion?d='+encodeURIComponent(document.getElementById('d').value);return false">
+              <input id="d" inputmode="decimal" autocomplete="off" placeholder="192.168.1.20" value="${escapar(anterior)}">
+              <br><button type="submit">Conectar</button>
+            </form>
+            <p><a href="puentevoz://reintentar">Buscar otra vez</a></p>
+            </body></html>
+        """.trimIndent()
+        web.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+    }
+
+    private fun conectarA(escrito: String) {
+        val texto = escrito.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore('#')
+        if (texto.isEmpty()) return pedirDireccion("Escribe la dirección, por ejemplo 192.168.1.20.")
+        val url = "https://" + (if (':' in texto) texto else "$texto:$PUERTO") + "/"
+        val id = ++busqueda
+        pararDescubrimiento()
+        mostrarAviso("Conectando…", "Probando $texto.", boton = false)
+        hilos.execute {
+            val ok = responde(url)
+            principal.post {
+                if (id != busqueda) return@post
+                if (ok) usar(url) else pedirDireccion("No responde PuenteVoz en $texto. Revisa los números.")
+            }
+        }
+    }
+
+    private fun esServidor(uri: Uri?): Boolean {
+        val actual = servidor ?: return false
+        return uri != null && uri.scheme == "https" && uri.host == actual.host && uri.port == actual.port
+    }
+
+    private fun claveEsperada(certificado: X509Certificate?): Boolean {
+        val esperada = BuildConfig.CLAVE_SHA256.uppercase()
+        if (certificado == null || esperada.isEmpty()) return false
+        val recibida = MessageDigest.getInstance("SHA-256").digest(certificado.publicKey.encoded)
             .joinToString("") { "%02X".format(it) }
+        return MessageDigest.isEqual(esperada.toByteArray(), recibida.toByteArray())
+    }
+
+    /** Confía solo en el servidor con la clave esperada (para comprobar direcciones antes de usarlas). */
+    private inner class ConfiaEnLaClave : X509TrustManager {
+        override fun checkServerTrusted(cadena: Array<out X509Certificate>, tipo: String) {
+            if (!claveEsperada(cadena.firstOrNull())) throw CertificateException("Clave no esperada")
+        }
+        override fun checkClientTrusted(cadena: Array<out X509Certificate>, tipo: String) =
+            throw CertificateException("Sin certificados de cliente")
+        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
     }
 
     private inner class Cliente : WebViewClient() {
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-            val esperada = BuildConfig.CERT_SHA256.uppercase()
-            val recibida = huellaSha256(error)
-            val valido = esServidor(Uri.parse(error.url)) && esperada.isNotEmpty() && recibida != null &&
-                MessageDigest.isEqual(esperada.toByteArray(), recibida.toByteArray())
+            val valido = esServidor(Uri.parse(error.url)) && claveEsperada(error.certificate.x509Certificate)
             if (valido) handler.proceed() else {
                 handler.cancel()
                 mostrarAviso("Conexión no segura.",
-                    "El certificado del servidor no es el esperado. Regenera la configuración con " +
-                        "scripts/certificado_lan.sh y vuelve a compilar la app.")
+                    "Ese servidor no tiene la clave de PuenteVoz. Si se cambió la clave en el portátil " +
+                        "(certificado_lan.sh --clave-nueva), hay que volver a compilar la app.")
             }
         }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url
             if (uri.scheme == "puentevoz" && uri.host == "reintentar") {
+                servidor = null
                 cargarInicio()
+                return true
+            }
+            if (uri.scheme == "puentevoz" && uri.host == "direccion") {
+                conectarA(uri.getQueryParameter("d") ?: "")
                 return true
             }
             if (esServidor(uri)) return false
@@ -127,9 +297,9 @@ class MainActivity : Activity() {
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame && esServidor(request.url)) {
-                mostrarAviso("No se puede conectar con PuenteVoz.",
-                    "Comprueba que el móvil está en la misma Wi-Fi que el portátil y que el servidor " +
-                        "está arrancado (iniciar_servidor.sh, red local).")
+                // Se ha perdido el servidor (p. ej. ha cambiado la red): se vuelve a buscar.
+                servidor = null
+                cargarInicio()
             }
         }
     }
@@ -167,7 +337,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun mostrarAviso(titulo: String, detalle: String) {
+    private fun mostrarAviso(titulo: String, detalle: String, boton: Boolean = true) {
         val html = """
             <!doctype html><html lang="es"><head><meta charset="utf-8">
             <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -179,7 +349,7 @@ class MainActivity : Activity() {
                 background:#1f3a5f;color:#fff;text-decoration:none;font-size:1.1rem}
             </style></head><body>
             <h1>${escapar(titulo)}</h1><p>${escapar(detalle)}</p>
-            <p><a href="puentevoz://reintentar">Reintentar</a></p>
+            ${if (boton) "<p><a href=\"puentevoz://reintentar\">Reintentar</a></p>" else ""}
             </body></html>
         """.trimIndent()
         web.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
@@ -217,10 +387,14 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        servidor?.let { outState.putString("servidor", it.toString()) }
         web.saveState(outState)
     }
 
     override fun onDestroy() {
+        busqueda++
+        pararDescubrimiento()
+        hilos.shutdownNow()
         if (isFinishing) {
             web.clearCache(true)
             web.clearHistory()
@@ -232,5 +406,8 @@ class MainActivity : Activity() {
 
     private companion object {
         const val PERMISO_MICROFONO = 1
+        const val SERVICIO = "_puentevoz._tcp"
+        const val PUERTO = 8000
+        const val ESPERA_MS = 9000L
     }
 }

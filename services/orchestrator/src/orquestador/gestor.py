@@ -24,6 +24,7 @@ from .lenguaje_dialogo import (AFIRMACION_AYUDA, CAMPOS_PREFERENCIA, CATEGORIA_A
                               REFERENCIA_FORMULARIO, REPETIR_RESPUESTA, SALIDA_SIN_ACTIVIDAD, SEPARADOR_PREFERENCIA,
                               VOLVER_UN_PASO, familia_de_respuesta, para_voz)
 
+from .datos import AYUDA_DATO, AYUDA_INSISTENTE, CORREGIR_SIN_CAMPO, PETICION_CORREGIR, campo_dicho, parece_dato
 from .datos import (AUTORIZO, BORRAR_DATOS, CAMPOS_SOLICITUD, CONFIRMA_NOMBRE_COMPUESTO, ES_CORRECTO,
                     NO_CORRECTO, OFERTA_NO, OMITIR, dice_no, empieza_por_no, leer_en_voz)
 from .formularios import CODIGOS, TIPOS_DICTABLES, CampoPortal
@@ -172,6 +173,15 @@ class Sesion:
     actividad_corregida: bool = False  # el intérprete ya corrigió la actividad de esta petición
     quiere_recomendacion: bool = False  # pidió «recomiéndame algo»; se lista tras saber el lugar
     opciones_listadas: list[str] = field(default_factory=list)  # para «la primera», «la segunda»…
+    # Inscripción desde el servidor (resolver_pagina/inscripcion.py). Una vez rellenada, la página
+    # contiene datos personales: se cierra al olvidar los datos, al cambiar de búsqueda o al caducar.
+    portal_servidor: Any = field(default=None, repr=False)
+    declaraciones_pendientes: list[int] = field(default_factory=list)
+    declaraciones_aceptadas: set[int] = field(default_factory=set)
+    confirmacion_declaracion: bool = False
+    confirmacion_envio: bool = False
+    eligiendo_correccion: bool = False  # preguntó «¿qué dato quieres cambiar?»
+    reclamados: set[str] = field(default_factory=set)  # obligatorios omitidos que ya se volvieron a pedir
 
     @property
     def recogiendo_datos(self) -> bool:
@@ -179,13 +189,27 @@ class Sesion:
 
     def olvidar_datos(self) -> bool:
         """Borra todo dato personal de la sesión. Devuelve si había alguno."""
-        habia = bool(self.datos or self.dato_pendiente)
+        habia = bool(self.datos or self.dato_pendiente or self.declaraciones_aceptadas)
+        self.cerrar_portal()
         self.datos.clear()
         self.dato_pendiente = None
         self.campos_pendientes.clear()
         self.omitidos.clear()
         self.intentos_dato = 0
         return habia
+
+    def cerrar_portal(self) -> None:
+        """Cierra la página del portal (y con ella lo rellenado). La plaza reservada se libera."""
+        portal, self.portal_servidor = self.portal_servidor, None
+        self.declaraciones_pendientes.clear()
+        self.declaraciones_aceptadas.clear()
+        self.confirmacion_declaracion = self.confirmacion_envio = False
+        self.reclamados.clear()
+        if portal is not None:
+            try:
+                portal.cerrar()
+            except Exception:
+                pass
 
 
 @dataclass(frozen=True)
@@ -335,10 +359,24 @@ ACCION_NO_DISPONIBLE = "accion_no_disponible"
 PETICION_AMBIGUA = "peticion_ambigua"
 MIN_CONFIANZA_DIAGNOSTICO = 0.65
 # La clasificación nunca concede permiso para operar en el portal.
-CONFIRMACIONES_APERTURA = {"si", "si por favor", "si adelante", "confirmo", "si confirmo", "adelante"}
+CONFIRMACIONES_APERTURA = {"si", "si por favor", "si adelante", "confirmo", "si confirmo", "adelante",
+                           "si apuntame", "apuntame", "si apuntame por favor", "apuntame por favor"}
 CONFIRMACIONES_AVISO = CONFIRMACIONES_APERTURA | {"si acepto", "acepto"}
+# Inscripción desde el servidor: solo frases literales; ningún modelo concede estos permisos.
+TIPO_NIE = re.compile(r"\b(?:nie|soy extranjer[oa]|tarjeta de residencia|numero de extranjero)\b")
+TIPO_NIF = re.compile(r"\bnif\b")
+TIPO_DOCUMENTO = re.compile(r"\btipo (?:de )?(?:documento|identificacion|doc)\b|\bdocumento de identidad\b")
+CONFIRMACIONES_DECLARACION = {"si", "si es cierto", "es cierto", "si es verdad", "es verdad", "confirmo",
+                              "si confirmo", "lo confirmo", "si lo confirmo", "si acepto", "acepto",
+                              "si lo acepto", "si correcto", "correcto", "si claro", "claro que si"}
+CONFIRMACIONES_ENVIO = {"si", "si enviala", "enviala", "si envia", "si por favor", "si adelante",
+                        "adelante", "confirmo", "si confirmo", "si apuntame", "apuntame", "si inscribeme",
+                        "inscribeme", "si mandala", "mandala"}
+PETICION_ENVIO = re.compile(r"(?:si )?(?:enviala|envia(?:la)? (?:la )?solicitud|mandala|apuntame(?: ya)?|"
+                            r"inscribeme(?: ya)?|termina (?:la )?inscripcion)(?: por favor)?")
 NOMBRES_SIN_CONFIRMACION = frozenset({"nombre", "nombre_completo", "apellidos", "primer_apellido",
                                      "segundo_apellido"})
+UMBRAL_PETICION_EN_NOMBRE = .95
 RECHAZO_USO_DATOS = re.compile(r"\bno (?:autorizo|te autorizo|te doy permiso|uses|guardes|almacenes)\b")
 CONTEXTO_BLOQUEO = "El formulario no está disponible todavía. Puedes pedirme que te lo muestre."
 # Comandos de control acotados al aviso actual, no sustituyen al clasificador
@@ -466,6 +504,7 @@ class Orquestador:
                  recoger_datos: bool = False,
                  preguntar_ubicacion: bool = False,
                  interprete: Any = None,
+                 portal: Any = None,
 
                  interpretar_detalle: Callable[[str], str | None] | None = None):
         if not math.isfinite(confianza_minima) or not 0 <= confianza_minima <= 1:
@@ -480,6 +519,8 @@ class Orquestador:
         self.preguntar_ubicacion = preguntar_ubicacion
         # Intérprete LLM local de respaldo (opcional): solo traduce frases que no se entienden.
         self.interprete = interprete
+        # Navegador del servidor para inscribir sin que la persona toque el portal (opcional).
+        self.portal = portal
         self.localizador = localizador
         self.reloj = reloj
         self.interpretar_detalle = interpretar_detalle
@@ -550,6 +591,7 @@ class Orquestador:
         s.confirmacion_apertura = False
         s.oferta_datos_pendiente = False
         s.preferencia_pendiente = None
+        s.cerrar_portal()
 
     def _reiniciar_busqueda(self, s: Sesion) -> bool:
         self._desvincular_propuesta(s)
@@ -582,7 +624,7 @@ class Orquestador:
         elif s.estado == Estado.ACTIVIDAD_ACEPTADA:
             texto = "La actividad está elegida. Falta localizar y verificar el formulario."
         elif s.estado == Estado.PORTAL_LOCALIZADO:
-            texto = "Ya tienes el portal de inscripción. No se ha enviado ninguna solicitud."
+            texto = "Ya tienes la página para apuntarte. Aún no se ha enviado nada."
         elif s.estado == Estado.ESPERA_AUTORIZACION_DATOS:
             texto = "¿Me autorizas a usar tus datos solo en esta conversación? Puedes decir sí o no."
         elif s.estado == Estado.ESPERA_DATO and s.campos_pendientes:
@@ -610,7 +652,7 @@ class Orquestador:
                                    "listado_municipal",
                                    texto_usuario="Sigo en la página de la actividad. Si quieres ver la ficha aquí, "
                                                  "dime «muéstrame el formulario».")
-        return self._responder(s, "Ya tienes el portal de inscripción. No se ha enviado ninguna solicitud.",
+        return self._responder(s, "Ya tienes la página para apuntarte. Aún no se ha enviado nada.",
                                "portal_ya_localizado")
 
     def _buscar(self, s: Sesion) -> Respuesta:
@@ -661,7 +703,14 @@ class Orquestador:
             )
             if not sede_fijada:
                 return self._preguntar_ubicacion(s)
+        # Si la persona VIVE fuera de València (respuesta a «¿dónde vives?», no un filtro de la búsqueda),
+        # tiene su propia explicación: «Solo tengo las de València. ¿Busco allí?» (fuera_de_cobertura).
+        # Un municipio pedido en la búsqueda («el circo en Alboraya») sí es una zona sin oferta.
+        fuera_de_valencia = ((s.ubicacion or {}).get("municipio") not in (None, ubicacion.VALENCIA)
+                             and "municipio" not in s.filtros and resultado.motivo in (
+                                 "sin_referencia", "sin_oferta_disponible", "mejor_tipo_no_disponible"))
         sin_oferta_en_zona = (resultado.propuesta is None and resultado.candidata_aclaracion is None
+                             and not fuera_de_valencia
                              and bool(FILTROS_UBICACION & filtros.keys()) and resultado.motivo in {
                                  "sin_oferta_categoria", "sin_oferta_disponible", "sin_referencia",
                                  "mejor_tipo_no_disponible", "sin_oferta_ubicacion", "abstencion_semantica",
@@ -1004,19 +1053,21 @@ class Orquestador:
             if s.campos_formulario:
                 return self._mostrar_formulario(s)
             s.listado_municipal = localizacion.motivo == "listado_municipal"
+            if s.listado_municipal and self.portal is not None:
+                return self._preguntar_apertura(s)
             if s.listado_municipal:
                 if p.tipo_tramite == "solicitud_clase_prueba":
                     return self._responder(s, "He localizado la solicitud de clase de prueba del centro. "
                                            "Para leer sus campos, dime «muéstrame el formulario».", "listado_municipal")
-                return self._responder(s, "Puedo intentar traer el formulario aquí. El portal puede iniciar una reserva "
-                                       "temporal al abrirlo. Puedes pedirme que te muestre el formulario.",
+                return self._responder(s, "Puedo traer aquí la hoja para apuntarte. Al abrirla, la página del Ayuntamiento "
+                                       "puede guardarte la plaza un rato. Dime «muéstrame el formulario».",
                                        "listado_municipal",
                                        texto_usuario="Ya tengo la página de la actividad. Para ver la ficha aquí, "
                                                      "dime «muéstrame el formulario».")
             elif localizacion.motivo == "requiere_identificacion":
-                texto = "El portal pide iniciar sesión para continuar."
+                texto = "La página del Ayuntamiento pide entrar con usuario y contraseña."
             elif localizacion.motivo == "navegador_no_disponible":
-                texto = "El navegador de verificación no está disponible."
+                texto = "Ahora no puedo comprobar la página del Ayuntamiento."
             elif localizacion.motivo in {"portal_sin_respuesta", "formulario_no_verificado"}:
                 s.intentos_apertura += 1
                 s.fallo_apertura = ("portal_sin_respuesta" if localizacion.motivo == "portal_sin_respuesta"
@@ -1034,6 +1085,10 @@ class Orquestador:
         if s.propuesta and s.propuesta.tipo_tramite == "solicitud_clase_prueba":
             return self._responder(s, "¿Quieres que abra la página del centro para leer los campos de la solicitud? "
                                    "La solicitud se envía desde la web del centro. Responde sí o no.", "confirmar_apertura")
+        if self._inscribe_en_servidor(s):
+            return self._responder(s, "¿Quieres que te apunte yo? Para eso abro la ficha en la página del "
+                                   "Ayuntamiento, que puede guardarte la plaza un rato. Dime sí o no.",
+                                   "confirmar_apertura")
         return self._responder(s, "¿Confirmas que abra el formulario? Puede iniciar una reserva temporal. "
                                "No se enviará ninguna solicitud. Responde sí o no.", "confirmar_apertura",
                                texto_usuario="Abrir la ficha puede reservar una plaza temporalmente, "
@@ -1050,6 +1105,15 @@ class Orquestador:
         return self._preguntar_apertura(s)
 
     def _mostrar_formulario(self, s: Sesion) -> Respuesta:
+        if s.portal_servidor is not None:
+            if not self._puede_recoger_datos(s):
+                return self._preparar_envio(s)
+            s.estado = Estado.ESPERA_AUTORIZACION_DATOS
+            nombres = [self._campo(s, c)[3] for c in self._campos_por_preparar(s)]
+            lista = ", ".join(nombres[:-1]) + " y " + nombres[-1] if len(nombres) > 1 else nombres[0]
+            return self._responder(s, f"Ya tengo el formulario. Para rellenarlo necesito tu {lista}. "
+                                   "Solo los usaré para esta inscripción y los borraré al terminar. "
+                                   "¿Me das permiso? Dime sí o no.", "formulario_verificado", "mostrar_formulario")
         ordenados = sorted(s.campos_formulario, key=lambda e: not CampoPortal.leer(e).obligatorio)
         campos = tuple(ordenados[:6])
         texto = "Ya está aquí el formulario. " + self._leer_campos(campos)
@@ -1081,13 +1145,13 @@ class Orquestador:
             return self._responder(s, "Te llevo a la pestaña del Ayuntamiento para que revises el aviso. "
                                    "No he aceptado nada.", "bloqueo_municipal", "enfocar_portal_municipal")
         detalle = {
-            "identificacion": "El portal municipal pide iniciar sesión.",
-            "verificacion": "El portal municipal pide que completes una verificación.",
-            "condicion": "El portal municipal muestra una condición que debes revisar.",
-            "aviso": "El portal municipal muestra un aviso antes de continuar.",
+            "identificacion": "La página del Ayuntamiento pide entrar con usuario y contraseña.",
+            "verificacion": "La página del Ayuntamiento pide comprobar que eres una persona.",
+            "condicion": "La página del Ayuntamiento muestra unas condiciones que debes leer.",
+            "aviso": "La página del Ayuntamiento muestra un aviso antes de seguir.",
         }[s.bloqueo_municipal]
         return self._responder(s, detalle + " No he aceptado nada ni enviado la solicitud. "
-                               "Di «muéstrame el formulario» o pulsa «Revisar en el portal» para ver esa pestaña.",
+                               "Di «muéstrame el formulario» o pulsa «Ver la página del Ayuntamiento».",
                                "bloqueo_municipal")
 
     @staticmethod
@@ -1101,6 +1165,9 @@ class Orquestador:
             return self._explicar_bloqueo(s, enfocar=True)
         _, texto, boton, _ = s.aviso_municipal
         s.confirmacion_aviso = True
+        if s.portal_servidor is not None:
+            return self._responder(s, f"El Ayuntamiento avisa: «{texto}». ¿Sigo adelante? Dime sí o no.",
+                                   "confirmar_aviso_municipal")
         permiso = ("¿Me autorizas a cerrar el aviso e intentar mostrar el formulario? "
                    "Cerrar el aviso no declara que cumplas los requisitos. "
                    if normalizar_respuesta(boton) == "cerrar aviso" else
@@ -1127,13 +1194,13 @@ class Orquestador:
 
     def _explicar_fallo_apertura(self, s: Sesion) -> Respuesta:
         if s.fallo_apertura == "extension_no_disponible":
-            return self._responder(s, "La extensión de PuenteVoz no está disponible. Revisa su permiso en el navegador.",
+            return self._responder(s, "En este navegador falta la ayuda de PuenteVoz para la página del Ayuntamiento. Pide a alguien que la active.",
                                    s.fallo_apertura)
         if s.fallo_apertura == "portal_sin_respuesta" and s.intentos_apertura < 2:
             s.confirmacion_apertura = True
-            return self._responder(s, "El portal tarda en responder. ¿Quieres que lo intente una vez más?",
+            return self._responder(s, "La página del Ayuntamiento tarda en responder. ¿Lo intento otra vez?",
                                    s.fallo_apertura)
-        texto = ("El portal sigue sin responder." if s.fallo_apertura == "portal_sin_respuesta" else
+        texto = ("La página del Ayuntamiento sigue sin responder." if s.fallo_apertura == "portal_sin_respuesta" else
                  "La página ha cargado, pero no he podido comprobar qué campos pide.")
         return self._responder(s, texto + " ¿Buscamos otra actividad?", s.fallo_apertura)
 
@@ -1172,6 +1239,313 @@ class Orquestador:
         if not s.propuesta or s.propuesta.tipo_tramite != "solicitud_clase_prueba":
             s.url_portal = None
         return self._mostrar_formulario(s)
+
+    # --- inscripción desde el servidor (resolver_pagina/inscripcion.py) --------------------------
+
+    def _inscribe_en_servidor(self, s: Sesion) -> bool:
+        """El navegador del servidor solo sabe inscribir en fichas del portal municipal."""
+        return (self.portal is not None and s.propuesta is not None
+                and s.propuesta.tipo_tramite in (None, "solicitud_inscripcion_online"))
+
+    def _abrir_en_servidor(self, s: Sesion) -> Respuesta:
+        """Abre la ficha en el navegador del servidor. Ya hay un «sí» literal a la apertura."""
+        try:
+            sesion_portal = self.portal.abrir(s.propuesta.nombre, s.propuesta.centro)
+        except Exception:
+            sesion_portal = None
+        if sesion_portal is None:
+            s.apertura_municipal = None
+            return self._responder(s, "No he podido abrir la página del Ayuntamiento. No se ha enviado nada.",
+                                   "portal_no_disponible")
+        s.portal_servidor = sesion_portal
+        return self._tras_portal(s, sesion_portal.estado)
+
+    def _tras_portal(self, s: Sesion, estado) -> Respuesta:
+        apertura, nombre = s.apertura_municipal, s.propuesta.nombre
+        if estado.fase == "formulario":
+            respuesta = self.recibir_formulario_municipal(s, apertura, estado.campos)
+            if respuesta is not None:
+                return respuesta
+        if estado.fase == "aviso" and estado.aviso_texto and estado.aviso_boton:
+            respuesta = self.informar_bloqueo_municipal(s, apertura, estado.bloqueo,
+                                                        (str(uuid4()), estado.aviso_texto, estado.aviso_boton))
+            if respuesta is not None and s.aviso_municipal is not None:
+                return respuesta
+        s.cerrar_portal()
+        s.apertura_municipal = None
+        s.bloqueo_municipal = None
+        s.aviso_municipal = None
+        s.confirmacion_aviso = False
+        if estado.fase == "sin_plazas":
+            return self._responder(s, f"Lo siento, ya no quedan plazas en {nombre}. No se ha enviado nada. "
+                                   "¿Quieres buscar otra actividad?", "sin_plazas")
+        if estado.fase == "bloqueo":
+            que = "pide iniciar sesión" if estado.bloqueo == "identificacion" else "pide una verificación"
+            return self._responder(s, f"La página del Ayuntamiento {que}, y eso no puedo hacerlo por ti. "
+                                   "No se ha enviado nada. Puedes abrir la página con ayuda de alguien.",
+                                   "bloqueo_municipal", "mostrar_portal")
+        if estado.fase == "aviso":
+            return self._responder(s, "La página del Ayuntamiento muestra un aviso que no puedo aceptar por ti. "
+                                   "No se ha enviado nada. Puedes abrir la página para revisarlo.",
+                                   "bloqueo_municipal", "mostrar_portal")
+        return self._responder(s, f"No he encontrado el formulario de {nombre} en la página del Ayuntamiento. "
+                               "No se ha enviado nada.", "formulario_no_verificado", "mostrar_portal")
+
+    def _valor_control(self, s: Sesion, control) -> list[str] | None:
+        """Lo que se escribe en un control, con formatos alternativos por si el formulario exige otro."""
+        if control.tipo == "lista":
+            if not TIPO_DOCUMENTO.search(normalizar_respuesta(control.etiqueta)):
+                return None
+            numero = s.datos.get("documento") or s.datos.get("dni")
+            if not numero:
+                return None
+            from dictado import tipo_documento
+            tipo = tipo_documento(numero)
+            buscar = {"nie": ("nie",), "nif": ("nif",), "dni": ("dni", "nif")}[tipo]
+            for palabra in buscar:
+                for opcion in control.opciones:
+                    if re.search(rf"\b{palabra}\b", normalizar_respuesta(opcion)):
+                        return [opcion]
+            return None
+        valor = self._valor_para(s, control.etiqueta)
+        if valor is None:
+            return None
+        campo = self._codigo_campo(s, control.etiqueta)
+        formatos = [valor]
+        if campo == "telefono":
+            formatos += [f"{valor[:3]} {valor[3:6]} {valor[6:]}", "+34" + valor, f"+34 {valor}"]
+        elif campo in {"dni", "documento"}:
+            formatos += [f"{valor[:-1]}-{valor[-1]}", valor.lower(), valor[:-1]]
+        elif campo == "email":
+            formatos += [valor.lower()]
+        elif campo in {"nombre", "primer_apellido", "segundo_apellido", "nombre_completo"}:
+            formatos += [valor.upper()]
+        return list(dict.fromkeys(formatos))
+
+    def _valor_para(self, s: Sesion, etiqueta: str) -> str | None:
+        campo = self._codigo_campo(s, etiqueta)
+        if campo is None:
+            return None
+        valor = s.datos.get(campo)
+        if valor is None and campo == "documento":
+            valor = s.datos.get("dni")
+        if valor is None and campo == "dni":
+            valor = s.datos.get("documento")
+        return None if valor is None else str(valor)
+
+    def _no_se_puede_enviar(self, s: Sesion, motivo_texto: str) -> Respuesta:
+        s.cerrar_portal()
+        return self._responder(s, motivo_texto + " No he enviado nada. Puedes abrir la página con ayuda "
+                               "de alguien para terminarla.", "envio_no_posible", "mostrar_portal")
+
+    def _preparar_envio(self, s: Sesion) -> Respuesta:
+        portal = s.portal_servidor
+        if portal is None or portal.formulario is None:
+            return self._no_se_puede_enviar(s, "El formulario ya no está abierto.")
+        estado = portal.formulario
+        faltan = [c.etiqueta.strip("* ") for c in estado.controles
+                  if c.tipo != "casilla" and c.obligatorio and self._valor_control(s, c) is None]
+        if faltan:
+            return self._no_se_puede_enviar(s, f"El formulario pide «{faltan[0]}», y eso no sé rellenarlo.")
+        if not estado.se_puede_enviar:
+            return self._no_se_puede_enviar(s, "El formulario tiene opciones que no sé completar.")
+        # Solo se preguntan las declaraciones obligatorias; las optativas (boletines,
+        # publicidad) se dejan sin marcar. Las ya confirmadas no se repiten tras una corrección.
+        s.declaraciones_pendientes = [c.indice for c in estado.declaraciones
+                                      if c.obligatorio and c.indice not in s.declaraciones_aceptadas]
+        return self._siguiente_declaracion(s)
+
+    def _siguiente_declaracion(self, s: Sesion, prefijo: str = "") -> Respuesta:
+        if not s.declaraciones_pendientes:
+            return self._pedir_confirmacion_envio(s)
+        control = s.portal_servidor.formulario.controles[s.declaraciones_pendientes[0]]
+        s.confirmacion_declaracion = True
+        frase = control.etiqueta.strip("* ")
+        return self._responder(s, f"{prefijo}El Ayuntamiento pide que confirmes esto: «{frase}». "
+                               "¿Es así? Dime sí o no.", "confirmar_declaracion")
+
+    def _pedir_confirmacion_envio(self, s: Sesion) -> Respuesta:
+        portal = s.portal_servidor
+        if portal is None or portal.formulario is None:
+            return self._no_se_puede_enviar(s, "El formulario ya no está abierto.")
+        controles = portal.formulario.controles
+        valores = {c.indice: v for c in controles
+                   if c.tipo != "casilla" and (v := self._valor_control(s, c)) is not None}
+        estado = portal.rellenar(valores, s.declaraciones_aceptadas)
+        if estado.fase != "formulario":
+            return self._no_se_puede_enviar(s, "No he podido rellenar el formulario.")
+        if estado.invalidos:
+            # El propio formulario no acepta el valor: se vuelve a pedir esa casilla.
+            control = controles[estado.invalidos[0]]
+            campo = self._codigo_campo(s, control.etiqueta)
+            if campo is None or campo not in s.datos:
+                return self._no_se_puede_enviar(s, f"El formulario no acepta lo que tengo en «{control.etiqueta.strip('* ')}».")
+            return self._corregir(s, [campo], f"El formulario no acepta tu {self._campo(s, campo)[3]} así. ",
+                                  anunciar=False)
+        s.confirmacion_envio = True
+        p = s.propuesta
+        donde = f" en {p.centro}" if p.centro else ""
+        resumen = ", ".join(f"{c.etiqueta.strip('* ')}: {self._valor_para(s, c.etiqueta) or valores[c.indice][0]}"
+                            for c in controles if c.indice in valores)
+        return self._responder(s, f"Ya está todo listo para apuntarte a {p.nombre}{donde}. "
+                               "¿Envío la solicitud? Dime sí o no.", "confirmar_envio",
+                               texto_usuario=f"Ya está todo listo para apuntarte a {p.nombre}{donde}. "
+                                             f"Voy a enviar: {resumen}. ¿Envío la solicitud? Dime sí o no.",
+                               texto_voz=f"Ya está todo listo para apuntarte a {p.nombre}{donde}. "
+                                         "¿Envío la solicitud? Dime sí o no.")
+
+    def _enviar_solicitud(self, s: Sesion) -> Respuesta:
+        nombre = s.propuesta.nombre
+        estado = s.portal_servidor.enviar()
+        if estado.fase == "rechazada":
+            error = (estado.errores[0] if estado.errores else "sin explicación").rstrip(". ")
+            campos = self._campos_del_error(s, error)
+            if campos and s.portal_servidor.formulario is not None:
+                return self._corregir(s, campos, f"El Ayuntamiento dice: «{error}». Vamos a corregirlo. ",
+                                      anunciar=False)
+            s.cerrar_portal()
+            return self._responder(s, f"El Ayuntamiento no ha aceptado la solicitud. Dice: «{error}». "
+                                   "No estás apuntado todavía.", "solicitud_rechazada")
+        # Tras pulsar «Enviar», los datos ya no hacen falta: se borran pase lo que pase.
+        s.olvidar_datos()
+        s.estado = Estado.INICIO
+        if estado.fase != "enviada":
+            return self._responder(s, "No he podido confirmar si el Ayuntamiento ha recibido la solicitud. "
+                                   "Antes de intentarlo otra vez, mira si te ha llegado un correo.",
+                                   "envio_sin_confirmar")
+        texto = f"Listo. He enviado tu solicitud para {nombre}."
+        voz = texto
+        if estado.localizador:
+            texto += f" El número de solicitud es {estado.localizador}."
+            deletreado = ", ".join(ch for ch in estado.localizador if ch.isalnum())
+            voz += f" El número de solicitud es {deletreado}."
+        texto += " Te llegará un correo del Ayuntamiento. He borrado tus datos."
+        voz += " Te llegará un correo del Ayuntamiento."
+        return self._responder(s, texto, "solicitud_enviada", texto_voz=voz)
+
+    def _reclamar_obligatorio(self, s: Sesion, etiqueta: str) -> Respuesta:
+        """Un obligatorio que la persona saltó: se le vuelve a pedir una vez; si no, no se puede enviar."""
+        campo = self._codigo_campo(s, etiqueta)
+        if campo is None:
+            return self._no_se_puede_enviar(s, f"El formulario pide «{etiqueta}», y eso no sé rellenarlo.")
+        nombre = self._campo(s, campo)[3]
+        if campo in s.reclamados:
+            return self._no_se_puede_enviar(s, f"Sin tu {nombre} el Ayuntamiento no admite la solicitud.")
+        s.reclamados.add(campo)
+        return self._corregir(s, [campo], f"Para apuntarte, el Ayuntamiento necesita tu {nombre}. ",
+                              anunciar=False)
+
+    def _campos_dichos(self, s: Sesion, dicho: str) -> list[str]:
+        """Campos del formulario a los que se refiere «el teléfono», «el DNI», «los apellidos»…"""
+        dicho = dicho.replace("carne", "carnet")
+        if dicho.startswith("nombre completo"):
+            candidatos = ["nombre_completo", "nombre"]
+        elif dicho.startswith("nombre"):
+            candidatos = ["nombre", "nombre_completo"]
+        elif dicho == "primer apellido":
+            candidatos = ["primer_apellido"]
+        elif dicho == "segundo apellido":
+            candidatos = ["segundo_apellido"]
+        elif dicho.startswith("apellido"):
+            candidatos = ["primer_apellido", "segundo_apellido"]
+        elif dicho in {"dni", "nie", "nif", "documento", "carnet", "numero de documento"}:
+            candidatos = ["documento", "dni"]
+        elif dicho in {"telefono", "movil", "numero de telefono"}:
+            candidatos = ["telefono"]
+        elif dicho in {"codigo postal", "c p", "cp"}:
+            candidatos = ["codigo_postal"]
+        else:
+            candidatos = ["email"]
+        del_formulario = {self._codigo_campo(s, e) for e in s.campos_formulario}
+        presentes = [c for c in candidatos if c in del_formulario]
+        if dicho.startswith("apellido") or not presentes:
+            return presentes
+        return presentes[:1]
+
+    def _corregir(self, s: Sesion, campos: list[str], prefijo: str = "", *, anunciar: bool = True) -> Respuesta:
+        """Vuelve a pedir esas casillas sin perder el resto. Lo ya confirmado se queda."""
+        for campo in campos:
+            s.datos.pop(campo, None)
+            if campo in s.omitidos:
+                s.omitidos.remove(campo)
+        s.dato_pendiente = None
+        s.campos_pendientes = campos + [c for c in s.campos_pendientes if c not in campos]
+        s.confirmacion_envio = s.confirmacion_declaracion = s.eligiendo_correccion = False
+        s.estado, s.intentos_dato = Estado.ESPERA_DATO, 0
+        if anunciar:
+            prefijo += f"Vale, cambiamos tu {self._campo(s, campos[0])[3]}. "
+        return self._responder(s, prefijo + self._campo(s, campos[0])[2], "corregir_dato")
+
+    def _peticion_correccion(self, s: Sesion, literal: str) -> Respuesta | None:
+        """«Cambia mi teléfono», «el DNI está mal»… en cualquier punto del formulario, sin reiniciar."""
+        en_formulario = bool(s.campos_formulario) and (
+            s.estado in (ESTADOS_DATOS - {Estado.ESPERA_AUTORIZACION_DATOS}) | ESTADOS_BORRADOR_FINALIZADO
+            or s.portal_servidor is not None and s.estado != Estado.ESPERA_AUTORIZACION_DATOS)
+        if not en_formulario or not literal:
+            s.eligiendo_correccion = False
+            return None
+        dicho = campo_dicho(literal)
+        if dicho is None and s.eligiendo_correccion:
+            m = re.fullmatch(r"(?:(?:el|la|los|mi|mis) )?(.+?)(?: por favor)?", literal)
+            dicho = campo_dicho("cambiar el " + m[1]) if m else None
+        if dicho is not None:
+            campos = self._campos_dichos(s, dicho)
+            if not campos:
+                s.eligiendo_correccion = False
+                return self._responder(s, "Ese dato no lo pide este formulario. ¿Qué dato quieres cambiar?",
+                                       "corregir_dato")
+            return self._corregir(s, campos)
+        s.eligiendo_correccion = False
+        if CORREGIR_SIN_CAMPO.fullmatch(literal):
+            s.eligiendo_correccion = True
+            s.confirmacion_envio = s.confirmacion_declaracion = False
+            return self._responder(s, "No pasa nada. ¿Qué dato quieres cambiar? Por ejemplo, el teléfono o el correo.",
+                                   "elegir_correccion")
+        return None
+
+    def _campos_del_error(self, s: Sesion, error: str) -> list[str]:
+        n = normalizar_respuesta(error)
+        for patron, dicho in ((r"\b(?:nif|nie|dni|documento)\b", "documento"), (r"\btelefono|movil\b", "telefono"),
+                              (r"\b(?:correo|email|e mail)\b", "email"), (r"\bcodigo postal\b", "codigo postal"),
+                              (r"\bsegundo apellido\b", "segundo apellido"), (r"\bapellido", "primer apellido"),
+                              (r"\bnombre\b", "nombre")):
+            if re.search(patron, n):
+                return self._campos_dichos(s, dicho)
+        return []
+
+    def _respuesta_envio(self, s: Sesion, literal: str, revision_vista: int | None) -> Respuesta | None:
+        """Correcciones y respuestas a «¿Lo confirmas?» y «¿Envío la solicitud?» (solo en el turno siguiente)."""
+        correccion = self._peticion_correccion(s, literal)
+        if correccion is not None:
+            return correccion
+        if s.portal_servidor is None:
+            return None
+        desfasada = revision_vista is not None and revision_vista != s.revision_dialogo
+        if s.confirmacion_declaracion:
+            s.confirmacion_declaracion = False
+            if desfasada:
+                return self._siguiente_declaracion(s)
+            if literal in CONFIRMACIONES_DECLARACION:
+                s.declaraciones_aceptadas.add(s.declaraciones_pendientes.pop(0))
+                return self._siguiente_declaracion(s)
+            if literal in NEGATIVAS or rechaza_el_paso(literal):
+                s.cerrar_portal()
+                return self._responder(s, "De acuerdo. Sin esa confirmación el Ayuntamiento no admite la "
+                                       "solicitud, así que no la envío.", "declaracion_rechazada")
+            return self._siguiente_declaracion(s, "Necesito que me digas sí o no. ")
+        if s.confirmacion_envio:
+            s.confirmacion_envio = False
+            if desfasada:
+                return self._pedir_confirmacion_envio(s)
+            if literal in CONFIRMACIONES_ENVIO:
+                return self._enviar_solicitud(s)
+            if literal in NEGATIVAS or rechaza_el_paso(literal):
+                return self._responder(s, "De acuerdo, no la envío. Si cambias de idea, di «envíala».",
+                                       "envio_rechazado")
+            return None
+        if s.estado == Estado.DATOS_LISTOS and PETICION_ENVIO.fullmatch(literal):
+            return self._pedir_confirmacion_envio(s)
+        return None
 
     def _extraer_filtros(self, s: Sesion, texto: str, pred: Prediccion,
                          filtros: dict[str, Any] | None, *, campo: str | None = None
@@ -1241,14 +1615,21 @@ class Orquestador:
                 sugerido = sugerencias.get(campo.etiqueta)
                 if sugerido in CODIGOS:
                     codigo = sugerido
-                elif campo.tipo in TIPOS_DICTABLES:
+                elif campo.tipo in TIPOS_DICTABLES and not TIPO_DOCUMENTO.search(normalizar_respuesta(campo.etiqueta)):
                     codigo = f"formulario:{indice}"
                     s.campos_extra[codigo] = campo
             s.mapa_campos[campo.rotulo] = codigo
 
     @staticmethod
     def _codigo_campo(s: Sesion, etiqueta: str) -> str | None:
-        return s.mapa_campos[etiqueta] if etiqueta in s.mapa_campos else CampoPortal.leer(etiqueta).codigo
+        if etiqueta in s.mapa_campos:
+            return s.mapa_campos[etiqueta]
+        # Las casillas del navegador del servidor pueden venir sin la marca de obligatorio.
+        leida = CampoPortal.leer(etiqueta)
+        for rotulo, codigo in s.mapa_campos.items():
+            if CampoPortal.leer(rotulo).etiqueta == leida.etiqueta:
+                return codigo
+        return leida.codigo
 
     def _campos_por_preparar(self, s: Sesion) -> list[str]:
         etiquetas = sorted(s.campos_formulario, key=lambda e: not CampoPortal.leer(e).obligatorio)
@@ -1289,9 +1670,23 @@ class Orquestador:
             return self._responder(s, prefijo + self._campo(s, s.campos_pendientes[0])[2])
         return self._resumir_borrador(s)
 
+    def _etiqueta_cubierta(self, s: Sesion, etiqueta: str) -> bool:
+        campo = self._codigo_campo(s, etiqueta)
+        if campo is not None:
+            return campo in s.datos
+        # «Tipo de documento» se deduce del propio número (DNI, NIE o NIF).
+        return bool(TIPO_DOCUMENTO.search(normalizar_respuesta(etiqueta))) and bool(
+            s.datos.get("documento") or s.datos.get("dni"))
+
+    def _obligatorio(self, s: Sesion, campo: str) -> bool:
+        return any(CampoPortal.leer(e).obligatorio and self._codigo_campo(s, e) == campo
+                   for e in s.campos_formulario)
+
     def _resumir_borrador(self, s: Sesion) -> Respuesta:
         obligatorios = [CampoPortal.leer(etiqueta).etiqueta for etiqueta in s.campos_formulario
-                        if CampoPortal.leer(etiqueta).obligatorio and self._codigo_campo(s, etiqueta) not in s.datos]
+                        if CampoPortal.leer(etiqueta).obligatorio and not self._etiqueta_cubierta(s, etiqueta)]
+        if obligatorios and s.portal_servidor is not None:
+            return self._reclamar_obligatorio(s, obligatorios[0])
         if obligatorios:
             s.estado = Estado.BORRADOR_INCOMPLETO
             detalle = ", ".join(f"«{campo}»" for campo in obligatorios)
@@ -1300,22 +1695,29 @@ class Orquestador:
                                    "No se ha enviado nada.", "borrador_incompleto",
                                    ofrecer_datos=self._puede_recoger_datos(s))
         s.estado = Estado.DATOS_LISTOS
+        if s.portal_servidor is not None:
+            return self._preparar_envio(s)
         recogidos = [self._campo(s, codigo)[3] for codigo in s.datos]
         resumen = "Ya tengo tu " + ", ".join(recogidos) if recogidos else "No tengo ningún dato tuyo"
         return self._responder(s, f"{resumen}. Puedes revisar el borrador aquí y no se ha enviado nada. "
                                   "Puedes decir «borra mis datos» cuando quieras.", "datos_listos")
 
     def _extraer_dato(self, s: Sesion, campo: str, texto: str) -> Any | None:
-        """Valor validado por el extractor para el campo esperado, o None. La intención la fija el estado."""
+        return self._extraer_dato_motivo(s, campo, texto)[0]
+
+    def _extraer_dato_motivo(self, s: Sesion, campo: str, texto: str) -> tuple[Any | None, str | None]:
+        """Valor validado por el extractor para el campo esperado y, si falla, por qué. La intención la fija el estado."""
         try:
             if extra := s.campos_extra.get(campo):
                 extraer = getattr(self.extractor, "extraer_campo_formulario", None)
-                return extraer(texto, extra.etiqueta, extra.tipo) if extraer else None
+                return (extraer(texto, extra.etiqueta, extra.tipo) if extraer else None), None
             r = self.extractor.extraer(texto, "proporcionar_dato", campo_esperado=campo, contexto=s.contexto_modelo or s.pregunta,
                                        confianza=None, fecha_referencia=self.reloj())
         except Exception:
-            return None
-        return r.datos.get(campo) if r.estado == "extraido" else None
+            return None, None
+        if r.estado == "extraido":
+            return r.datos.get(campo), None
+        return None, (r.motivos[1] if len(r.motivos) > 1 else None)
 
     def _confirmar_dato(self, s: Sesion, campo: str, valor: Any) -> Respuesta:
         s.dato_pendiente = (campo, valor)
@@ -1510,7 +1912,20 @@ class Orquestador:
             return self._preguntar_tipo_actividad(s)
         return self._buscar(s)
 
-    def _cambiar_desde_datos(self, s: Sesion, texto: str, literal: str) -> Respuesta | None:
+    def _parece_peticion(self, texto: str) -> bool:
+        """Una pregunta o una búsqueda clara para BETO (≥ 0,95; los nombres no pasan de 0,85) no es un nombre."""
+        if "?" in texto or "¿" in texto:
+            return True
+        try:
+            p = self.clasificador.clasificar_contextual(texto, CONTEXTO_BUSQUEDA, revisar_ambiguedad=True)
+        except Exception:
+            return False
+        return p.intencion == "solicitar_actividad" and p.confianza >= UMBRAL_PETICION_EN_NOMBRE
+
+    def _cambiar_desde_datos(self, s: Sesion, texto: str, literal: str, campo: str | None = None) -> Respuesta | None:
+        # Un dato mal oído («Arrobajemail.com») no es una búsqueda nueva: se pide otra vez con su ayuda.
+        if campo and parece_dato(campo, texto, getattr(s.campos_extra.get(campo), "tipo", "")):
+            return None
         if self._intencion_busqueda_neutra(texto, literal) is None:
             return None
         # No usar el turno capturado como dato para una búsqueda, ni siquiera si
@@ -1565,7 +1980,8 @@ class Orquestador:
                 s.dato_pendiente = None
                 s.estado, s.intentos_dato = Estado.ESPERA_DATO, 0
                 return self._responder(s, self._campo(s, campo_pendiente)[2] if nombre_compuesto else "Vale, repítelo, por favor.")
-            return self._cambiar_desde_datos(s, texto, literal) or self._aclarar(s, "confirmacion_no_clara")
+            return (self._cambiar_desde_datos(s, texto, literal, campo_pendiente)
+                    or self._aclarar(s, "confirmacion_no_clara"))
         if revision_vista is not None and revision_vista != s.revision_dialogo:
             return self._responder(s, self._campo(s, s.campos_pendientes[0])[2])
         campo = s.campos_pendientes[0]  # ESPERA_DATO
@@ -1573,21 +1989,41 @@ class Orquestador:
             s.omitidos.append(campo)
             s.campos_pendientes.pop(0)
             return self._siguiente_campo(s, "De acuerdo, lo omito. ")
-        valor = self._extraer_dato(s, campo, texto)
+        valor, motivo = self._extraer_dato_motivo(s, campo, texto)
         if valor is not None:
-            if (campo in NOMBRES_SIN_CONFIRMACION and isinstance(valor, str)
+            # «¿Hay clases de pilates cerca?» puede pasar por un nombre: si parece una petición, primero se
+            # mira si es un cambio de tema y, si no, se pide confirmar en lugar de guardarlo sin preguntar.
+            sospechosa = campo in NOMBRES_SIN_CONFIRMACION and self._parece_peticion(texto)
+            if sospechosa and (cambio := self._cambiar_desde_datos(s, texto, literal, campo)) is not None:
+                return cambio
+            if (not sospechosa and campo in NOMBRES_SIN_CONFIRMACION and isinstance(valor, str)
                     and not (campo == "nombre" and " " in valor)
                     and literal == normalizar_respuesta(valor)):
                 s.datos[campo] = valor
                 s.campos_pendientes.pop(0)
                 return self._siguiente_campo(s)
             return self._confirmar_dato(s, campo, valor)
-        cambio = self._cambiar_desde_datos(s, texto, literal)
+        cambio = self._cambiar_desde_datos(s, texto, literal, campo)
         if cambio is not None:
             return cambio
         s.intentos_dato += 1
-        return self._responder(s, f"No he podido entender {self._campo(s, campo)[1]}. Repítelo despacio o di «saltar» para omitirlo.",
-                               "dato_no_valido")
+        return self._responder(s, self._ayuda_dato(s, campo, literal, motivo), "dato_no_valido")
+
+    def _ayuda_dato(self, s: Sesion, campo: str, literal: str, motivo: str | None) -> str:
+        """Una frase que dice qué ha fallado y cómo decirlo, en lugar de un «no te he entendido»."""
+        if campo in {"dni", "documento"} and motivo in {None, "documento_formato"}:
+            if TIPO_NIE.search(literal):
+                return ("Vale, es un NIE. Dime primero su letra: equis, i griega o zeta. "
+                        "Después los siete números y la letra del final.")
+            if TIPO_NIF.search(literal):
+                return ("Dime el NIF con los ocho números y la letra. Si empieza por una letra, "
+                        "como ka, ele o eme, dímela primero.")
+        texto = AYUDA_DATO.get(motivo) or f"No he podido entender {self._campo(s, campo)[1]}. Repítelo despacio."
+        if s.intentos_dato >= 2:
+            texto += AYUDA_INSISTENTE.get(campo, "")
+        if motivo not in AYUDA_DATO and not self._obligatorio(s, campo):
+            texto += " Si prefieres no decirlo, di «saltar»."
+        return texto
 
     def procesar(self, s: Sesion, texto: str,
                  filtros: dict[str, Any] | None = None, *, revision_vista: int | None = None) -> Respuesta:
@@ -1826,6 +2262,9 @@ class Orquestador:
                 return self._aceptar(s)
             if es_cortesia(literal) or (s.peticion and literal == normalizar_respuesta(s.peticion)):
                 return self._aclarar(s, "respuesta_ambigua")
+        envio = self._respuesta_envio(s, literal, revision_vista)
+        if envio is not None:
+            return envio
         municipal = s.estado == Estado.PORTAL_LOCALIZADO and s.listado_municipal
         if (revision_vista is not None and revision_vista != s.revision_dialogo
                 and municipal and s.confirmacion_aviso and literal in CONFIRMACIONES_AVISO):
@@ -1835,8 +2274,10 @@ class Orquestador:
         if s.confirmacion_aviso:
             s.confirmacion_aviso = False
             if municipal and self._aviso_vigente(s) and literal in CONFIRMACIONES_AVISO:
-                aviso_id = s.aviso_municipal[0]
+                aviso_id, texto_aviso, boton, _ = s.aviso_municipal
                 s.aviso_municipal = None
+                if s.portal_servidor is not None:
+                    return self._tras_portal(s, s.portal_servidor.cerrar_aviso(texto_aviso, boton))
                 return self._responder(s, "Voy a continuar para intentar leer el formulario. "
                                        "No se enviará la solicitud.", "aviso_autorizado",
                                        "aceptar_aviso_municipal", aviso_id)
@@ -1851,6 +2292,8 @@ class Orquestador:
                 s.apertura_municipal = str(uuid4())
                 s.intentos_apertura += 1
                 s.fallo_apertura = None
+                if self._inscribe_en_servidor(s):
+                    return self._abrir_en_servidor(s)
                 return self._responder(s, "Estoy buscando el formulario para mostrarlo aquí.",
                                        "listado_municipal", "abrir_formulario_municipal",
                                        texto_usuario="De acuerdo. Estoy buscando la ficha en la página de la actividad.")
@@ -2118,7 +2561,7 @@ class Orquestador:
                                    "¿Puedes decirme su nombre o describirlo un poco?", PETICION_AMBIGUA)
         if pred.intencion == ABRIR_FORMULARIO:
             if not municipal:
-                return self._responder(s, "No hay un formulario municipal pendiente de abrir.", "sin_apertura_pendiente")
+                return self._responder(s, "No hay ninguna hoja de inscripción pendiente de abrir.", "sin_apertura_pendiente")
             if not (s.bloqueo_municipal or s.apertura_municipal) and rechaza_el_paso(literal):
                 return self._responder(s, "De acuerdo. No he abierto el formulario.", "apertura_rechazada")
             return self._solicitar_apertura(s)

@@ -142,7 +142,7 @@ class ExtractorDictado:
         r = self.reglas.extraer(texto, intencion, **opciones)
         if campo_esperado not in DATOS_ADMITIDOS or intencion not in INTENCIONES_DATOS:
             return r
-        if r.estado != "extraido" and r.motivos not in {("valor_no_validado",), ("valor_ambiguo",)}:
+        if r.estado != "extraido" and r.motivos[:1] not in {("valor_no_validado",), ("valor_ambiguo",)}:
             return r
         literal = clave(texto)
         if literal in CONTROLES or ABSTENCION.search(literal):
@@ -172,7 +172,7 @@ class ExtractorDictado:
                 r = self.reglas.extraer(dictado, intencion, **opciones)
                 if r.estado == "extraido":
                     return r
-            if r.motivos != ("valor_no_validado",):
+            if r.motivos[:1] != ("valor_no_validado",):
                 return r
             # Un dictado literal rechazado requiere otro intento, no completar cifras o letras.
             sin_rotulo = _quitar_prefijo(normalizar(dictado))

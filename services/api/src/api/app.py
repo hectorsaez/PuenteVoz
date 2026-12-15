@@ -52,6 +52,12 @@ class BloqueoMunicipal(BaseModel):
     aviso: AvisoMunicipal | None = None
 
 
+class MensajeEscrito(BaseModel):
+    """Lo que la persona escribe con el teclado en lugar de decirlo."""
+    texto: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    revision: int | None = Field(default=None, ge=0, le=10**12)
+
+
 class _Almacen:
     """Sesiones en memoria con caducidad y bloqueo por sesión."""
 
@@ -251,6 +257,20 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
         texto, respuesta = await run_in_threadpool(procesar)
         response.headers["Cache-Control"] = "no-store"
         return {"transcripcion": texto, "respuesta": respuesta}
+
+    # Lo escrito con el teclado sigue el mismo camino que una transcripción, sin pasar por el STT.
+    @app.post("/api/sesiones/{sesion_id}/texto", dependencies=[Depends(autorizar)])
+    def enviar_texto(sesion_id: str, mensaje: MensajeEscrito, response: Response):
+        s, cerrojo = almacen.obtener(sesion_id)
+        texto = " ".join(mensaje.texto.split())  # sin saltos de línea ni espacios repetidos
+        with cerrojo:
+            sensible.set(bool(getattr(s, "recogiendo_datos", False)))  # el registro no debe ver datos personales
+            respuesta = (gestor.procesar(s, texto) if mensaje.revision is None else
+                         gestor.procesar(s, texto, revision_vista=mensaje.revision))
+            s.revision_dialogo += 1
+            resultado = {**respuesta.como_dict(), "revision": s.revision_dialogo}
+        response.headers["Cache-Control"] = "no-store"
+        return {"transcripcion": texto, "respuesta": resultado}
 
     if servir_web:
         app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
