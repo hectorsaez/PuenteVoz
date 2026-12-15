@@ -264,7 +264,7 @@ SIMBOLOS_DICTADOS = (
     (r"punto", "."),
 )
 DOMINIOS_DICTADOS = (  # cómo suele escribir Whisper estos nombres al oírlos, y erratas comunes
-    (r"\b(?:g\s?mail|gemail|ge mail|g\s?meil|gimeil|gmeil|yimeil|jimeil|gmal|gmial|gamil|gmai|gemeil)\b", "gmail"),
+    (r"\b(?:g\s?mail|gemail|ge mail|g\s?meil|gimeil|gmeil|yimeil|jimeil|gmal|gmial|gamil|gmai|gemeil|jemail)\b", "gmail"),
     (r"\b(?:jot\s?meil|hot\s?mail|jotmail|hotmeil|hotmal|hotmial|hotmai|otmail)\b", "hotmail"),
     (r"\b(?:aut\s?luk|out\s?look|outluk|outlok|autlook)\b", "outlook"),
     (r"\b(?:yahoo|yajú|yaju|yaho|yajoo)\b", "yahoo"),
@@ -328,6 +328,8 @@ def email(texto: str) -> tuple[str | None, str | None]:
         n = COLA_EMAIL.sub("", INTRO_EMAIL.sub("", normalizar(bruto), count=1)).strip(" .,;:")
         n = MODIFICADORES_EMAIL.sub(" ", PREFIJO_EMAIL.sub("", n))
         n = n.replace("ñ", "n").replace("ç", "c")  # un correo no lleva ñ: «Núñez» se escribe «nunez»
+        n = n.replace(",", " ")  # las comas de Whisper son pausas: un correo dictado no lleva comas
+        n = re.sub(r"\ba\s?r+o[bv]a(?=[a-z]{2})", "arroba ", n)  # Whisper la pega a lo que sigue: «arrobagmail»
         n = re.sub(r"\ba\s?r+o[bv]a\b|@", " @ ", n)
         if n.count("@") == 0:
             return None, "email_sin_arroba"

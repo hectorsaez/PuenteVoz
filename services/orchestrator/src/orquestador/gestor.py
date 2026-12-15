@@ -24,7 +24,7 @@ from .lenguaje_dialogo import (AFIRMACION_AYUDA, CAMPOS_PREFERENCIA, CATEGORIA_A
                               REFERENCIA_FORMULARIO, REPETIR_RESPUESTA, SALIDA_SIN_ACTIVIDAD, SEPARADOR_PREFERENCIA,
                               VOLVER_UN_PASO, familia_de_respuesta, para_voz)
 
-from .datos import AYUDA_DATO, AYUDA_INSISTENTE, CORREGIR_SIN_CAMPO, PETICION_CORREGIR, campo_dicho
+from .datos import AYUDA_DATO, AYUDA_INSISTENTE, CORREGIR_SIN_CAMPO, PETICION_CORREGIR, campo_dicho, parece_dato
 from .datos import (AUTORIZO, BORRAR_DATOS, CAMPOS_SOLICITUD, CONFIRMA_NOMBRE_COMPUESTO, ES_CORRECTO,
                     NO_CORRECTO, OFERTA_NO, OMITIR, dice_no, empieza_por_no, leer_en_voz)
 from .formularios import CODIGOS, TIPOS_DICTABLES, CampoPortal
@@ -1911,7 +1911,10 @@ class Orquestador:
             return self._preguntar_tipo_actividad(s)
         return self._buscar(s)
 
-    def _cambiar_desde_datos(self, s: Sesion, texto: str, literal: str) -> Respuesta | None:
+    def _cambiar_desde_datos(self, s: Sesion, texto: str, literal: str, campo: str | None = None) -> Respuesta | None:
+        # Un dato mal oído («Arrobajemail.com») no es una búsqueda nueva: se pide otra vez con su ayuda.
+        if campo and parece_dato(campo, texto, getattr(s.campos_extra.get(campo), "tipo", "")):
+            return None
         if self._intencion_busqueda_neutra(texto, literal) is None:
             return None
         # No usar el turno capturado como dato para una búsqueda, ni siquiera si
@@ -1966,7 +1969,8 @@ class Orquestador:
                 s.dato_pendiente = None
                 s.estado, s.intentos_dato = Estado.ESPERA_DATO, 0
                 return self._responder(s, self._campo(s, campo_pendiente)[2] if nombre_compuesto else "Vale, repítelo, por favor.")
-            return self._cambiar_desde_datos(s, texto, literal) or self._aclarar(s, "confirmacion_no_clara")
+            return (self._cambiar_desde_datos(s, texto, literal, campo_pendiente)
+                    or self._aclarar(s, "confirmacion_no_clara"))
         if revision_vista is not None and revision_vista != s.revision_dialogo:
             return self._responder(s, self._campo(s, s.campos_pendientes[0])[2])
         campo = s.campos_pendientes[0]  # ESPERA_DATO
@@ -1983,7 +1987,7 @@ class Orquestador:
                 s.campos_pendientes.pop(0)
                 return self._siguiente_campo(s)
             return self._confirmar_dato(s, campo, valor)
-        cambio = self._cambiar_desde_datos(s, texto, literal)
+        cambio = self._cambiar_desde_datos(s, texto, literal, campo)
         if cambio is not None:
             return cambio
         s.intentos_dato += 1

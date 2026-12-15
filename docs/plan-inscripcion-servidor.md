@@ -53,13 +53,17 @@ Los datos dictados se interpretan en `services/intent/src/dictado.py` y, si no v
 |---|---|---|
 | DNI / NIE / NIF | Cifra a cifra o en grupos («doce, treinta y cuatro…»), «zeta de Zaragoza», «i griega», NIE X/Y/Z, NIF especiales K/L/M, DNI antiguo sin cero, NIE antiguo con cero, sin letra (se calcula y se lee) | Letra que no cuadra, cifras de más o de menos, pasaporte. «Es un NIE» → explica cómo dictarlo |
 | Teléfono | +34, 0034, «más treinta y cuatro», grupos hablados, dicho dos veces | Cifras de más o de menos, prefijo no español, números de servicio (900, 902…) |
-| Correo | Símbolos dichos (# $ % & ' * + - / = ? ^ _ ` { } \| ~), letras deletreadas, cifras habladas, ñ → n, erratas del dominio (gmail.con, gmial) | Sin arroba, varias arrobas, sin dominio, puntos mal puestos, símbolos no válidos |
+| Correo | Símbolos dichos (# $ % & ' * + - / = ? ^ _ ` { } \| ~), letras deletreadas, cifras habladas, ñ → n, erratas del dominio (gmail.con, gmial, jemail), arroba pegada («arrobagmail») y comas de las pausas | Sin arroba, varias arrobas, sin dominio, puntos mal puestos, símbolos no válidos |
 | Nombres | Tildes, ñ, ç, guiones, apóstrofos, partículas («María de los Ángeles», «Puig i Ferrer»); mayúsculas corregidas | Cifras, símbolos, iniciales, frases |
 
 En el portal, cada valor se escribe en el formato que acepte el formulario (validación del propio
 navegador: patrón, longitud, tipo): `12345678Z` o `12345678-Z`, `612345678` o `+34…`. El «Tipo de
 documento» se elige según el número (DNI/NIF, NIE). Si el formulario o el Ayuntamiento rechaza un dato,
 se vuelve a pedir solo ese dato y se reenvía.
+
+Un dato mal oído que lleva señales del dato pedido (en el correo, «arroba», «@», «gmail» o «.com»; en el
+DNI, el teléfono o el código postal, cuatro cifras o más) recibe su ayuda y **nunca se toma como una búsqueda
+nueva**: antes, «Arrobajemail.com» borraba el borrador.
 
 **Corregir sin reiniciar**: «cambia el teléfono», «el DNI está mal», «no, el correo está mal»,
 «me he equivocado (en el nombre)» funcionan en cualquier punto del formulario, incluso tras el

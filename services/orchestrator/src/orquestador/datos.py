@@ -55,6 +55,26 @@ OMITIR = {
     "no tengo correo electronico", "no tengo movil", "no tengo telefono",
 }
 
+# Señales de que el turno intenta dar el dato pedido aunque llegue mal oído («Arrobajemail.com»).
+# Con ellas, un dato no válido recibe su ayuda («Me falta la arroba…») y nunca se toma como una
+# búsqueda nueva, que borraría el borrador.
+SENAL_CORREO = re.compile(
+    r"@|arroba|\b(?:g\s?mail|gemail|jemail|hotmail|jotmail|outlook|yahoo|icloud)"
+    r"|\w\.(?:com|es|net|org|eu|cat)\b|\bpunto\s+(?:com|es|net|org|eu|cat)\b", re.I)
+CAMPOS_NUMERICOS = {"dni", "documento", "telefono", "codigo_postal"}
+TIPO_A_CAMPO = {"email": "email", "tel": "telefono"}
+
+
+def parece_dato(campo: str, texto: str, tipo: str = "") -> bool:
+    """¿El turno lleva señales inequívocas del dato que se está pidiendo?"""
+    campo = TIPO_A_CAMPO.get(tipo, campo)
+    if campo == "email":
+        return bool(SENAL_CORREO.search(texto))
+    if campo in CAMPOS_NUMERICOS:
+        return len(re.findall(r"\d", texto)) >= 4
+    return False
+
+
 # Qué decir cuando un dato no es válido, según el motivo que da el extractor (services/intent/src/dictado.py).
 AYUDA_DATO = {
     "documento_letra_no_coincide": "La letra del final no cuadra con los números. Repítemelo despacio, "

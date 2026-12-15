@@ -96,3 +96,49 @@ def test_preguntar_por_un_aspecto_del_mismo_evento_no_reinicia_la_busqueda():
     assert r.motivo == "detalle_no_verificado"
     assert r.estado == Estado.PORTAL_LOCALIZADO and s.propuesta
     assert len(g.recomendador.peticiones) == 1
+
+
+class BuscaConCualquierFrase(Clasificador):
+    """Peor caso: el modelo toma cualquier frase por una búsqueda nueva."""
+    def clasificar_contextual(self, texto, contexto, **kw):
+        if kw.get("municipal"):
+            return Prediccion(ABRIR_FORMULARIO, .98)
+        return Prediccion("solicitar_actividad", .95)
+
+
+def dictando(campo_formulario):
+    g, s = sistema()
+    g.procesar(s, "Muéstrame la hoja.")
+    apertura = g.procesar(s, "Sí").apertura_municipal
+    g.recibir_formulario_municipal(s, apertura, (campo_formulario,))
+    g.procesar(s, "Sí")
+    g.procesar(s, "Sí, autorizo.")
+    assert s.estado == Estado.ESPERA_DATO
+    g.clasificador = BuscaConCualquierFrase()
+    return g, s
+
+
+def test_correo_mal_oido_da_la_ayuda_y_no_borra_el_borrador():
+    for oido in ("maria garcia gmail punto com", "mariagarcia.com", "María García, López, punto com"):
+        g, s = dictando("Correo electrónico")
+        r = g.procesar(s, oido)
+        assert r.motivo == "dato_no_valido" and s.estado == Estado.ESPERA_DATO, oido
+        assert "arroba" in r.texto and s.campos_formulario and len(g.recomendador.peticiones) == 1
+
+
+def test_correo_con_la_arroba_pegada_se_entiende_y_se_confirma():
+    g, s = dictando("Correo electrónico")
+    r = g.procesar(s, "María García, López, Arrobajemail.com")
+    assert s.estado == Estado.ESPERA_CONFIRMACION_DATO and "gmail" in r.texto and s.campos_formulario
+
+
+def test_telefono_mal_oido_da_la_ayuda_y_no_borra_el_borrador():
+    g, s = dictando("Teléfono")
+    r = g.procesar(s, "Seis, tres, cinco, ocho, 0 3 7 9.")
+    assert r.motivo == "dato_no_valido" and s.estado == Estado.ESPERA_DATO and s.campos_formulario
+
+
+def test_peticion_nueva_mientras_se_dicta_el_correo_sigue_cambiando_de_tema():
+    g, s = dictando("Correo electrónico")
+    r = g.procesar(s, "Me apetece hacer ejercicio.")
+    assert r.motivo == "cambio_desde_datos" and s.estado == Estado.INICIO and not s.campos_formulario

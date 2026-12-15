@@ -117,6 +117,10 @@ def test_telefonos_invalidos(dicho, motivo):
     ("Aquí lo tienes, pepe arroba hotmail punto com", "pepe@hotmail.com"),
     ("ponce arroba gmail punto com", "ponce@gmail.com"),
     ("anota pepe@x.com, por favor", "pepe@x.com"),
+    # Whisper pega la arroba a lo que sigue y escribe «ge mail» con jota (captura de la tablet, 14/12).
+    ("María García, López, Arrobajemail.com", "mariagarcialopez@gmail.com"),
+    ("pepe arrobagmail punto com", "pepe@gmail.com"),
+    ("pepe arroba jemail punto com", "pepe@gmail.com"),
 ])
 def test_correos_validos(dicho, valor):
     assert dictado.email(dicho) == (valor, None)
