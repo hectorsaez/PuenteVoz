@@ -142,3 +142,23 @@ def test_peticion_nueva_mientras_se_dicta_el_correo_sigue_cambiando_de_tema():
     g, s = dictando("Correo electrónico")
     r = g.procesar(s, "Me apetece hacer ejercicio.")
     assert r.motivo == "cambio_desde_datos" and s.estado == Estado.INICIO and not s.campos_formulario
+
+
+def test_pregunta_de_busqueda_al_pedir_el_nombre_cambia_de_tema_y_no_se_guarda():
+    g, s = dictando("Nombre completo")
+    r = g.procesar(s, "¿Hay clases de pilates cerca?")
+    assert r.motivo == "cambio_desde_datos" and s.estado == Estado.INICIO and not s.datos
+
+
+def test_pregunta_que_no_es_busqueda_se_confirma_antes_de_guardarla_como_nombre():
+    g, s = dictando("Nombre completo")
+    g.clasificador = Clasificador()  # el modelo no la reconoce como búsqueda
+    r = g.procesar(s, "¿Paula Sáez Mora?")
+    assert s.estado == Estado.ESPERA_CONFIRMACION_DATO and not s.datos and "Paula" in r.texto
+
+
+def test_un_nombre_normal_se_sigue_guardando_sin_preguntar():
+    g, s = dictando("Nombre completo")
+    g.clasificador = Clasificador()
+    g.procesar(s, "Paula Sáez Mora")
+    assert s.datos == {"nombre_completo": "Paula Sáez Mora"}

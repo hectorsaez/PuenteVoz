@@ -36,8 +36,10 @@ FIJA = v("Quiero ir al circo", "propuesta")
 ACEPTAR = v("Sí, quiero apuntarme.", "listado")
 ABRIR = v("Abre el formulario", "pregunta_apertura")
 SI = v("Sí.", "abrir")
-DATOS = v("Sí.", "pregunta_datos")
-PERMISO = v("Sí, autorizo.", "pide_dato")
+# Permiso de datos en un solo paso (PR #23): el «sí» a la pregunta que llega con el formulario ya
+# autoriza y empieza el dictado. Cuántos pasos conviene se sigue discutiendo en el equipo; para volver a
+# dos, DATOS espera "pregunta_datos" y PERMISO = v("Sí, autorizo.", "pide_dato") va detrás.
+DATOS = v("Sí.", "pide_dato")
 
 def mensajes(particion):
     rango = range(32) if particion == "desarrollo" else range(32,40) if particion == "reserva" else range(40)
@@ -83,14 +85,14 @@ def mensajes(particion):
                     ("cambio-en-pregunta", [*casa,permiso,otra,tomar("pref"),duda,nueva]),
                     ("preferencia-no-acepta", [nueva,tomar("pref","sin_localizar"),duda,otra,saludo,FIJA]),
                     ("accion-fuera-de-alcance", [*casa,limite,saludo,tomar("duda"),otra,nueva]),
-                    ("dos-permisos-distintos", [*casa,permiso,SI,portal("aceptado"),consulta,DATOS,tomar("no","sin_datos")]),
+                    ("dos-permisos-distintos", [*casa,permiso,SI,portal("aceptado"),consulta,tomar("no","sin_datos")]),
                     ("tres-identificadores", [*en_curso,portal("obsoleto","ajeno"),saludo,portal("aceptado"),consulta,portal("obsoleto"),otra]),
-                    ("negativa-a-datos", [*ficha,DATOS,tomar("no","sin_datos"),tomar("falso","sin_datos"),consulta,duda]),
-                    ("corrige-dato-dictado", [*ficha,DATOS,PERMISO,tomar("falso","confirma_dato"),v("No, no es correcto.","pide_dato"),
+                    ("negativa-a-datos", [*ficha,tomar("no","sin_datos"),tomar("falso","sin_datos"),consulta,duda]),
+                    ("corrige-dato-dictado", [*ficha,DATOS,tomar("falso","confirma_dato"),v("No, no es correcto.","pide_dato"),
                                              tomar("falso","confirma_dato"),v("Sí, es correcto.","dato_guardado"),
                                              v("Borra mis datos.","sin_datos"),saludo]),
-                    ("cambia-desde-dictado", [*ficha,DATOS,PERMISO,tomar("alternativa","cambio_privado"),otra,nueva,duda]),
-                    ("datos-y-consulta", [*ficha,DATOS,PERMISO,consulta,tomar("falso","confirma_dato"),v("Cancela.","cancelado"),otra]),
+                    ("cambia-desde-dictado", [*ficha,DATOS,tomar("alternativa","cambio_privado"),otra,nueva,duda]),
+                    ("datos-y-consulta", [*ficha,DATOS,consulta,tomar("falso","confirma_dato"),v("Cancela.","cancelado"),otra]),
                     ("no-repite-en-bucle", [*casa,duda,tomar("duda"),tomar("duda"),saludo,otra,nueva]),
                     ("pregunta-por-esta-ficha", [*casa,rng.choice([v("¿Se paga para ver esta actividad?"),v("¿Cuánto cuesta este evento?"),
                                                 v("¿Dónde se celebra esta actividad?"),v("¿Quedan plazas en esa actividad?")]),

@@ -376,6 +376,7 @@ PETICION_ENVIO = re.compile(r"(?:si )?(?:enviala|envia(?:la)? (?:la )?solicitud|
                             r"inscribeme(?: ya)?|termina (?:la )?inscripcion)(?: por favor)?")
 NOMBRES_SIN_CONFIRMACION = frozenset({"nombre", "nombre_completo", "apellidos", "primer_apellido",
                                      "segundo_apellido"})
+UMBRAL_PETICION_EN_NOMBRE = .95
 RECHAZO_USO_DATOS = re.compile(r"\bno (?:autorizo|te autorizo|te doy permiso|uses|guardes|almacenes)\b")
 CONTEXTO_BLOQUEO = "El formulario no está disponible todavía. Puedes pedirme que te lo muestre."
 # Comandos de control acotados al aviso actual, no sustituyen al clasificador
@@ -1911,6 +1912,16 @@ class Orquestador:
             return self._preguntar_tipo_actividad(s)
         return self._buscar(s)
 
+    def _parece_peticion(self, texto: str) -> bool:
+        """Una pregunta o una búsqueda clara para BETO (≥ 0,95; los nombres no pasan de 0,85) no es un nombre."""
+        if "?" in texto or "¿" in texto:
+            return True
+        try:
+            p = self.clasificador.clasificar_contextual(texto, CONTEXTO_BUSQUEDA, revisar_ambiguedad=True)
+        except Exception:
+            return False
+        return p.intencion == "solicitar_actividad" and p.confianza >= UMBRAL_PETICION_EN_NOMBRE
+
     def _cambiar_desde_datos(self, s: Sesion, texto: str, literal: str, campo: str | None = None) -> Respuesta | None:
         # Un dato mal oído («Arrobajemail.com») no es una búsqueda nueva: se pide otra vez con su ayuda.
         if campo and parece_dato(campo, texto, getattr(s.campos_extra.get(campo), "tipo", "")):
@@ -1980,7 +1991,12 @@ class Orquestador:
             return self._siguiente_campo(s, "De acuerdo, lo omito. ")
         valor, motivo = self._extraer_dato_motivo(s, campo, texto)
         if valor is not None:
-            if (campo in NOMBRES_SIN_CONFIRMACION and isinstance(valor, str)
+            # «¿Hay clases de pilates cerca?» puede pasar por un nombre: si parece una petición, primero se
+            # mira si es un cambio de tema y, si no, se pide confirmar en lugar de guardarlo sin preguntar.
+            sospechosa = campo in NOMBRES_SIN_CONFIRMACION and self._parece_peticion(texto)
+            if sospechosa and (cambio := self._cambiar_desde_datos(s, texto, literal, campo)) is not None:
+                return cambio
+            if (not sospechosa and campo in NOMBRES_SIN_CONFIRMACION and isinstance(valor, str)
                     and not (campo == "nombre" and " " in valor)
                     and literal == normalizar_respuesta(valor)):
                 s.datos[campo] = valor
