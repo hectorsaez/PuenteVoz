@@ -302,3 +302,38 @@ def test_reformular_una_vista_no_es_enviar_ni_otorgar_permiso():
     assert r.motivo == "confirmar_apertura" and not r.apertura_municipal
     assert not g.procesar(s, "no").apertura_municipal
     assert not g.procesar(s, "sí").apertura_municipal
+
+
+def test_una_pregunta_por_la_ficha_no_la_abandona_por_una_busqueda_nueva():
+    # Tras rechazar los datos y un turno no entendido, la pregunta por la ficha leída sin contexto
+    # parecía una búsqueda nueva y se perdía el formulario (validador, familia negativa-a-datos).
+    from orquestador.gestor import CONSULTAR_CAMPOS
+
+    class ModeloLectura(Modelo):
+        def clasificar_contextual(self, texto, contexto, **kw):
+            if texto.startswith("Cuéntame"):
+                if contexto == CONTEXTO_BUSQUEDA:
+                    return Prediccion("solicitar_actividad", .95)
+                return Prediccion("rechazar_actividad", .57)
+            return super().clasificar_contextual(texto, contexto, **kw)
+
+        def clasificar_lectura(self, texto):
+            if "qué pide la solicitud" in texto:
+                return Prediccion(CONSULTAR_CAMPOS, .82)
+
+    g = sistema()
+    g.clasificador = ModeloLectura()
+    s = propuesta(g)
+    g.procesar(s, "Sí")
+    g.procesar(s, "Abre el formulario")
+    apertura = g.procesar(s, "Sí").apertura_municipal
+    g.recibir_formulario_municipal(s, apertura, ("Nombre completo *", "Correo electrónico *"))
+    assert g.procesar(s, "No, todavía no.").motivo == "datos_rechazados"
+    g.procesar(s, "Alicia Leal Soler")
+    r = g.procesar(s, "Cuéntame qué pide la solicitud antes de apuntarme.")
+    assert r.motivo == CONSULTAR_CAMPOS and "Correo electrónico" in r.texto
+    assert s.estado == Estado.PORTAL_LOCALIZADO and s.campos_formulario
+    # Una búsqueda de verdad sí cambia de tema aunque haya una ficha delante.
+    busquedas = len(g.recomendador.peticiones)
+    g.procesar(s, "Quiero hacer yoga")
+    assert len(g.recomendador.peticiones) == busquedas + 1

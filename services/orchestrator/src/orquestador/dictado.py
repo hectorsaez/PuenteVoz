@@ -14,6 +14,7 @@ from extractor import (DATOS_ADMITIDOS, EXPRESION_EXCLUIDA, INCIERTO, INTENCIONE
 from geografia_valencia import clave, normalizar
 
 from .datos import AUTORIZO, BORRAR_DATOS, ES_CORRECTO, NO_CORRECTO, OFERTA_NO, OMITIR
+from .procedencia import cifras_dichas, sale_de_lo_dicho
 
 logger = logging.getLogger(__name__)
 CONTROLES = AUTORIZO | ES_CORRECTO | NO_CORRECTO | OFERTA_NO | OMITIR | BORRAR_DATOS | {
@@ -139,7 +140,12 @@ class ExtractorDictado:
         except Exception as error:
             logger.warning("Falló el respaldo del dictado (%s).", type(error).__name__)
             return None
-        return valor if valor and _valor_control(valor, tipo) else None
+        if not valor or not _valor_control(valor, tipo):
+            return None
+        # Un número del modelo debe tener las mismas cifras que lo dicho (procedencia.py).
+        if tipo == "number" and re.sub(r"\D", "", valor) != cifras_dichas(limpio):
+            return None
+        return valor
 
     def extraer(self, texto: str, intencion: str, *, campo_esperado: str | None = None,
                 contexto: str = "", confianza: float | None = None,
@@ -201,6 +207,10 @@ class ExtractorDictado:
             logger.warning("Falló el respaldo del dictado (%s).", type(error).__name__)
             return r
         if valor is None:
+            return r
+        # El modelo no completa ni cambia cifras o letras: cada una tiene que estar en lo dicho.
+        if not sale_de_lo_dicho(valor, dictado, campo_esperado):
+            logger.info("Respaldo del dictado descartado: el valor no sale de lo dicho (%s).", campo_esperado)
             return r
         if campo_esperado in {"dni", "documento"}:
             formato = r"[0-9]{8}[A-Z]" if campo_esperado == "dni" else r"(?:[0-9]{8}|[XYZ][0-9]{7})[A-Z]"
