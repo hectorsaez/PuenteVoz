@@ -1,0 +1,97 @@
+<p class="aviso" id="aviso"></p>
+<p><a href="#" title="No disponible en el clon">Normativa de precios</a></p>
+
+<div class="compra">
+  <aside class="resumen" aria-label="Datos de la compra">
+    <h2 class="bloque-negro">Datos de la compra</h2>
+    <table class="tabla-amarilla" id="resumen">
+      <thead>
+        <tr><th colspan="3">Entradas</th></tr>
+        <tr><th>Nº</th><th>Tipo</th><th>€</th></tr>
+      </thead>
+      <tbody id="resumen-filas"></tbody>
+      <tfoot><tr><td id="resumen-n">0</td><td>Total</td><td id="resumen-total">0.00</td></tr></tfoot>
+    </table>
+    <table class="tabla-amarilla" id="resumen-fecha" hidden>
+      <thead><tr><th>Fecha</th></tr></thead>
+      <tbody><tr><td id="resumen-fecha-valor"></td></tr></tbody>
+    </table>
+  </aside>
+
+  <section class="pasos">
+    <!-- Paso 1: Elija el número de entradas -->
+    <div id="paso-1" class="paso">
+      <label for="fecha" class="etiqueta">Fecha</label>
+      <input id="fecha" name="fecha" type="text" inputmode="numeric" placeholder="dd/mm/aaaa" autocomplete="off">
+      <p class="error" id="error-fecha" role="alert" hidden></p>
+      <button type="button" id="vaciar" class="vaciar">Vaciar entradas</button>
+      <table class="tabla-tipos">
+        <thead><tr><th id="cabecera-tipos"></th><th>Precio</th><th>Cantidad</th><th>Total</th></tr></thead>
+        <tbody id="tipos"></tbody>
+        <tfoot><tr><td>Total</td><td></td><td id="total-cantidad"></td><td id="total-importe">0.00 €</td></tr></tfoot>
+      </table>
+    </div>
+
+    <!-- Paso 2: Elija el horario de visita -->
+    <div id="paso-2" class="paso" hidden>
+      <label for="fecha-fija" class="etiqueta">Fecha</label>
+      <input id="fecha-fija" type="text" disabled>
+      <div id="franjas" class="franjas" role="radiogroup" aria-label="Horario de visita"></div>
+    </div>
+
+    <!-- Paso 3: Introduzca sus datos personales -->
+    <form id="paso-3" class="paso formulario" hidden novalidate>
+      <h2 class="bloque-negro">Complete la siguiente información</h2>
+      <label for="email">*Email:</label>
+      <input id="email" name="email" type="email" required autocomplete="email">
+      <label for="nombre">Nombre:</label>
+      <input id="nombre" name="nombre" type="text" autocomplete="given-name">
+      <label for="apellidos">Apellidos:</label>
+      <input id="apellidos" name="apellidos" type="text" autocomplete="family-name">
+      <label for="documento">DNI:</label>
+      <div class="doble">
+        <select id="tipo-documento" name="tipo_documento" aria-label="Tipo de documento"></select>
+        <input id="documento" name="documento" type="text" autocomplete="off">
+      </div>
+      <label for="direccion">Dirección:</label>
+      <div class="doble">
+        <select id="tipo-via" name="tipo_via" aria-label="Tipo de vía"></select>
+        <input id="direccion" name="direccion" type="text" autocomplete="street-address">
+      </div>
+      <label for="codigo-postal">Cod.Postal:</label>
+      <input id="codigo-postal" name="codigo_postal" type="text" inputmode="numeric" autocomplete="postal-code">
+      <label for="localidad">Localidad:</label>
+      <input id="localidad" name="localidad" type="text" autocomplete="address-level2">
+      <label for="provincia">Provincia:</label>
+      <input id="provincia" name="provincia" type="text" autocomplete="address-level1">
+      <label for="movil">Móvil:</label>
+      <input id="movil" name="movil" type="tel" autocomplete="tel">
+      <label for="pais">País:</label>
+      <select id="pais" name="pais"></select>
+      <div class="casilla">
+        <input id="proteccion" name="proteccion_datos" type="checkbox" required>
+        <label for="proteccion">He leído la información adicional sobre protección de datos</label>
+      </div>
+      <p class="legal">PROTECCIÓN DE DATOS PERSONALES (texto de ejemplo del clon): en este clon de pruebas los datos
+        no se envían a ningún sitio; se usan solo para generar el justificante de prueba y se pierden al cerrar el servidor.</p>
+      <p class="error" id="error-datos" role="alert" hidden></p>
+    </form>
+
+    <!-- Final: visor del PDF y descarga -->
+    <div id="paso-4" class="paso" hidden>
+      <h2 class="bloque-negro">Compra realizada</h2>
+      <p>Localizador: <strong id="localizador"></strong></p>
+      <p><a id="descargar" class="boton" download="Versión para imprimir.pdf">Descargar «Versión para imprimir»</a></p>
+      <iframe id="visor" title="Versión para imprimir" class="visor"></iframe>
+    </div>
+  </section>
+</div>
+
+<nav class="barra-pasos" aria-label="Pasos">
+  <button type="button" id="anterior" class="anterior" hidden>Anterior</button>
+  <span id="titulo-paso">Paso 1: Elija el número de entradas</span>
+  <button type="button" id="siguiente" class="siguiente" hidden>Siguiente →</button>
+</nav>
+
+<script>window.MUSEO = {{datos}};</script>
+<script src="/apps/tickets/compra.js"></script>

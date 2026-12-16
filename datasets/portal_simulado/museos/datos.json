@@ -1,0 +1,49 @@
+{
+  "nota": "Clon de pruebas de la venta de entradas de los museos municipales (museosvalencia.omesa.es), copiado de capturas del 16/12/2026. Solo el Museo de la Semana Santa Marinera tiene la compra completa. No vende nada: todo queda en memoria del servidor local.",
+  "museos": [
+    {"c": 9, "nombre": "Torres de Serranos", "pagina": "tickets"},
+    {"c": 18, "nombre": "Museo Fallero de València", "pagina": "static"},
+    {"c": 2, "nombre": "Lonja de Mercaderes", "pagina": "tickets"},
+    {"c": 4, "nombre": "Casa Museo Benlliure", "pagina": "tickets"},
+    {"c": 5, "nombre": "Casa Museo Concha Piquer", "pagina": "tickets"},
+    {"c": 11, "nombre": "Casa Museo Blasco Ibáñez", "pagina": "tickets"},
+    {"c": 13, "nombre": "Palacio de Cervelló", "pagina": "tickets"},
+    {"c": 12, "nombre": "Sala de exposiciones del Ayuntamiento", "pagina": "static"},
+    {"c": 15, "nombre": "Atarazanas del Grao", "pagina": "tickets"},
+    {"c": 0, "nombre": "Museo del Arroz", "pagina": "tickets"},
+    {"c": 1, "nombre": "Galería del Tossal", "pagina": "static"},
+    {"c": 3, "nombre": "Refugio antiaéreo de la calle Serranos", "pagina": "static"},
+    {"c": 4, "nombre": "Refugio antiaéreo de Massarrojos", "pagina": "static"},
+    {"c": 2, "nombre": "Refugio antiaéreo del Ayuntamiento", "pagina": "static"},
+    {"c": 10, "nombre": "Museo de Ciencias Naturales", "pagina": "tickets"},
+    {"c": 8, "nombre": "Centro Arqueológico de la Almoina", "pagina": "tickets"},
+    {"c": 3, "nombre": "Torres de Quart", "pagina": "tickets"},
+    {"c": 1, "nombre": "Museo de Historia de València", "pagina": "tickets"},
+    {"c": 7, "nombre": "Cripta Arqueológica de la Cárcel de S. Vicente Mártir", "pagina": "tickets"},
+    {"c": 6, "nombre": "Museo de la Ciudad", "pagina": "tickets"},
+    {"c": 11, "nombre": "Museo Histórico", "pagina": "static"},
+    {"c": 13, "nombre": "Museo Casa de las Rocas", "pagina": "static"},
+    {"c": 16, "nombre": "Almudín", "pagina": "tickets"},
+    {"c": 12, "nombre": "Museo de la Semana Santa Marinera - Salvador Caurín", "pagina": "tickets", "compra_completa": true},
+    {"c": 16, "nombre": "Museo de la Mar", "pagina": "tickets"}
+  ],
+  "semana_santa": {
+    "c": 12,
+    "nombre_entrada": "Museu De La Setmana Santa",
+    "aviso": "La compra de la entrada NO implica el uso de otros servicios del Museo, como visitas guiadas o audioguias.",
+    "cabecera_tipos": "***TipoEntrada12***",
+    "tipos": [
+      {"id": "individual", "nombre": "Individual", "detalle": "(Se elegirá hora en el paso siguiente)",
+       "precio": 0.0, "minimo": 1, "maximo": 10},
+      {"id": "grupos", "nombre": "Grupos", "detalle": "(Se elegirá hora en el paso siguiente) (Entrada para grupos)",
+       "nota": "Mínimo 10 personas", "precio": 0.0, "minimo": 10, "maximo": 50}
+    ],
+    "franjas": ["10:00", "10:30", "11:00", "11:30", "12:00", "12:30", "13:00", "13:30",
+                "15:00", "15:30", "16:00", "16:30", "17:00", "17:30", "18:00", "18:30"],
+    "aforo_franja": 50,
+    "direccion": ["C/ Rosari, 1", "46011 València (València)"],
+    "tipos_documento": ["Dni", "Nie", "Pasaporte"],
+    "tipos_via": ["CALLE", "AVENIDA", "PLAZA", "PASEO", "CAMINO", "CARRETERA", "PASAJE", "OTROS"],
+    "paises": ["ESPAÑA", "OTRO PAÍS"]
+  }
+}
