@@ -1241,6 +1241,15 @@ class Orquestador:
             return f"La casilla obligatoria es {lista_en_texto(obligatorios)}."
         return f"Las casillas obligatorias son {lista_en_texto(obligatorios)}."
 
+    def _pregunta_por_formulario(self, texto: str) -> bool:
+        leer = getattr(self.clasificador, "clasificar_lectura", None)
+        if leer is None:
+            return False
+        try:
+            return leer(texto) is not None
+        except Exception:
+            return False
+
     def _consultar_campos(self, s: Sesion) -> Respuesta:
         texto = (self._leer_campos(s.campos_formulario) if s.campos_formulario else
                  "Todavía no tengo un formulario verificado. Primero necesitamos localizarlo.")
@@ -2765,6 +2774,10 @@ class Orquestador:
             ACCION_NO_DISPONIBLE, ABRIR_FORMULARIO, CONSULTAR_CAMPOS, "cancelar_proceso"
         ) and not (s.estado == Estado.ESPERA_ACEPTACION and pred.intencion == "proporcionar_preferencia"
                    and self.confianza_minima <= pred.confianza <= 1):
+            # Con la ficha verificada delante, una pregunta sobre ella («cuéntame qué pide la solicitud
+            # antes de apuntarme») no es una búsqueda nueva: leída sin contexto lo parecería y se perdería la ficha.
+            if s.campos_formulario and self._pregunta_por_formulario(texto):
+                return self._consultar_campos(s)
             nueva = self._intencion_busqueda_neutra(texto, literal)
             if nueva is not None:
                 return self._iniciar_peticion(s, texto, nueva, filtros)
