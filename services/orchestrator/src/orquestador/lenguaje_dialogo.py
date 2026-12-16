@@ -8,9 +8,16 @@ REFERENCIA_FORMULARIO = re.compile(
     r"(?:puedes|podrias|quiero) (?:mostrar|ensenar|abrir|traer|ver)(?:me)?l[ao]|"
     r"(?:me )?l[ao] (?:puedes|podrias) (?:mostrar|ensenar|abrir|traer))(?: por favor)?"
 )
+PETICION_FORMULARIO = re.compile(
+    r"(?:por favor )?(?:(?:muestra|ensena|abre|trae)(?:me)?|"
+    r"(?:(?:me )?(?:puedes|podrias)|quiero|quisiera|me gustaria) (?:mostrar|ensenar|abrir|traer|ver)(?:me)?|"
+    r"(?:quiero|quisiera|me gustaria) que (?:me )?(?:muestres|ensenes|abras|traigas)) "
+    r"(?:el |la |ese |esa |este |esta )?(?:formulario|ficha|hoja|solicitud|impreso)"
+    r"(?: de (?:inscripcion|la actividad))?(?: aqui)?(?: por favor)?"
+)
 PREGUNTA_CAMPOS = re.compile(
     r"(?:(?:me puedes decir|dime) )?que (?:datos|campos|casillas|informacion) "
-    r"(?:pide|solicita|requiere|hay)(?: (?:el|la) (?:formulario|ficha|solicitud))?(?: por favor)?"
+    r"(?:pide|solicita|requiere|hay|son obligatori[oa]s)(?: (?:el|la) (?:formulario|ficha|solicitud))?(?: por favor)?"
 )
 PETICION_AYUDA_DATOS = re.compile(
     r"(?:(?:si|vale|claro|de acuerdo) )?(?:(?:(?:me )?(?:puedes|podrias) )?ayuda(?:r)?me|"
@@ -193,8 +200,8 @@ def para_voz(texto, motivo, siguiente, estado, intentos, *, pendiente=False, blo
         if pendiente:
             return "El portal aún no ha devuelto el formulario. Puedes esperar o decir «cancela»."
         if intentos == 2:
-            return "No me queda claro si quieres ver la ficha o buscar otra actividad. Si es la ficha, di «muéstrame el formulario»."
+            return "¿Quieres revisar la inscripción, saber algo de esta actividad o buscar otra?"
         return "El formulario no se ha enviado. Puedes pedirme que lo abra o decir «cancela»."
     if motivo == "formulario_disponible" and intentos >= 2 and not bloqueado:
-        return "La ficha sigue aquí. Puedo leerte todos los campos."
+        return "La ficha sigue aquí. Puedo leerte las casillas obligatorias."
     return texto

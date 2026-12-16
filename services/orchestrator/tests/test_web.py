@@ -185,7 +185,7 @@ def test_abrir_formulario_municipal_por_voz():
     gestor.procesar(s, "quiero ir al circo")
     beto.intencion = "aceptar_actividad"
     oferta = gestor.procesar(s, "sí")
-    assert oferta.motivo == "listado_municipal" and not oferta.campos_formulario
+    assert oferta.motivo == "confirmar_apertura" and not oferta.campos_formulario
     beto.intencion = "abrir_formulario"
     peticion = gestor.procesar(s, "¿Puedes enseñarme la hoja que habría que rellenar?")
     assert peticion.motivo == "confirmar_apertura" and not peticion.apertura_municipal
@@ -217,7 +217,7 @@ def test_ficha_del_catalogo_conduce_al_formulario_sin_consultar_la_web_general()
     g.procesar(s, "quiero ir al circo")
     beto.intencion = "aceptar_actividad"
     oferta = g.procesar(s, "sí")
-    assert oferta.motivo == "listado_municipal" and oferta.url_portal == portal
+    assert oferta.motivo == "confirmar_apertura" and oferta.url_portal == portal
     beto.intencion = "abrir_formulario"
     assert g.procesar(s, "Quisiera ver el impreso de alta aquí.").motivo == "confirmar_apertura"
     apertura = g.procesar(s, "sí, por favor")

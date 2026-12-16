@@ -7,7 +7,7 @@
 #    - Red local: fija la IP del portátil y abre el puerto por HTTPS solo a la misma red
 #      (app PuenteVoz de android-webview).
 # 3. Si faltan las claves de búsqueda en internet en .env, arranca sin ella.
-#    El intérprete LLM local (Qwen) va activado si hay GPU; PUENTEVOZ_INTERPRETE=ninguno lo apaga.
+#    Qwen local permite interpretar frases y respaldar el dictado en CPU, Metal o CUDA.
 # 4. Lanza el servidor (Ctrl+C para pararlo).
 #
 # Sin preguntar:  PUENTEVOZ_MODO=0|1  PUENTEVOZ_RED_OPCION=0|1  ./iniciar_servidor.sh

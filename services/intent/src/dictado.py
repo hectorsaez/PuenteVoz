@@ -108,11 +108,22 @@ NOMBRES_LETRA = {
 RELLENO_DOCUMENTO = frozenset({"letra", "con", "numero", "el", "la", "mi", "es", "dni", "nie", "nif",
                                "documento", "guion", "espacio", "final", "y", "termina", "en"})
 PASAPORTE = re.compile(r"\bpasaporte\b")
+ABREVIATURA_NUMERO = re.compile(r"\bn\s*\.?\s*[º°]\.?\s*")
+SIGLA_DOCUMENTO = re.compile(r"\b(?:d\s*\.\s*n\s*\.\s*i|n\s*\.\s*i\s*\.\s*[ef])\b\.?")
+PRESENTACION_DOCUMENTO = re.compile(
+    r"^\s*(?:(?:te\s+|le\s+)?(?:doy|paso|escribo|indico|facilito)\s+)?"
+    r"(?:(?:el|mi)\s+)?(?:(?:numero|num\.?)\s+(?:(?:de|del)\s+)?(?:mi\s+)?)?"
+    r"(?:dni|nie|nif|documento(?:\s+de\s+identidad)?)\b"
+    r"(?:\s+es\b)?(?:\s+(?:(?:el|la)\s+siguiente\b|est[ea]\b))?\s*[:=]?\s*"
+)
 
 
 def _fichas_documento(texto: str) -> list[str] | None:
     """Convierte el dictado en fichas de una cifra o una letra; None si hay palabras extrañas."""
-    palabras = re.findall(r"[a-zñ]+|\d+", normalizar(texto))
+    limpio = ABREVIATURA_NUMERO.sub("numero ", normalizar(texto))
+    limpio = SIGLA_DOCUMENTO.sub(lambda m: re.sub(r"[.\s]", "", m[0]), limpio)
+    limpio = PRESENTACION_DOCUMENTO.sub("", limpio, count=1)
+    palabras = re.findall(r"[a-zñ]+|\d+", unicodedata.normalize("NFKC", limpio))
     fichas, i = [], 0
     while i < len(palabras):
         p = palabras[i]
@@ -147,10 +158,7 @@ def _fichas_documento(texto: str) -> list[str] | None:
                     and len(palabras[i + 1]) > 2:
                 i += 2
         elif re.fullmatch(r"\d+", p):
-            fichas.extend(p)
-            i += 1
-        elif re.fullmatch(r"[a-z]\d+[a-z]?|\d+[a-z]", p):
-            fichas.extend(p)
+            fichas.extend(str(unicodedata.decimal(c)) for c in p)
             i += 1
         else:
             return None
@@ -161,9 +169,16 @@ def letra_control(cifras: str) -> str:
     return LETRAS_DNI[int(cifras) % 23]
 
 
+def letra_final_documento(texto: str) -> str | None:
+    fichas = _fichas_documento(texto)
+    if fichas and fichas[-1].isalpha():
+        return fichas[-1].upper()
+    return None
+
+
 def documento(texto: str, *, exigir_letra: bool = False) -> tuple[str | None, str | None]:
     """DNI, NIE o NIF de persona física. Sin letra se calcula (salvo `exigir_letra`): quien dicta la
-    oye al confirmar. Una letra presente que no cuadra se rechaza: delata un error de oído."""
+    oye al confirmar. Una letra presente que no cuadra se rechaza."""
     if PASAPORTE.search(normalizar(texto)):
         return None, "documento_pasaporte"
     fichas = _fichas_documento(texto)

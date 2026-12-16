@@ -56,11 +56,13 @@ data class PropuestaOficial(
 data class RespuestaOrquestador(
     @SerializedName("estado") val estado: String? = null,
     @SerializedName("texto") val texto: String = "",
+    @SerializedName("texto_voz") val textoVoz: String? = null,
     @SerializedName("url_portal") val urlPortal: String? = null,
     @SerializedName("motivo") val motivo: String? = null,
     @SerializedName("propuesta") val propuesta: PropuestaOficial? = null,
     @SerializedName("campos_formulario") val camposFormulario: List<String> = emptyList(),
     @SerializedName("campos_confirmados") val camposConfirmados: List<String> = emptyList(),
+    @SerializedName("valores_confirmados") val valoresConfirmados: Map<String, String> = emptyMap(),
 )
 
 data class TurnoAudioRespuesta(

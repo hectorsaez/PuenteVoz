@@ -14,6 +14,15 @@ def normalizar(texto: str) -> str:
 def clave(texto: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", normalizar(texto)).split())
 
+CIUDADES = {
+    "valencia": "València", "madrid": "Madrid", "alicante": "Alicante", "castellon": "Castellón",
+    "barcelona": "Barcelona", "torrent": "Torrent", "gandia": "Gandía",
+    "alboraya": "Alboraia", "alboraia": "Alboraia",
+    "xirivella": "Xirivella", "chirivella": "Xirivella",
+    "quart de poblet": "Quart de Poblet", "cuart de poblet": "Quart de Poblet",
+    "manises": "Manises", "burjassot": "Burjassot", "burjasot": "Burjassot",
+}
+
 
 def _nombres(registro):
     for nombre in (registro["nombre"], *registro.get("alias", ())):

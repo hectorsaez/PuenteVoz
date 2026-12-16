@@ -96,8 +96,7 @@ def test_aclaraciones_avanzan_sin_cambiar_el_contexto_del_clasificador():
 def test_negarse_al_formulario_y_dar_las_gracias_no_cancela_la_actividad():
     g=sistema()
     s=propuesta(g)
-    g.procesar(s,"Sí")
-    assert g.procesar(s,"Abre el formulario").motivo=="confirmar_apertura"
+    assert g.procesar(s,"Sí").motivo=="confirmar_apertura"
     assert g.procesar(s,"Prefiero no abrirlo.").motivo=="apertura_rechazada"
     for frase in ("Gracias por la información", "Sí"):
         r=g.procesar(s,frase)
@@ -128,7 +127,7 @@ def test_una_introduccion_de_cambio_no_se_envia_como_parte_de_la_peticion():
 def test_la_relectura_municipal_solo_pregunta_y_no_abre_sin_un_si():
     class SensibleAPuntuacion(Modelo):
         def clasificar_contextual(self, texto, contexto, **kw):
-            if kw.get("municipal") and texto.startswith("Enséñame esa hoja"):
+            if kw.get("municipal") and texto.startswith("Quiero echar un vistazo al documento"):
                 return Prediccion(ABRIR_FORMULARIO if texto.endswith(".") else "intencion_desconocida", .98)
             return super().clasificar_contextual(texto, contexto, **kw)
 
@@ -136,21 +135,23 @@ def test_la_relectura_municipal_solo_pregunta_y_no_abre_sin_un_si():
     g.clasificador = SensibleAPuntuacion()
     s = propuesta(g)
     g.procesar(s, "sí")
-    pregunta = g.procesar(s, "Enséñame esa hoja")
+    pregunta = g.procesar(s, "Quiero echar un vistazo al documento")
     assert pregunta.motivo == "confirmar_apertura"
-    assert "temporalmente" in pregunta.texto and "no envía" in pregunta.texto
+    assert "guardarte la plaza un rato" in pregunta.texto and "no se enviará" in pregunta.texto
     assert pregunta.apertura_municipal is None and pregunta.siguiente_modulo is None
     assert not g.procesar(s, "no").apertura_municipal
     assert not g.procesar(s, "sí").apertura_municipal
-    assert g.procesar(s, "Enséñame esa hoja").motivo == "confirmar_apertura"
+    assert g.procesar(s, "Quiero echar un vistazo al documento").motivo == "confirmar_apertura"
     apertura = g.procesar(s, "sí").apertura_municipal
     assert apertura is not None
-    campos = ("Documento", "Nombre", "Primer apellido", "Segundo apellido", "Teléfono", "Teléfono 2",
+    campos = ("Documento*", "Nombre*", "Primer apellido*", "Segundo apellido*", "Teléfono*", "Teléfono 2",
               "Correo electrónico")
     r = g.recibir_formulario_municipal(s, apertura, campos)
     assert r.campos_formulario == campos and "no se ha enviado nada" in r.texto
-    assert "Segundo apellido" in r.texto and "Correo electrónico" not in r.texto
-    assert "lista completa" in r.texto and "Correo electrónico" in g._consultar_campos(s).texto
+    assert "Segundo apellido" not in r.texto and "Correo electrónico" not in r.texto
+    leidos = g._consultar_campos(s).texto
+    assert "Documento, Nombre, Primer apellido, Segundo apellido y Teléfono" in leidos
+    assert "Teléfono 2" not in leidos and "Correo electrónico" not in leidos
 
 
 def test_la_aclaracion_identifica_la_ficha_pero_no_acepta_ni_abre():
@@ -171,8 +172,8 @@ def test_la_aclaracion_identifica_la_ficha_pero_no_acepta_ni_abre():
     r = g.procesar(s, "Sí", revision_vista=4)
     assert r.estado == Estado.ESPERA_ACEPTACION and r.propuesta.id == "tejido"
     assert r.url_portal is None and r.apertura_municipal is None
-    assert g.procesar(s, "sí").motivo == "listado_municipal"
-    assert g.procesar(s, "Abre el formulario").motivo == "confirmar_apertura"
+    assert g.procesar(s, "sí").motivo == "confirmar_apertura"
+    assert g.procesar(s, "Sí, ábrela").siguiente_modulo == "abrir_formulario_municipal"
     assert g.procesar(s, "sí").apertura_municipal is not None
 
 
@@ -214,10 +215,9 @@ def test_no_ofrece_la_ficha_si_se_cerro_entre_la_pregunta_y_la_respuesta():
 def test_un_si_anterior_a_la_pregunta_de_apertura_no_da_permiso():
     g = sistema()
     s = propuesta(g)
-    g.procesar(s, "Sí")
-    assert g.procesar(s, "Abre el formulario").motivo == "confirmar_apertura"
+    assert g.procesar(s, "Sí").motivo == "confirmar_apertura"
     s.revision_dialogo = 4
-    anterior = g.procesar(s, "sí", revision_vista=3)
+    anterior = g.procesar(s, "ábrela", revision_vista=3)
     assert anterior.motivo == "confirmar_apertura" and not anterior.apertura_municipal
     vigente = g.procesar(s, "sí", revision_vista=4)
     assert vigente.siguiente_modulo == "abrir_formulario_municipal"
@@ -226,8 +226,7 @@ def test_un_si_anterior_a_la_pregunta_de_apertura_no_da_permiso():
 def test_repetir_la_pregunta_de_permiso_no_abre_y_respeta_la_revision():
     g = sistema()
     s = propuesta(g)
-    g.procesar(s, "Sí")
-    pregunta = g.procesar(s, "Abre el formulario")
+    pregunta = g.procesar(s, "Sí")
     s.revision_dialogo = 4
     repetida = g.procesar(s, "¿Me lo repites?", revision_vista=4)
     assert repetida.texto == pregunta.texto and repetida.siguiente_modulo is None
@@ -274,7 +273,7 @@ def test_interrogacion_recuperada_solo_se_usa_para_leer_campos():
     assert g.procesar(s, "que pone en las casillas.").motivo != CONSULTAR_CAMPOS
     g.procesar(s, "Abre el formulario")
     apertura = g.procesar(s, "sí").apertura_municipal
-    g.recibir_formulario_municipal(s, apertura, ("Nombre", "Correo electrónico"))
+    g.recibir_formulario_municipal(s, apertura, ("Nombre", "Correo electrónico*"))
     r = g.procesar(s, "que pone en las casillas.")
     assert r.motivo == CONSULTAR_CAMPOS and "Correo electrónico" in r.texto
     assert not r.apertura_municipal and r.siguiente_modulo is None

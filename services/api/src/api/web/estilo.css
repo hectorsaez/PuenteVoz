@@ -122,8 +122,9 @@ main:focus-visible { outline-offset: -3px; }   /* se enfoca para desplazarse con
                    padding: .35rem 0; border-top: 1px solid var(--tarjeta-borde); }
 .borrador dt { font-weight: 600; }
 .borrador dd { margin: 0; overflow-wrap: anywhere; min-width: 0; color: var(--t-sec); }
-.borrador dd.ok { display: inline-flex; align-items: center; gap: .25rem; color: var(--verde); font-weight: 700; }
-.borrador dd.ok svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 3;
+.borrador dd.ok { display: inline-flex; align-items: center; max-width: 100%; gap: .4rem; color: var(--t-asistente); font-weight: 700; }
+.borrador dd.ok span { min-width: 0; }
+.borrador dd.ok svg { flex: none; width: 1.1em; height: 1.1em; color: var(--verde); fill: none; stroke: currentColor; stroke-width: 3;
                       stroke-linecap: round; stroke-linejoin: round; }
 
 /* --- Pie: estado y botón de hablar ------------------------------------------------------------------ */

@@ -48,18 +48,22 @@ def campos_visibles(pagina, nombre, centro=None):
             continue
         etiquetas = form.locator("input:visible:not([type=hidden]), select:visible, textarea:visible").evaluate_all(
             r"""els => els.filter(e => !e.disabled && !e.readOnly &&
-                !['submit','button','reset','image','search','password'].includes(e.type) &&
-                (!['checkbox','radio','file'].includes(e.type) || e.required || e.getAttribute('aria-required') === 'true'))
+                !['submit','button','reset','image','search','password'].includes(e.type))
                 .map(e => {
                   const referencias = (e.getAttribute('aria-labelledby') || '').split(/\s+/);
                   const etiqueta = (e.labels?.[0]?.innerText || e.getAttribute('aria-label') ||
                       referencias.map(id => document.getElementById(id)?.innerText || '').join(' ').trim() ||
                       e.getAttribute('placeholder') || ({email:'Correo electrónico',tel:'Teléfono'})[e.type] || '')
                       .replace(/\s+/g,' ').trim().slice(0,98);
-                  const obligatorio = e.required || e.getAttribute('aria-required') === 'true';
+                  const marca = /^\s*\*|\*\s*$/.test(etiqueta);
+                  const rotulo = !/\b(?:no (?:obligatori[oa]|requerid[oa])|opcional)\s*\)?$/i.test(etiqueta) &&
+                    /\b(?:obligatori[oa]|requerid[oa]|required)\s*\)?$/i.test(etiqueta);
+                  const obligatorio = marca || rotulo || e.required || e.getAttribute('aria-required') === 'true' ||
+                    e.labels?.[0]?.classList?.contains('required') || e.labels?.[0]?.classList?.contains('ui-state-required');
+                  if (['checkbox','radio','file'].includes(e.type) && !obligatorio) return null;
                   const tipo = e.tagName === 'SELECT' ? 'select' : e.tagName === 'TEXTAREA' ? 'textarea' :
                     (['email','tel','number','date','checkbox','radio','file'].includes(e.type) ? e.type : 'text');
-                  return etiqueta ? [obligatorio && !etiqueta.endsWith('*') ? etiqueta + ' *' : etiqueta, tipo] : null;
+                  return etiqueta ? [obligatorio && !marca ? etiqueta + ' *' : etiqueta, tipo] : null;
                 })
                 .filter(Boolean)""")
         if etiquetas:

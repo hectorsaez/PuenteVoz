@@ -25,7 +25,8 @@ ABSTENCION = re.compile(
     r"me faltan? (?:una parte|un trozo|cifras|digitos)|prefiero (?:saltarlo|omitirlo|dejarlo)|"
     r"(?:era|es) (?:solo |unicamente )?(?:un ejemplo|de prueba)|estoy entre|dudo entre|"
     r"puede ser.* o |no lo recuerdo|deja (?:la casilla|el campo) (?:vacia|vacio|en blanco)|"
-    r"se me ha cortado|el suyo|la suya)\b"
+    r"se me ha cortado|el suyo|la suya|(?:el|la) de mi (?:hij[oa]|niet[oa]|pareja|herman[oa])|"
+    r"no es mi[oa]|el ejemplo que salia|ya no lo uso|aun falta el resto|lo compruebo luego)\b"
 )
 ALTERNATIVA_NUMERICA = re.compile(r"\d\s*[a-z]?\s+o\s+[a-z]?\s*\d", re.IGNORECASE)
 CORRECCION = re.compile(
@@ -112,7 +113,13 @@ class ExtractorDictado:
 
     def clasificar_campos(self, etiquetas: list[str], codigos: tuple[str, ...]) -> dict[str, str]:
         clasificar = getattr(self.respaldo, "clasificar_campos", None)
-        return clasificar(etiquetas, codigos) if clasificar and etiquetas else {}
+        if not clasificar or not etiquetas:
+            return {}
+        try:
+            return clasificar(etiquetas, codigos)
+        except Exception as error:
+            logger.warning("Falló el respaldo del dictado (%s).", type(error).__name__)
+            return {}
 
     def extraer_campo_formulario(self, texto: str, etiqueta: str, tipo: str) -> str | None:
         literal = clave(texto)
@@ -130,7 +137,7 @@ class ExtractorDictado:
         try:
             valor = _valor_json(inferir(texto, etiqueta, tipo), "valor")
         except Exception as error:
-            logger.warning("Falló el respaldo NuExtract3 (%s).", type(error).__name__)
+            logger.warning("Falló el respaldo del dictado (%s).", type(error).__name__)
             return None
         return valor if valor and _valor_control(valor, tipo) else None
 
@@ -191,7 +198,7 @@ class ExtractorDictado:
         try:
             valor = _valor_json(self.respaldo(texto, campo_esperado), campo_esperado)
         except Exception as error:
-            logger.warning("Falló el respaldo NuExtract3 (%s).", type(error).__name__)
+            logger.warning("Falló el respaldo del dictado (%s).", type(error).__name__)
             return r
         if valor is None:
             return r

@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 
 import numpy as np
 from extractor import ALIAS_CENTROS, clave
-from geografia_valencia import DISTRITOS_POR_BARRIO, barrio_oficial, distrito_oficial
+from geografia_valencia import CIUDADES, DISTRITOS_POR_BARRIO, barrio_oficial, distrito_oficial
 
 
 MODELO_E5 = "intfloat/multilingual-e5-small"
@@ -69,8 +69,10 @@ def compatible_ubicacion(actividad: dict[str, Any], filtros: dict[str, Any]) -> 
     if filtros.get("solo_cmapm") and actividad.get("sede_tipo") != "cmapm":
         return False
     municipio = filtros.get("municipio")
-    if municipio and normalizar(actividad["municipio"]) != normalizar(municipio):
-        return False
+    if municipio:
+        publicado, pedido = clave(actividad["municipio"]), clave(municipio)
+        if CIUDADES.get(publicado, publicado) != CIUDADES.get(pedido, pedido):
+            return False
     zona = filtros.get("zona")
     distrito = filtros.get("distrito")
     publicada = actividad.get("zona") or actividad.get("centro_nombre") or ""

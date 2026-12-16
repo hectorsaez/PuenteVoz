@@ -34,7 +34,7 @@ class Recomendador:
 class Portal:
     def localizar(self, propuesta):
         return ResultadoLocalizacion("https://sede.policia.gob.es/p", "formulario_verificado",
-                                   ("Nombre completo", "DNI", "Teléfono", "Correo electrónico"))
+                                   ("Nombre completo*", "DNI*", "Teléfono*", "Correo electrónico*"))
 
 
 @pytest.fixture
@@ -75,9 +75,11 @@ def test_flujo_completo_recoge_confirma_y_no_repite_datos_en_el_resumen(sistema)
     s = sistema[2]
     assert r.estado == Estado.DATOS_LISTOS
     assert s.datos == {"nombre_completo": NOMBRE, "dni": DNI, "telefono": TEL, "email": "prueba@example.es"}
+    assert r.valores_confirmados == {"Nombre completo*": NOMBRE, "DNI*": DNI, "Teléfono*": TEL,
+                                     "Correo electrónico*": "prueba@example.es"}
     for valor in (DNI, TEL, "example", "García"):
         assert valor not in r.texto  # el resumen final no lee los datos en alto
-        assert valor not in str(r.como_dict())
+        assert valor not in repr(r)
     assert "no se ha enviado nada" in r.texto
 
 

@@ -77,8 +77,8 @@ def parece_dato(campo: str, texto: str, tipo: str = "") -> bool:
 
 # Qué decir cuando un dato no es válido, según el motivo que da el extractor (services/intent/src/dictado.py).
 AYUDA_DATO = {
-    "documento_letra_no_coincide": "La letra del final no cuadra con los números. Repítemelo despacio, "
-                                   "con todos los números y la letra.",
+    "documento_letra_no_coincide": "La letra del final no cuadra con los números. Comprueba los números y la letra "
+                                   "en tu documento y vuelve a introducirlos.",
     "documento_faltan_cifras": "Me faltan números. El DNI tiene ocho números y una letra; el NIE, una letra, "
                                "siete números y otra letra. Dímelo otra vez.",
     "documento_sobran_cifras": "Me sobran números. El DNI tiene ocho números y una letra. Dímelo otra vez, despacio.",

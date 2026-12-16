@@ -12,7 +12,7 @@ import dictado
 from typing import Any
 import math
 
-from geografia_valencia import (BARRIOS_POR_ALIAS, DISTRITOS_POR_ALIAS, DISTRITOS_POR_BARRIO,
+from geografia_valencia import (BARRIOS_POR_ALIAS, CIUDADES, DISTRITOS_POR_ALIAS, DISTRITOS_POR_BARRIO,
                                 DISTRITOS_POR_CODIGO, TOPONIMOS, clave, normalizar)
 
 
@@ -30,6 +30,8 @@ NUMEROS = dict(zip("cero uno dos tres cuatro cinco seis siete ocho nueve".split(
 LETRAS_DNI = "TRWAGMYFPDXBNJZSQVHLCKE"
 IDIOMAS = ("ingles", "italiano", "frances", "aleman", "valenciano", "catalan",
            "castellano", "espanol", "portugues", "chino", "japones", "ruso")
+IDIOMA_EN_FRASE = re.compile(rf"\ben\s+(?:idioma\s+)?(?P<idioma>{'|'.join(IDIOMAS)})\b")
+IDIOMA_COMO_MATERIA = re.compile(r"\b(?:aprender|hablar|conversar|conversacion|practicar)\s*$")
 CENTROS_MAYORES = re.compile(r"\b(?:cmapm|centros?(?: municipal(?:es)?)? (?:de|para) (?:personas )?mayores)\b")
 ALIAS_CENTROS = {
     "Benimaclet": ("Beni Maclet", "Benimaclé", "Beni Maclé"),
@@ -60,14 +62,6 @@ DISTRITOS_DICTADOS = {nombre: str(n) for n, nombre in enumerate(
 NUMERO_DISTRITO = re.compile(
     r"\b(?:(?:en|por) (?:el )?)?distrito (?:numero )?(\d{1,2}|" + "|".join(DISTRITOS_DICTADOS) + r")\b"
 )
-CIUDADES = {
-    "valencia": "València", "madrid": "Madrid", "alicante": "Alicante", "castellon": "Castellón",
-    "barcelona": "Barcelona", "torrent": "Torrent", "gandia": "Gandía",
-    "alboraya": "Alboraia", "alboraia": "Alboraia",
-    "xirivella": "Xirivella", "chirivella": "Xirivella",
-    "quart de poblet": "Quart de Poblet", "cuart de poblet": "Quart de Poblet",
-    "manises": "Manises", "burjassot": "Burjassot", "burjasot": "Burjassot",
-}
 PREFIJO_CP = r"(?:en (?:el )?)?(?:codigo postal|c\s*p) (?:de |es )?"
 DIGITO_DICTADO = r"(?:" + "|".join(NUMEROS) + r")"
 CODIGO_POSTAL = re.compile(
@@ -131,6 +125,12 @@ def _fecha_literal(texto: str) -> date | None:
     except ValueError:
         return None
     return None
+
+
+def menciones_idioma_imparticion(texto: str) -> list[re.Match[str]]:
+    """Localiza menciones al idioma de impartición en una consulta normalizada."""
+    return [m for m in IDIOMA_EN_FRASE.finditer(texto)
+            if not IDIOMA_COMO_MATERIA.search(texto[:m.start()])]
 
 
 def _quitar_prefijo(texto: str) -> str:
@@ -352,15 +352,19 @@ class Extractor:
             if not 0 < int(edad[1]) <= 120:
                 return aclaracion("edad_invalida")
             filtros["edad"] = int(edad[1])
-        lenguas = [idioma for idioma in IDIOMAS if n == idioma or (
-            re.search(r"\b" + idioma + r"\b", n) and (campo == "idioma" or re.search(
-                r"\b(?:aprender|hablar|conversar|idioma|lengua|clases? de|curso de|taller de|practicar)\b", n
-            ))
-        )]
+        # La materia que se quiere aprender forma parte de la consulta del catálogo.
+        # Solo el idioma de impartición funciona como restricción de una búsqueda.
+        if campo == "idioma":
+            lenguas = {idioma for idioma in IDIOMAS if re.search(rf"\b{idioma}\b", n)}
+        else:
+            menciones = menciones_idioma_imparticion(n)
+            lenguas = {m["idioma"] for m in menciones}
+            tramos.update(m.span() for m in menciones)
         if len(lenguas) > 1:
             return aclaracion("varios_idiomas")
         if lenguas:
-            filtros["idioma"] = "castellano" if lenguas[0] == "espanol" else lenguas[0]
+            idioma = lenguas.pop()
+            filtros["idioma"] = "castellano" if idioma == "espanol" else idioma
         if re.search(r"\bacceso (?:para|en) silla de ruedas\b", n):
             filtros["accesibilidad"] = "acceso en silla de ruedas"
 

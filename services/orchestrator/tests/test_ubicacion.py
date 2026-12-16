@@ -47,7 +47,7 @@ class PruebasPreguntaUbicacion(unittest.TestCase):
         self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
         peticion, filtros, _ = self.recomendador.llamadas[-1]
         self.assertEqual(peticion, "Quiero hacer ejercicio")
-        self.assertEqual(filtros, {"municipio": "València", "cerca_de": {"codigo_postal": "46015"}})
+        self.assertEqual(filtros, {"municipio": "València", "codigo_postal": "46015"})
 
     def test_no_vuelve_a_preguntar_en_la_misma_sesion(self):
         self.gestor.procesar(self.s, "Quiero hacer ejercicio")
@@ -84,7 +84,7 @@ class PruebasPreguntaUbicacion(unittest.TestCase):
         r = self.gestor.procesar(self.s, "Paterna")
         self.assertEqual(r.motivo, "fuera_de_cobertura")
         self.assertIn("Paterna", r.texto)
-        self.assertIn("València", r.texto)
+        self.assertIn("otro barrio o municipio", r.texto)
 
     def test_sin_la_opcion_no_pregunta(self):
         gestor = Orquestador(self.clasificador, self.recomendador)
@@ -264,14 +264,18 @@ class PruebasRespuestasCortas(unittest.TestCase):
         r = self.gestor.procesar(self.s, "sin de ritmo")
         self.assertIn("Seguimos con Yoga", r.texto)
 
-    def test_si_tras_fuera_de_cobertura_busca_en_valencia(self):
+    def test_si_tras_fuera_de_cobertura_pide_el_barrio_y_conserva_la_peticion(self):
         self.recomendador.abierta = False
         self.gestor.procesar(self.s, "Quiero hacer yoga")
         r = self.gestor.procesar(self.s, "Paterna")
-        self.assertEqual(r.texto, "En Paterna no tengo actividades. Solo tengo las de València. ¿Busco allí?")
+        self.assertIn("en Paterna. ¿Quieres que busque la misma actividad en otro barrio o municipio?", r.texto)
+        consultas = len(self.recomendador.llamadas)
+        self.assertIn("¿En qué barrio", self.gestor.procesar(self.s, "Sí").texto)
+        self.assertEqual(len(self.recomendador.llamadas), consultas)
         self.recomendador.abierta = True
-        r = self.gestor.procesar(self.s, "Sí")
-        self.assertEqual(self.recomendador.llamadas[-1][1], {"municipio": "València"})
+        r = self.gestor.procesar(self.s, "En Benimaclet")
+        self.assertEqual(self.recomendador.llamadas[-1][:2],
+                         ("Quiero hacer yoga", {"municipio": "València", "zona": "Benimaclet"}))
         self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
 
     def test_fecha_sin_anyo_si_es_el_actual(self):
@@ -334,7 +338,7 @@ class PruebasInterprete(unittest.TestCase):
         self.clasificador.prediccion = Prediccion("intencion_desconocida", .3)
         r = g.procesar(s, "Fi.")
         self.assertEqual(r.estado, Estado.ESPERA_ACEPTACION)
-        self.assertEqual(r.texto, "¿Te apunto a Yoga? Dime sí.")
+        self.assertEqual(r.texto, "¿Quieres seguir con Yoga o prefieres otra actividad?")
 
     def test_lugar_mal_oido(self):
         g, s = self.gestor({"Y en Malía.": ("dar_lugar", "", "Malilla")}, ("solicitar_actividad", .99))

@@ -120,16 +120,11 @@ if [[ "${PUENTEVOZ_GUARDAR_AUDIO:-0}" == "1" ]]; then
   extras_audio=(--guardar-audio)
 fi
 
-# Intérprete LLM local (Qwen2.5-1.5B en GPU), activado por defecto desde la fase 3 del plan A+B
-# (docs/plan-interprete-llm.md). Para arrancar sin él: PUENTEVOZ_INTERPRETE=ninguno
+# Qwen comparte pesos para la interpretación y el dictado. CUDA usa cuantización NF4.
 INTERPRETE="${PUENTEVOZ_INTERPRETE:-local}"
-extras_llm=()
-if [[ "$INTERPRETE" == "local" ]]; then
-  extras_llm=(--with bitsandbytes --with accelerate)
-fi
-if [[ " $* " != *" --sin-nuextract3 "* && -f "${PUENTEVOZ_ADAPTADOR_NUEXTRACT3:-models/NuExtract3/adaptador}/adapter_model.safetensors" ]] \
-  && command -v nvidia-smi >/dev/null && nvidia-smi -L >/dev/null 2>&1; then
-  extras_llm+=(--with-requirements datasets/extraccion/requirements_nuextract3.txt)
+extras_llm=(--with-requirements datasets/extraccion/requirements_qwen.txt)
+if command -v nvidia-smi >/dev/null && nvidia-smi -L >/dev/null 2>&1; then
+  extras_llm+=(--with 'bitsandbytes>=0.51.0')
 fi
 
 # Inscripción desde el servidor (docs/plan-inscripcion-servidor.md): PuenteVoz abre la ficha, rellena
