@@ -70,26 +70,41 @@ def mensaje_listo(url_local, url_movil=None, ip=None, token=None):
     return "\n".join(lineas) + "\n"
 
 
-def cargar_interprete(gestor, modo, dispositivo):
-    """Activa el intérprete LLM local (Qwen2.5-1.5B) y devuelve una línea para el arranque.
+def cargar_qwen(gestor, modo: str, dispositivo: str, *, dictado: bool) -> tuple[str, str]:
+    estado_interprete = "desactivado."
+    estado_dictado = "solo reglas."
+    if modo == "ninguno" and not dictado:
+        return estado_interprete, estado_dictado
 
-    Solo en GPU: en CPU competiría con Whisper y frenaría todo el servidor. Si no hay GPU o el
-    modelo no carga, PuenteVoz sigue igual sin él (el intérprete solo es un respaldo).
-    """
-    if modo != "local":
-        return "desactivado."
-    if dispositivo == "cpu":
-        return "desactivado (necesita GPU con CUDA)."
+    from orquestador.interprete import CONVERTIDO, GGUF, InterpreteLocal
+    from orquestador.qwen import ModeloQwen, RespaldoQwen
+
     try:
-        import torch
-        if not torch.cuda.is_available():
-            return "desactivado (necesita GPU con CUDA)."
-        from orquestador.interprete import InterpreteLocal
-        gestor.interprete = InterpreteLocal(dispositivo="cuda")
-    except Exception as e:  # falta el modelo, bitsandbytes o memoria de GPU
-        logging.getLogger(__name__).warning("No se pudo cargar el intérprete LLM: %s", e)
-        return f"desactivado (no se pudo cargar: {type(e).__name__})."
-    return "Qwen2.5-1.5B en GPU (4 bits), solo para frases que BETO no entiende."
+        modelo = ModeloQwen(dispositivo=dispositivo, dictado=dictado)
+    except Exception as error:
+        motivo = f"Qwen no cargó: {type(error).__name__}; consulta services/api/README.md"
+        logging.getLogger(__name__).warning("%s", motivo)
+        if modo == "local":
+            estado_interprete = f"desactivado ({motivo})."
+            if (isinstance(error, FileNotFoundError) and not os.environ.get("PUENTEVOZ_MODELO_QWEN")
+                    and ((CONVERTIDO / "config.json").is_file() or GGUF.is_file())):
+                try:
+                    gestor.interprete = InterpreteLocal(dispositivo=dispositivo)
+                    estado_interprete = "Qwen2.5-1.5B con los pesos anteriores del intérprete."
+                except Exception as error_interprete:
+                    logging.getLogger(__name__).warning("Falló el arranque del intérprete (%s).",
+                                                        type(error_interprete).__name__)
+        if dictado:
+            estado_dictado = f"solo reglas ({motivo})."
+        return estado_interprete, estado_dictado
+
+    if modo == "local":
+        gestor.interprete = InterpreteLocal(modelo=modelo)
+        estado_interprete = f"Qwen2.5-1.5B en {modelo.dispositivo}."
+    if dictado:
+        gestor.extractor.respaldo = RespaldoQwen(modelo)
+        estado_dictado = f"reglas contextuales + Qwen2.5-1.5B con LoRA en {modelo.dispositivo}."
+    return estado_interprete, estado_dictado
 
 
 def cargar_inscripcion(gestor, modo):
@@ -118,28 +133,6 @@ def cargar_inscripcion(gestor, modo):
     return "REAL: envía solicitudes al portal del Ayuntamiento tras el «sí» final."
 
 
-def cargar_nuextract3(extractor, adaptador: Path | None, dispositivo: str) -> str:
-    if adaptador is None:
-        return "solo reglas (respaldo desactivado)."
-    if not adaptador.is_dir():
-        return "solo reglas (falta el adaptador de NuExtract3)."
-    if dispositivo == "cpu":
-        return "solo reglas (NuExtract3 NF4 necesita CUDA)."
-    try:
-        import torch
-
-        if not torch.cuda.is_available():
-            return "solo reglas (NuExtract3 NF4 necesita CUDA)."
-        from nuextract3 import NuExtract3Local
-
-        extractor.respaldo = NuExtract3Local(adaptador)
-    except Exception as error:
-        logging.getLogger(__name__).warning("No se pudo cargar NuExtract3: %s", type(error).__name__)
-        return (f"solo reglas (NuExtract3 no cargó: {type(error).__name__}; "
-                "ver la instalación en services/api/README.md).")
-    return "reglas contextuales + NuExtract3 ajustado en CUDA (NF4)."
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--checkpoint-beto", required=True, type=Path)
@@ -162,17 +155,14 @@ def main():
     p.add_argument("--con-web", dest="sin_web", action="store_false",
                    help="Activa la búsqueda externa cuando el catálogo no cubre la petición.")
     p.add_argument("--interprete", choices=["ninguno", "local"],
-                   default=os.environ.get("PUENTEVOZ_INTERPRETE", "ninguno"),
-                   help="local: intérprete LLM de respaldo en GPU (Qwen2.5-1.5B en models/llm). "
+                   default=os.environ.get("PUENTEVOZ_INTERPRETE", "local"),
+                   help="local: intérprete Qwen2.5-1.5B en CPU, Metal o CUDA según el equipo. "
                         "Solo entra cuando no se entiende una frase; local y sin red.")
     p.add_argument("--inscripcion", choices=["no", "simulado", "real"],
                    default=os.environ.get("PUENTEVOZ_INSCRIPCION", "no"),
                    help="simulado: PuenteVoz rellena y envía la inscripción en un portal de pruebas; "
                         "real: en el portal del Ayuntamiento (envía de verdad tras el «sí» final).")
-    nuextract = p.add_mutually_exclusive_group()
-    nuextract.add_argument("--sin-nuextract3", action="store_true", help="Usa solo reglas al extraer datos dictados.")
-    nuextract.add_argument("--nuextract3-mlx", action="store_true",
-                           help="Exige NuExtract3 de 4 bits con el adaptador LoRA en Apple Silicon.")
+    p.add_argument("--sin-qwen-dictado", action="store_true", help="Usa solo reglas al extraer datos dictados.")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--ssl-certfile", type=Path)
@@ -225,32 +215,17 @@ def main():
         args.checkpoint_beto, args.catalogo, Calibracion.desde_benchmark(args.resumen_benchmark),
         "cuda" if args.dispositivo == "cuda" else "cpu", modelo_e5_local=ruta_e5, web=not args.sin_web,
         preguntar_ubicacion=True)
-    estado_interprete = cargar_interprete(gestor, args.interprete, args.dispositivo)
+    estado_interprete, estado_dictado = cargar_qwen(
+        gestor, args.interprete, args.dispositivo, dictado=not args.sin_qwen_dictado,
+    )
     print(f"Intérprete LLM: {estado_interprete}", flush=True)
+    print(f"Extracción de datos: {estado_dictado}", flush=True)
     print(f"Inscripción desde el servidor: {cargar_inscripcion(gestor, args.inscripcion)}", flush=True)
     if usa_mlx:
         print("Cargando Whisper Turbo en Metal. Si es el primer arranque, se descargarán los pesos.", flush=True)
     stt = STT(args.stt, dispositivo_stt,
               prompt=prompt_con_catalogo(args.stt_prompt, args.catalogo) if args.stt_prompt else None,
               beam_size=haces)
-    from nuextract3 import ADAPTADOR
-
-    adaptador = Path(os.environ.get("PUENTEVOZ_ADAPTADOR_NUEXTRACT3") or ADAPTADOR)
-    if args.nuextract3_mlx:
-        print("Cargando NuExtract3 en Metal con el adaptador LoRA de PuenteVoz.", flush=True)
-        try:
-            from nuextract3_mlx import MODELO_MLX, NuExtract3MLX
-
-            ruta_mlx = os.environ.get("PUENTEVOZ_MODELO_NUEXTRACT3_MLX") or MODELO_MLX
-            gestor.extractor.respaldo = NuExtract3MLX(adaptador, ruta_mlx)
-        except Exception as error:
-            p.exit(1, f"No se pudo cargar NuExtract3 MLX: {type(error).__name__}: {error}\n")
-        estado_dictado = "reglas contextuales + NuExtract3 ajustado con LoRA en Metal (MLX, 4 bits)."
-    else:
-        estado_dictado = cargar_nuextract3(
-            gestor.extractor, None if args.sin_nuextract3 else adaptador, args.dispositivo,
-        )
-    print(f"Extracción de datos: {estado_dictado}", flush=True)
     carpeta_audio = None
     if args.guardar_audio:
         from datetime import datetime

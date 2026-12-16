@@ -53,13 +53,13 @@
     etiquetasDe(form).forEach(([el, etiqueta]) => {
       const opciones = el.tagName === "SELECT" ? [...el.options].map(o => limpio(o.text)).filter(Boolean) : [];
       lista.push({el, etiqueta, tipo: el.tagName === "SELECT" ? "lista" : "texto",
-        obligatorio: el.required || el.getAttribute("aria-required") === "true" || /\*\s*$/.test(etiqueta), opciones});
+        obligatorio: obligatorio(el, etiqueta), opciones});
     });
     // Casillas: declaraciones, condiciones y suscripciones. Se leen para preguntarlas una a una.
     [...form.querySelectorAll("input[type=checkbox]")].filter(el => !el.disabled && esVisible(el)).forEach(el => {
       const etiqueta = limpio(el.labels?.[0]?.innerText || el.getAttribute("aria-label") || el.closest("label")?.innerText);
       if (etiqueta) lista.push({el, etiqueta: etiqueta.slice(0, 300), tipo: "casilla",
-        obligatorio: el.required || el.getAttribute("aria-required") === "true" || /\*\s*$/.test(etiqueta), opciones: []});
+        obligatorio: obligatorio(el, etiqueta), opciones: []});
     });
     // Radios u otros controles sin etiqueta clara: el formulario no se puede completar con seguridad.
     const raros = [...form.querySelectorAll("input[type=radio],input[type=file]")].filter(esVisible).length;

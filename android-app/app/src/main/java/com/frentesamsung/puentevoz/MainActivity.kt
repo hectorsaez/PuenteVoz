@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,8 +46,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -191,18 +194,14 @@ fun PantallaPrincipalPuenteVoz(
                         .fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    val ultimoConFormulario = uiState.mensajes.lastOrNull { !it.esUsuario && it.camposFormulario.isNotEmpty() }
+                    val borrador = uiState.borrador
                     AnimatedVisibility(
-                        visible = ultimoConFormulario != null,
+                        visible = borrador != null,
                         enter = fadeIn() + slideInVertically { it },
                         exit = fadeOut() + slideOutVertically { it },
                     ) {
-                        ultimoConFormulario?.let { msg ->
-                            TarjetaBorradorInscripcion(
-                                camposFormulario = msg.camposFormulario,
-                                camposConfirmados = msg.camposConfirmados,
-                                factor = factor,
-                            )
+                        borrador?.let {
+                            TarjetaBorradorInscripcion(borrador = it, factor = factor)
                         }
                     }
 
@@ -983,15 +982,10 @@ private fun OndasSonidoMiniAnimadas(
 
 @Composable
 private fun TarjetaBorradorInscripcion(
-    camposFormulario: List<String>,
-    camposConfirmados: List<String>,
+    borrador: BorradorInscripcion,
     factor: Float,
 ) {
     val colores = PuenteVozTheme.colores
-    val setConfirmados = remember(camposConfirmados) {
-        camposConfirmados.map { it.lowercase(Locale.getDefault()).trim() }.toSet()
-    }
-
     Surface(
         color = colores.tarjetaPropuesta,
         border = BorderStroke(1.dp, colores.bordeTarjetaPropuesta),
@@ -1022,11 +1016,11 @@ private fun TarjetaBorradorInscripcion(
             }
 
             Column(
+                modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                camposFormulario.forEach { campo ->
-                    val campoNormalizado = campo.lowercase(Locale.getDefault()).trim()
-                    val estaConfirmado = setConfirmados.contains(campoNormalizado)
+                borrador.campos.forEach { campo ->
+                    val estaConfirmado = campo in borrador.confirmados
 
                     Row(
                         modifier = Modifier
@@ -1051,24 +1045,35 @@ private fun TarjetaBorradorInscripcion(
 
                         Surface(
                             color = if (estaConfirmado) colores.verdeFondo else colores.ambarFondo,
-                            shape = RoundedCornerShape(50),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f, fill = false),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Canvas(modifier = Modifier.size(7.dp)) {
-                                    drawCircle(
-                                        color = if (estaConfirmado) colores.verdeEstado else colores.ambarEstado,
-                                    )
-                                }
                                 Text(
-                                    text = if (estaConfirmado) "Confirmado" else "Sin preparar",
+                                    text = if (estaConfirmado) borrador.valores[campo] ?: "Confirmado" else "Sin preparar",
                                     fontSize = (12 * factor).sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (estaConfirmado) colores.verdeEstado else colores.ambarEstado,
+                                    color = if (estaConfirmado) colores.textoAsistente else colores.ambarEstado,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
+                                if (estaConfirmado) {
+                                    Canvas(
+                                        modifier = Modifier.size((14 * factor).dp)
+                                            .semantics { contentDescription = "Confirmado" },
+                                    ) {
+                                        val marca = Path().apply {
+                                            moveTo(size.width * 0.15f, size.height * 0.55f)
+                                            lineTo(size.width * 0.4f, size.height * 0.8f)
+                                            lineTo(size.width * 0.87f, size.height * 0.23f)
+                                        }
+                                        drawPath(marca, colores.verdeEstado,
+                                            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                    }
+                                }
                             }
                         }
                     }

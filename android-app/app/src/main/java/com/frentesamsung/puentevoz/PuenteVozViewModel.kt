@@ -36,14 +36,19 @@ data class MensajeChat(
     val motivo: String? = null,
     val propuesta: PropuestaOficial? = null,
     val urlPortal: String? = null,
-    val camposFormulario: List<String> = emptyList(),
-    val camposConfirmados: List<String> = emptyList(),
+)
+
+class BorradorInscripcion(
+    val campos: List<String>,
+    val confirmados: Set<String>,
+    val valores: Map<String, String>,
 )
 
 data class PuenteVozUiState(
     val estadoConexion: EstadoConexion = EstadoConexion.CONECTANDO,
     val sesionId: String? = null,
     val mensajes: List<MensajeChat> = emptyList(),
+    val borrador: BorradorInscripcion? = null,
     val grabando: Boolean = false,
     val segundosGrabacion: Int = 0,
     val procesando: Boolean = false,
@@ -67,6 +72,7 @@ class PuenteVozViewModel(application: Application) :
     private var tts: TextToSpeech? = TextToSpeech(application, this)
     private var ttsListo = false
     private var textoPendienteTts: String? = null
+    private var ultimoTextoVoz: String? = null
 
     private var peticionJob: Job? = null
     private var temporizadorJob: Job? = null
@@ -220,7 +226,7 @@ class PuenteVozViewModel(application: Application) :
         }
         reproducirRespuesta(
             idSesion = _uiState.value.sesionId,
-            texto = ultimoAsistente.texto,
+            texto = ultimoTextoVoz ?: ultimoAsistente.texto,
             forzar = true,
         )
     }
@@ -310,6 +316,8 @@ class PuenteVozViewModel(application: Application) :
                     api.enviarAudio(idActual, cuerpoWav)
                 } catch (http: HttpException) {
                     if (http.code() == 404) {
+                        ultimoTextoVoz = null
+                        _uiState.update { it.copy(borrador = null) }
                         val (nueva, vozActiva) = crearSesionEnServidor()
                         idActual = nueva.sesionId
                         _uiState.update {
@@ -336,18 +344,24 @@ class PuenteVozViewModel(application: Application) :
                     motivo = turno.respuesta.motivo,
                     propuesta = turno.respuesta.propuesta,
                     urlPortal = turno.respuesta.urlPortal,
-                    camposFormulario = turno.respuesta.camposFormulario,
-                    camposConfirmados = turno.respuesta.camposConfirmados,
                 )
 
+                val campos = turno.respuesta.camposFormulario.filter { it.endsWith("*") }
+                val borrador = if (campos.isEmpty()) null else BorradorInscripcion(
+                    campos = campos,
+                    confirmados = turno.respuesta.camposConfirmados.toSet(),
+                    valores = turno.respuesta.valoresConfirmados,
+                )
+                ultimoTextoVoz = turno.respuesta.textoVoz
                 _uiState.update {
                     it.copy(
                         estadoConexion = EstadoConexion.CONECTADO,
                         mensajes = it.mensajes + mensajeUsuario + mensajeAsistente,
+                        borrador = borrador,
                         errorBanner = null,
                     )
                 }
-                reproducirRespuesta(idActual, turno.respuesta.texto)
+                reproducirRespuesta(idActual, turno.respuesta.textoVoz ?: turno.respuesta.texto)
             } catch (e: CancellationException) {
                 throw e
             } catch (http: HttpException) {
@@ -396,9 +410,11 @@ class PuenteVozViewModel(application: Application) :
 
     private fun conectarNuevaSesion(borrarAnterior: Boolean) {
         val sesionAnterior = if (borrarAnterior) _uiState.value.sesionId else null
+        ultimoTextoVoz = null
         _uiState.update {
             it.copy(
                 estadoConexion = EstadoConexion.CONECTANDO,
+                borrador = null,
                 errorBanner = null,
             )
         }

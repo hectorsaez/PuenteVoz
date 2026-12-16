@@ -355,8 +355,7 @@ def test_condicion_municipal_usa_misma_apertura_y_no_transforma_un_si_en_aceptac
     turno("Quiero pintar")
     turno("Sí")
     gestor.clasificador.intencion = "abrir_formulario"
-    turno("Muéstrame el formulario")
-    apertura = turno("Sí")["apertura_municipal"]
+    apertura = turno("Muéstrame el formulario")["apertura_municipal"]
     assert cli.post(ruta + "/bloqueo-municipal", json={
         "apertura": str(uuid4()), "bloqueo": "condicion"}, headers=auth()).status_code == 409
     r = cli.post(ruta + "/bloqueo-municipal",
@@ -427,49 +426,43 @@ def test_aviso_municipal_aprobado_solo_despues_de_mostrarlo_y_una_vez():
     assert r["campos_formulario"] == ["Nombre"] and r["bloqueo_municipal"] is None
 
 
-def test_interprete_se_desactiva_sin_romper_el_arranque(monkeypatch):
-    import sys
-    import types
-    from api.__main__ import cargar_interprete
-
-    gestor = types.SimpleNamespace(interprete=None)
-    assert cargar_interprete(gestor, "ninguno", "auto") == "desactivado."
-    assert "GPU" in cargar_interprete(gestor, "local", "cpu") and gestor.interprete is None
-
-    torch_falso = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: True))
-    monkeypatch.setitem(sys.modules, "torch", torch_falso)
-
-    class Roto:
-        def __init__(self, **_):
-            raise FileNotFoundError("sin modelo")
-
-    monkeypatch.setitem(sys.modules, "orquestador.interprete", types.SimpleNamespace(InterpreteLocal=Roto))
-    assert "FileNotFoundError" in cargar_interprete(gestor, "local", "auto") and gestor.interprete is None
-
-
-def test_arranque_activa_nuextract3_solo_con_cuda_y_conserva_las_reglas_si_falta_la_base(tmp_path, monkeypatch):
-    import sys
+def test_arranque_sigue_con_reglas_si_falta_qwen(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
-    import nuextract3
-    from api.__main__ import cargar_nuextract3
+    from api.__main__ import cargar_qwen
     from orquestador.dictado import ExtractorDictado
 
-    extractor = ExtractorDictado()
-    assert "solo reglas" in cargar_nuextract3(extractor, None, "auto")
-    assert "necesita CUDA" in cargar_nuextract3(extractor, tmp_path, "cpu")
-    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True)))
+    monkeypatch.setenv("PUENTEVOZ_MODELO_QWEN", str(tmp_path / "pesos_ausentes"))
+    gestor = SimpleNamespace(interprete=None, extractor=ExtractorDictado())
+    assert cargar_qwen(gestor, "ninguno", "auto", dictado=False) == ("desactivado.", "solo reglas.")
+    dialogo, dictado = cargar_qwen(gestor, "local", "cpu", dictado=True)
+    assert "FileNotFoundError" in dialogo and "FileNotFoundError" in dictado
+    assert gestor.interprete is None and gestor.extractor.respaldo is None
 
-    def sin_base(_):
-        raise FileNotFoundError("sin base")
 
-    monkeypatch.setattr(nuextract3, "NuExtract3Local", sin_base)
-    assert "FileNotFoundError" in cargar_nuextract3(extractor, tmp_path, "auto")
-    assert extractor.respaldo is None
+def test_arranque_comparte_qwen_entre_dictado_e_interprete(monkeypatch):
+    from types import SimpleNamespace
 
-    def inferir(texto, campo):
-        return '{"telefono": "612345678"}'
+    from api.__main__ import cargar_qwen
+    from orquestador import qwen
+    from orquestador.dictado import ExtractorDictado
 
-    monkeypatch.setattr(nuextract3, "NuExtract3Local", lambda _: inferir)
-    assert "ajustado en CUDA" in cargar_nuextract3(extractor, tmp_path, "auto")
-    assert extractor.respaldo is inferir
+    class QwenDePrueba:
+        def __init__(self, *, dispositivo, dictado):
+            assert dictado
+            self.dispositivo = dispositivo
+
+        def generar(self, mensajes, max_tokens, *, dictado=False):
+            if dictado:
+                assert "Campo esperado: telefono" in mensajes[-1]["content"]
+                return '{"telefono": "612345678"}'
+            return '{"tipo": "otra", "actividad": "", "lugar": ""}'
+
+    monkeypatch.setattr(qwen, "ModeloQwen", QwenDePrueba)
+    for dispositivo in ("cpu", "mps", "cuda"):
+        gestor = SimpleNamespace(interprete=None, extractor=ExtractorDictado())
+        dialogo, dictado = cargar_qwen(gestor, "local", dispositivo, dictado=True)
+        assert dispositivo in dialogo and dispositivo in dictado
+        assert gestor.interprete.modelo is gestor.extractor.respaldo.modelo
+        assert gestor.interprete.interpretar("¿Qué hora es?").tipo == "otra"
+        assert gestor.extractor.respaldo("Mi teléfono es 612345678", "telefono") == '{"telefono": "612345678"}'

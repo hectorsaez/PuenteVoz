@@ -58,6 +58,18 @@ def test_tras_dos_fallos_sugiere_deletrear():
     assert "deletréalo" in r.texto
 
 
+@pytest.mark.parametrize("letra", ["R", "erre", "letra erre"])
+def test_documento_escrito_distingue_la_letra_leida_de_la_validacion(letra):
+    _, s, turno = abierto()
+    responder(turno, s, "documento")
+    incorrecto = turno(f"00000000 {letra}")
+    assert incorrecto.motivo == "dato_no_valido" and "He leído la letra erre" in incorrecto.texto
+    assert "00000000" not in incorrecto.texto
+    valido = turno(f"00000001 {letra}")
+    assert valido.estado.value == "espera_confirmacion_dato" and "00000001R" in valido.texto
+    assert "letra erre" in s.texto_voz
+
+
 def test_dictado_dificil_se_entiende_y_se_lee_para_confirmar():
     _, s, turno = abierto()
     r = turno("maría josé")
@@ -65,13 +77,16 @@ def test_dictado_dificil_se_entiende_y_se_lee_para_confirmar():
     turno("sí")
     responder(turno, s, "documento")
     r = turno("doce, treinta y cuatro, cincuenta y seis, setenta y ocho, zeta de Zaragoza")
-    assert r.estado.value == "espera_confirmacion_dato" and "letra zeta" in r.texto
+    assert r.estado.value == "espera_confirmacion_dato" and "12345678Z" in r.texto
+    assert "letra zeta" in s.texto_voz
     turno("sí")
     r = turno("seiscientos doce, trescientos cuarenta y cinco, seiscientos setenta y ocho")
-    assert "seis uno dos, tres cuatro cinco, seis siete ocho" in r.texto
+    assert "612345678" in r.texto
+    assert "seis uno dos, tres cuatro cinco, seis siete ocho" in s.texto_voz
     turno("sí")
     r = turno("pepe almohadilla uno arroba gmail punto con")
-    assert "pepe almohadilla 1 arroba gmail punto com" in r.texto
+    assert "pepe#1@gmail.com" in r.texto
+    assert "pepe almohadilla 1 arroba gmail punto com" in s.texto_voz
     turno("sí")
     assert s.datos["email"] == "pepe#1@gmail.com" and s.datos["nombre"] == "María José"
 
@@ -83,6 +98,8 @@ def test_corregir_un_dato_anterior_mientras_se_dicta_otro():
     responder(turno, s, "documento")
     r = turno("me he equivocado en el nombre")
     assert r.motivo == "corregir_dato" and "nombre" in r.texto
+    assert "Nombre*" not in r.valores_confirmados
+    assert r.valores_confirmados["Primer apellido*"] == "García"
     turno("Carmen")
     r = turno("sí")
     assert "documento" in r.texto  # sigue donde estaba, sin repetir el apellido

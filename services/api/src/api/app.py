@@ -173,7 +173,7 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
         almacen.borrar(sesion_id)
 
     @app.post("/api/sesiones/{sesion_id}/formulario-municipal", dependencies=[Depends(autorizar)])
-    def formulario_municipal(sesion_id: str, formulario: FormularioMunicipal):
+    def formulario_municipal(sesion_id: str, formulario: FormularioMunicipal, response: Response):
         s, cerrojo = almacen.obtener(sesion_id)
         with cerrojo:
             campos = tuple(c if isinstance(c, str) else (c.etiqueta, c.tipo) for c in formulario.campos)
@@ -181,10 +181,11 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
             if respuesta is None:
                 raise HTTPException(409, "La apertura del formulario ya no está activa.")
             s.revision_dialogo += 1
+            response.headers["Cache-Control"] = "no-store"
             return {**respuesta.como_dict(), "revision": s.revision_dialogo}
 
     @app.post("/api/sesiones/{sesion_id}/bloqueo-municipal", dependencies=[Depends(autorizar)])
-    def bloqueo_municipal(sesion_id: str, aviso: BloqueoMunicipal):
+    def bloqueo_municipal(sesion_id: str, aviso: BloqueoMunicipal, response: Response):
         s, cerrojo = almacen.obtener(sesion_id)
         with cerrojo:
             dato = aviso.aviso
@@ -193,16 +194,18 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
             if respuesta is None:
                 raise HTTPException(409, "La apertura del formulario ya no está activa.")
             s.revision_dialogo += 1
+            response.headers["Cache-Control"] = "no-store"
             return {**respuesta.como_dict(), "revision": s.revision_dialogo}
 
     @app.post("/api/sesiones/{sesion_id}/reanudar-formulario", dependencies=[Depends(autorizar)])
-    def reanudar_formulario(sesion_id: str, peticion: ReanudacionFormulario):
+    def reanudar_formulario(sesion_id: str, peticion: ReanudacionFormulario, response: Response):
         s, cerrojo = almacen.obtener(sesion_id)
         with cerrojo:
             respuesta = gestor.reanudar_formulario(s, peticion.extension_disponible)
             if respuesta is None:
                 raise HTTPException(409, "No hay un formulario pendiente por falta de extensión.")
             s.revision_dialogo += 1
+            response.headers["Cache-Control"] = "no-store"
             return {**respuesta.como_dict(), "revision": s.revision_dialogo}
 
     # Solo se sintetiza la última respuesta de la sesión: el cliente no puede pedir texto arbitrario.
@@ -258,15 +261,14 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
         response.headers["Cache-Control"] = "no-store"
         return {"transcripcion": texto, "respuesta": respuesta}
 
-    # Lo escrito con el teclado sigue el mismo camino que una transcripción, sin pasar por el STT.
+    # El orquestador distingue el teclado del dictado al validar identificadores.
     @app.post("/api/sesiones/{sesion_id}/texto", dependencies=[Depends(autorizar)])
     def enviar_texto(sesion_id: str, mensaje: MensajeEscrito, response: Response):
         s, cerrojo = almacen.obtener(sesion_id)
         texto = " ".join(mensaje.texto.split())  # sin saltos de línea ni espacios repetidos
         with cerrojo:
             sensible.set(bool(getattr(s, "recogiendo_datos", False)))  # el registro no debe ver datos personales
-            respuesta = (gestor.procesar(s, texto) if mensaje.revision is None else
-                         gestor.procesar(s, texto, revision_vista=mensaje.revision))
+            respuesta = gestor.procesar(s, texto, revision_vista=mensaje.revision, escrito=True)
             s.revision_dialogo += 1
             resultado = {**respuesta.como_dict(), "revision": s.revision_dialogo}
         response.headers["Cache-Control"] = "no-store"

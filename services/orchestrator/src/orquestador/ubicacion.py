@@ -14,6 +14,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from geografia_valencia import CIUDADES
+
 VALENCIA = "València"
 CENTROS_CSV = Path(__file__).resolve().parents[4] / "datasets" / "actividades" / "cmapm_centros.csv"
 
@@ -34,7 +36,17 @@ SIN_PREFERENCIA = {
     "no", "da igual", "me da igual", "cualquiera", "en cualquiera", "no importa", "no me importa",
     "no se", "no lo se", "donde sea", "en cualquier sitio", "cualquier sitio", "en cualquier lugar",
     "prefiero no decirlo", "no quiero decirlo", "paso", "sin preferencia", "lo que sea",
+    "cualquier zona", "en cualquier zona", "cualquier barrio", "en cualquier barrio",
 }
+TIPO_ZONA = r"(?:zona|sitio|lugar|barrio|distrito|municipio|ciudad|parte)"
+INDIFERENCIA = r"(?:me\s+d\s*a\s*igual|me\s+es\s+indiferente|no\s+me\s+importa)"
+ZONA_LIBRE = re.compile(
+    rf"\b(?P<negada>no\s+(?=me\b|(?:en\s+)?(?:cualquier|d[oó]nde)\b))?(?:"
+    rf"{INDIFERENCIA}\s+(?:(?:el|la)\s+)?(?:d[oó]nde\s+sea|{TIPO_ZONA})|"
+    rf"(?:(?:el|la)\s+)?{TIPO_ZONA}\s+{INDIFERENCIA}|"
+    rf"(?:en\s+)?(?:d[oó]nde\s+sea|cualquier\s+{TIPO_ZONA})"
+    r")\b", re.I,
+)
 
 
 def clave(texto: str) -> str:
@@ -58,7 +70,9 @@ def _barrios() -> tuple[tuple[str, str, str], ...]:
 @lru_cache(maxsize=1)
 def _municipios() -> tuple[tuple[str, str], ...]:
     nombres = {VALENCIA, *CP_MUNICIPIOS.values(), *OTRAS_CIUDADES}
-    return tuple(sorted(((clave(n), n) for n in nombres), key=lambda t: -len(t[0])))
+    alias = {clave(n): n for n in nombres}
+    alias.update(CIUDADES)
+    return tuple(sorted(alias.items(), key=lambda t: (-len(t[0]), t[0])))
 
 
 def _codigo_postal(texto: str) -> str | None:
@@ -79,7 +93,8 @@ def desde_codigo_postal(cp: str) -> dict[str, Any]:
     if cp in CP_VALENCIA:
         return {"municipio": VALENCIA, "codigo_postal": cp}
     if cp in CP_MUNICIPIOS:
-        return {"municipio": CP_MUNICIPIOS[cp], "codigo_postal": cp}
+        nombre = CP_MUNICIPIOS[cp]
+        return {"municipio": CIUDADES.get(clave(nombre), nombre), "codigo_postal": cp}
     return {"codigo_postal": cp}
 
 
@@ -113,7 +128,7 @@ def interpretar(texto: str, *, en_peticion: bool = False) -> dict[str, Any] | No
 RELLENO = {"en", "el", "la", "los", "las", "de", "del", "cerca", "por", "zona", "barrio", "mejor", "pues",
            "entonces", "y", "vivo", "soy", "estoy", "busca", "buscalo", "buscala", "buscar", "mira",
            "prueba", "a", "ver", "por favor", "favor", "codigo", "postal", "ciudad", "municipio", "mi", "es",
-           "vale", "ok", "si", "no", "con", "y", "pues", "bueno", "que", "sea", "ahi", "quiero",
+           "vale", "ok", "si", "no", "con", "y", "pues", "bueno", "entonces", "que", "sea", "ahi", "quiero",
            "buscame", "puscame", "buscamelo", "busquese", "busqueme", "busque", "buscalo", "buscala",
            "intenta", "intentalo", "pruebalo", "allí", "alli", "aqui", "aquí"}
 
@@ -140,7 +155,10 @@ def solo_lugar(texto: str) -> dict[str, Any] | None:
     if not lugar:
         return aproximado(texto)
     resto = clave(texto)
-    for nombre in (lugar.get("barrio"), lugar.get("municipio"), lugar.get("codigo_postal")):
+    municipio = lugar.get("municipio")
+    nombres = [lugar.get("barrio"), municipio, lugar.get("codigo_postal")]
+    nombres.extend(alias for alias, nombre in _municipios() if nombre == municipio)
+    for nombre in nombres:
         if nombre:
             resto = re.sub(r"\b" + re.escape(clave(nombre)) + r"\b", " ", resto)
     resto = re.sub(r"\d", " ", resto)
@@ -156,8 +174,30 @@ def es_tramite(texto: str) -> bool:
     return bool(TRAMITES.search(clave(texto)))
 
 
+def separar_zona_libre(texto: str) -> tuple[str, bool]:
+    """Separa la renuncia a elegir zona sin perder la actividad ni sus demás condiciones."""
+    partes = []
+    inicio = 0
+    for marca in ZONA_LIBRE.finditer(texto):
+        if marca["negada"]:
+            continue
+        anterior = texto[inicio:marca.start()].strip(" ,.;:\t\n")
+        anterior = re.sub(r"\b(?:y|pero)\s*$", "", anterior, flags=re.I).strip()
+        if anterior:
+            partes.append(anterior)
+        inicio = marca.end()
+    if not inicio:
+        return texto, False
+    resto = texto[inicio:].strip(" ,.;:\t\n")
+    resto = re.sub(r"^(?:y|pero)\s+", "", resto, flags=re.I)
+    if resto:
+        partes.append(resto)
+    return " ".join(partes), True
+
+
 def sin_preferencia(texto: str) -> bool:
-    return clave(texto) in SIN_PREFERENCIA
+    resto, libre = separar_zona_libre(texto)
+    return clave(texto) in SIN_PREFERENCIA or (libre and not resto)
 
 
 def describir(ubicacion: dict[str, Any]) -> str:

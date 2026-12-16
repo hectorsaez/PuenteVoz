@@ -275,7 +275,7 @@ def test_una_ciudad_distinta_no_se_sustituye_por_valencia():
     g.recomendador = g.recomendador.catalogo
     s = g.crear_sesion()
     resultado = g.procesar(s, "Quiero ir al circo en Alboraya")
-    assert resultado.motivo == "sin_oferta_ubicacion" and resultado.propuesta is None
+    assert resultado.motivo == "fuera_de_cobertura" and resultado.propuesta is None
     assert s.filtros == {"municipio": "Alboraia"}
     assert g.procesar(s, "Mejor en Valencia").propuesta.tipo == "circo_navidad"
 
@@ -288,7 +288,7 @@ def test_en_cualquier_zona_recupera_el_circo_tras_pedir_alboraya():
     assert primera.propuesta and primera.propuesta.tipo == "circo_navidad"
 
     sin_oferta = g.procesar(s, "Interesa ir al circo en Alboraya.")
-    assert sin_oferta.motivo == "sin_oferta_ubicacion" and sin_oferta.propuesta is None
+    assert sin_oferta.motivo == "fuera_de_cobertura" and sin_oferta.propuesta is None
     assert s.filtros == {"municipio": "Alboraia"}
 
     recuperada = g.procesar(s, "En cualquier zona.")

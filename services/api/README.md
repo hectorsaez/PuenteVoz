@@ -45,56 +45,30 @@ CUDA y Whisper Base si usa la CPU. Cuando `nvidia-smi` detecta una GPU NVIDIA, e
 Puedes elegir otro modelo con `--stt` o forzar la CPU con `--dispositivo cpu`.
 Si tienes Piper disponible, usa `bash scripts/servidor_pruebas_voz.sh --con-voz` para oír las respuestas.
 
-### NuExtract3 como respaldo del dictado
+### Qwen para interpretar frases y respaldar el dictado
 
-Tras autorizar el uso de datos, PuenteVoz intenta resolver cada campo dictable del
-formulario con las reglas contextuales. Si el dictado queda sin resolver, NuExtract3
-recibe únicamente el campo esperado y la transcripción de ese turno. El gestor valida
-el resultado y pide confirmación antes de incorporarlo al borrador. El ajuste fino se
-evaluó con teléfono, DNI, documento, código postal y correo. Los demás campos y el
-reconocimiento de etiquetas utilizan el mismo adaptador con una plantilla específica.
+Ambos lanzadores usan Qwen2.5-1.5B Instruct para interpretar frases difíciles y respaldar
+el dictado cuando las reglas necesitan ayuda. El servidor comparte una sola instancia de
+Qwen y carga el adaptador LoRA de `notebooks/resultados_qwen_dictado.zip` para teléfono,
+DNI, documento, código postal y correo. Las confirmaciones de datos y los permisos
+se gestionan en el diálogo.
 
-La lectura del formulario combina el nombre accesible de los controles con las marcas de
-obligatoriedad del portal. Las reglas reconocen etiquetas conocidas y NuExtract3 ayuda
-con las ambiguas. PuenteVoz lee primero los campos obligatorios. Los consentimientos y
-firmas aparecen para que la persona los revise en el portal.
-
-En el servidor con GPU NVIDIA y CUDA, ejecuta desde la raíz del proyecto con el ZIP
-del adaptador ajustado en la ruta indicada:
+Descarga una vez los pesos de la misma revisión empleada en el cuaderno:
 
 ```bash
-unzip -n resultados_nuextract_puentevoz.zip -d models/NuExtract3
-(cd models/NuExtract3 && sha256sum -c SHA256SUMS)
-uvx --from 'huggingface-hub==2.7.0' hf download numind/NuExtract3 \
-  --revision c99dc8f5641b866aa0192b6ea78f84bf9f3535f1 \
-  --cache-dir models/NuExtract3/base
-bash scripts/servidor_pruebas_voz.sh --stt base --stt-cpu
+uvx --from huggingface-hub hf download Qwen/Qwen2.5-1.5B-Instruct \
+  config.json generation_config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json \
+  --revision 989aa7980e4cf806f80c7fef2b1adb7bc71aa306 \
+  --local-dir models/llm/qwen2.5-1.5b-instruct
 ```
 
-El arranque muestra `Extracción de datos: reglas contextuales + NuExtract3 ajustado en CUDA (NF4).`
-Los dos lanzadores de servidor cargan el adaptador si está instalado y hay CUDA.
-En un lanzamiento directo con `uv run`, añade `--with-requirements datasets/extraccion/requirements_nuextract3.txt`
-antes de `python -m api`. `PUENTEVOZ_ADAPTADOR_NUEXTRACT3` permite indicar otra carpeta
-de adaptador con `experimento.json` en su carpeta padre.
-
-El arranque por defecto usa solo reglas si falta CUDA o si faltan los artefactos.
-`--sin-nuextract3` desactiva el respaldo.
-NuExtract3 usó unos 4,5 GiB de VRAM en el notebook, antes de cargar Whisper y Qwen.
-En una GPU de 6 GiB, `--stt-cpu` ejecuta Whisper en CPU y reserva CUDA para el extractor.
-En el lanzador Android, configura también `PUENTEVOZ_INTERPRETE=ninguno` si los dos modelos
-de respaldo no caben juntos.
-
-En Apple Silicon, puedes exigir NuExtract3 MLX junto con Whisper Turbo.
-
-```bash
-bash scripts/servidor_pruebas_voz.sh --stt turbo-mlx --nuextract3-mlx --port 8765 --medir-stt
-```
-
-El primer arranque descarga la versión MLX de 4 bits de NuMind (3,03 GB) y
-aplica el adaptador LoRA de `models/NuExtract3/adaptador`. Para usar una copia
-ya descargada, define `PUENTEVOZ_MODELO_NUEXTRACT3_MLX` con su ruta.
-La cuantización MLX es distinta de NF4. Comprueba en la terminal que aparezca
-`NuExtract3 ajustado con LoRA en Metal` antes de probar el dictado.
+El servidor carga desde esa carpeta sin red. Si ya tienes una copia de esos pesos, indica
+su carpeta con `PUENTEVOZ_MODELO_QWEN`. Usa CUDA con cuantización NF4, Metal en Apple Silicon
+o CPU. `--dispositivo cpu` fuerza la CPU. En un lanzamiento directo con `uv run`, añade
+`--with-requirements datasets/extraccion/requirements_qwen.txt` y, para CUDA, `--with bitsandbytes`.
+La línea `Extracción de datos` indica si Qwen se ha cargado y en qué dispositivo. Si faltan
+los pesos, el dictado funciona con las reglas. `--sin-qwen-dictado` usa solo reglas para el dictado.
+`PUENTEVOZ_INTERPRETE=ninguno` desactiva el intérprete de frases.
 
 En un Mac con Apple Silicon, puedes comparar Whisper Turbo en CPU y en la GPU con Metal.
 Arranca un servidor cada vez y repite las mismas frases después del primer turno.
@@ -266,7 +240,8 @@ Si falta la extensión, PuenteVoz pide revisar el permiso y conserva la ficha al
 pestaña. Si el portal tarda en responder, ofrece un reintento con confirmación. Si la página
 carga pero los campos no se pueden verificar, propone buscar otra actividad.
 En Torrent, prueba con «Quiero ir a la charla de comunicación y gestión de conflictos en Torrent».
-Tras aceptar la actividad, pide «muéstrame el formulario» y confirma la apertura. La extensión lee las etiquetas de la ficha pública.
+Tras aceptar la actividad, puedes pedir ver la ficha de inscripción con tus propias palabras.
+PuenteVoz pide permiso para abrirla y lee las casillas que el portal marca como obligatorias.
 La convocatoria de Xirivella y los formularios de Alboraia, Quart de Poblet, Manises y Burjassot
 figuran en el catálogo complementario con el estado verificado de cada convocatoria y un enlace de consulta.
 

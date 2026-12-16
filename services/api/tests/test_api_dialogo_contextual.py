@@ -60,7 +60,11 @@ def dialogo():
         sesion = cliente.post("/api/sesiones").raise_for_status().json()["sesion_id"]
         ruta = f"/api/sesiones/{sesion}"
 
-        def di(texto, revision=None):
+        def di(texto, revision=None, *, escrito=False):
+            if escrito:
+                return cliente.post(ruta + "/texto", json={
+                    "texto": texto, "revision": revision,
+                }).raise_for_status().json()["respuesta"]
             cabeceras = {"x-puentevoz-revision": str(revision)} if revision is not None else None
             return cliente.post(ruta + "/audio", content=texto.encode(), headers=cabeceras).raise_for_status().json()["respuesta"]
 
@@ -76,7 +80,7 @@ def dialogo():
 
 def elige_circo(di):
     assert di("Quiero ir al circo.")["estado"] == "espera_aceptacion"
-    assert di("Sí.")["motivo"] == "listado_municipal"
+    assert di("Sí.")["motivo"] == "confirmar_apertura"
 
 
 @pytest.mark.parametrize(("fallo", "frase"), [
@@ -87,8 +91,7 @@ def elige_circo(di):
 def test_fallos_del_formulario_tienen_una_salida_sin_reabrir(dialogo, fallo, frase):
     di, muestra, _ = dialogo
     elige_circo(di)
-    di("Abre el formulario")
-    apertura = di("Sí")
+    apertura = di("Abre el formulario")
     respuesta = muestra(apertura["apertura_municipal"], [], fallo)
     assert respuesta["motivo"] == fallo and frase in respuesta["texto"]
     assert respuesta["apertura_municipal"] is None and respuesta["siguiente_modulo"] is None
@@ -138,16 +141,28 @@ def test_referencia_al_formulario_pide_confirmacion(dialogo, frase):
     assert peticiones == ["Quiero ir al circo."]
 
 
+def test_formulario_admite_frases_libres_y_puede_volver_a_la_busqueda(dialogo):
+    di, _, peticiones = dialogo
+    elige_circo(di)
+    aclaracion = di("¿Y ahora qué opciones tengo?")
+    assert "revisar la inscripción" in aclaracion["texto"]
+    assert not aclaracion["apertura_municipal"]
+    pregunta = di("Me gustaría ver la hoja de inscripción.")
+    assert pregunta["motivo"] == "confirmar_apertura" and not pregunta["apertura_municipal"]
+    otra = di("Quiero ir a algo de cultura.")
+    assert otra["estado"] == "espera_aceptacion" and not otra["apertura_municipal"]
+    assert peticiones[-1] == "Quiero ir a algo de cultura."
+
+
 @pytest.mark.parametrize("frase", ["Sí, ayúdame.", "Vale, ayúdame.", "¿Puedes ayudarme a preparar los datos?", "¿Me ayudas?"])
 def test_ayuda_con_datos_no_busca_ni_pide_un_dato_hasta_autorizacion(dialogo, frase):
     di, muestra, peticiones = dialogo
     elige_circo(di)
-    assert di("Muéstrame el formulario.")["motivo"] == "confirmar_apertura"
-    formulario = muestra(di("Sí.")["apertura_municipal"])
+    formulario = muestra(di("Muéstrame el formulario.")["apertura_municipal"])
     assert formulario["campos_formulario"] == ["Nombre*", "Primer apellido*", "Nacionalidad"]
     assert di("Ahora no.")["motivo"] == "datos_rechazados"
     lectura = di("¿Qué datos pide?")
-    assert lectura["motivo"] == "consultar_campos_formulario" and "Nacionalidad" in lectura["texto"]
+    assert lectura["motivo"] == "consultar_campos_formulario" and "Nacionalidad" not in lectura["texto"]
     permiso = di(frase)
     assert permiso["estado"] == "espera_autorizacion_datos" and "autorizas" in permiso["texto"]
     assert not permiso["campos_confirmados"]
@@ -162,8 +177,7 @@ def test_ayuda_con_datos_no_busca_ni_pide_un_dato_hasta_autorizacion(dialogo, fr
 def test_un_si_breve_solo_responde_a_una_oferta_vigente(dialogo):
     di, muestra, _ = dialogo
     elige_circo(di)
-    di("Muéstrame el formulario.")
-    formulario = muestra(di("Sí.")["apertura_municipal"])
+    formulario = muestra(di("Muéstrame el formulario.")["apertura_municipal"])
     ha_de_verla = di("Sí.", revision=formulario["revision"] - 1)
     assert ha_de_verla["estado"] == "portal_localizado" and "autorizas" in ha_de_verla["texto"]
     assert di("Ahora no.")["motivo"] == "datos_rechazados"
@@ -173,8 +187,7 @@ def test_un_si_breve_solo_responde_a_una_oferta_vigente(dialogo):
 
 def prepara_borrador(di, muestra, campos):
     elige_circo(di)
-    assert di("Muéstramelo.")["motivo"] == "confirmar_apertura"
-    muestra(di("Sí.")["apertura_municipal"], campos)
+    muestra(di("Muéstramelo.")["apertura_municipal"], campos)
     assert di("Ayúdame.")["estado"] == "espera_autorizacion_datos"
     return di("Sí, te autorizo.")
 
@@ -184,18 +197,43 @@ def test_documento_nombre_telefono_y_cp_tienen_lectura_y_confirmacion_contextual
     campos = ["Núm. Documento*", "Nombre*", "Teléfono*", "C.P.*"]
     assert "número de documento" in prepara_borrador(di, muestra, campos)["texto"]
     assert di("12345678")["motivo"] == "dato_no_valido"
-    assert "uno dos tres cuatro, cinco seis siete ocho, letra zeta" in di("12345678Z")["texto"]
+    pendiente = di("12345678Z")
+    assert "12345678Z" in pendiente["texto"] and "uno dos" not in pendiente["texto"]
+    assert "uno dos tres cuatro, cinco seis siete ocho, letra zeta" in pendiente["texto_voz"]
+    assert pendiente["valores_confirmados"] == {}
     assert di("Sí.")["campos_confirmados"] == ["Núm. Documento*"]
     r = di("Ana García")
     assert r["motivo"] == "aclarar_nombre" and "todo tu nombre de pila" in r["texto"]
     assert "Ana María" in di("No, Ana María")["texto"]
     assert di("Sí, es un nombre compuesto.")["campos_confirmados"] == campos[:2]
-    assert "seis uno dos, tres cuatro cinco, seis siete ocho" in di("6-12-34-56-78")["texto"]
+    assert "612345678" in di("6-12-34-56-78")["texto"]
     assert "código postal" in di("Sí.")["texto"]
-    assert "cero ocho, cero cero uno" in di("08001")["texto"]
+    assert "08001" in di("08001")["texto"]
     r = di("Sí.")
     assert r["estado"] == "datos_listos" and r["campos_confirmados"] == campos
+    assert r["valores_confirmados"] == dict(zip(campos, ["12345678Z", "Ana María", "612345678", "08001"]))
     assert "Ana" not in r["texto"] and "12345678" not in r["texto"]
+
+
+@pytest.mark.parametrize("entrada", [
+    "00000001R", "0 0 0 0 0 0 0 1 erre", "D.N.I. n.º 00.000.001-R",
+    "Mi DNI es el siguiente: 00000001 R", "Te paso el número de documento: 00000001 erre",
+    "El D.N.I. es este: 00000001R",
+])
+def test_documento_tecleado_conserva_cifras_y_letra(dialogo, entrada):
+    di, muestra, _ = dialogo
+    prepara_borrador(di, muestra, ["Núm. Documento*"])
+    mal = di("Mi DNI es el siguiente: 0 0 0 0 0 0 0 0 erre", escrito=True)
+    assert mal["motivo"] == "dato_no_valido" and "He leído la letra R" in mal["texto"]
+    assert mal["estado"] == "espera_dato" and not mal["campos_confirmados"]
+    palabra_desconocida = di("cero cero cero cero cero cero nuevo uno erre", escrito=True)
+    assert palabra_desconocida["motivo"] == "dato_no_valido" and "Escribe el documento" in palabra_desconocida["texto"]
+    varios = di("Mi DNI es el siguiente: 00000001R o 00000000T", escrito=True)
+    assert varios["motivo"] == "dato_no_valido" and varios["estado"] == "espera_dato"
+    bien = di(entrada, escrito=True)
+    assert bien["estado"] == "espera_confirmacion_dato"
+    assert "00000001R" in bien["texto"]
+    assert di("Sí", escrito=True)["estado"] == "datos_listos"
 
 
 def test_obligatorio_omitido_no_deja_el_borrador_listo_y_se_puede_retomar(dialogo):
@@ -208,7 +246,7 @@ def test_obligatorio_omitido_no_deja_el_borrador_listo_y_se_puede_retomar(dialog
     assert "obligatorio «Núm. Documento»" in parcial["texto"] and "Correo" not in parcial["texto"]
     assert di("Ayúdame.")["estado"] == "espera_autorizacion_datos"
     di("Sí.")
-    assert "letra equis, uno dos tres cuatro, cinco seis siete, letra ele" in di("X1234567L")["texto"]
+    assert "X1234567L" in di("X1234567L")["texto"]
     assert di("Sí.")["campos_confirmados"] == ["Núm. Documento*", "Nombre*"]
     assert di("Saltar.")["estado"] == "datos_listos"
 
@@ -219,4 +257,5 @@ def test_campo_obligatorio_sin_soporte_se_informa_en_el_cierre(dialogo):
     r = di("Ana.")
     assert r["estado"] == "borrador_incompleto" and "obligatorio «Nacionalidad»" in r["texto"]
     assert r["campos_confirmados"] == ["Nombre*"]
-    assert di("borra mis datos")["campos_confirmados"] == []
+    borrado = di("borra mis datos")
+    assert borrado["campos_confirmados"] == [] and borrado["valores_confirmados"] == {}

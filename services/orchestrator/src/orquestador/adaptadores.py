@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+from extractor import menciones_idioma_imparticion
+
 from . import proximidad
 from .categorias import InterpretadorCategorias
 from .gestor import (ABRIR_FORMULARIO, ACCION_NO_DISPONIBLE, CONSULTAR_CAMPOS, PETICION_AMBIGUA,
@@ -323,6 +325,22 @@ class RecomendadorE5:
                 if a.get("tipo_tramite") not in TRAMITES_PRIVADOS
                 or coincide_peticion_directa(a, frase, dentro_de_frase=True)]
 
+    def _referencias_directas(self, actividades, peticion):
+        frase = normalizar_respuesta(peticion)
+        tipos = tipos_cmapm(actividades, peticion)
+        return [a for a in actividades if a.get("actividad_tipo_id") and (
+            a["actividad_tipo_id"] in tipos or normalizar_respuesta(a["nombre"]) == frase
+            or coincide_peticion_directa(a, frase, dentro_de_frase=True))]
+
+    def categoria_alternativa(self, peticion: str) -> str | None:
+        fichas = self._referencias_directas(
+            [a for a in self.motor.actividades if self._fuente_permitida(a)], peticion)
+        if not fichas:
+            return self.interpretar_categoria(peticion)
+        categorias = [c for c in ("cultura", "deporte", "taller")
+                      if all(self.reglas.compatible_categoria(a, c) for a in fichas)]
+        return next(iter(categorias), None)
+
     def preferencias(self, peticion, filtros, *, fichas_rechazadas=frozenset(), tipos_rechazados=frozenset()):
         actividades = [a for a in self._actividades_relevantes(normalizar_respuesta(peticion))
                        if a["id"] not in fichas_rechazadas and a.get("actividad_tipo_id") not in tipos_rechazados
@@ -349,6 +367,15 @@ class RecomendadorE5:
         if categoria and not disponibles:
             return ResultadoBusqueda(None, "sin_oferta_categoria")
         ids_disponibles = {a["id"] for a in disponibles}
+        referencias_locales = []
+        if not categoria and filtros.get("municipio"):
+            fichas = [a for a in relevantes if self._fuente_permitida(a)]
+            referencias = self._referencias_directas(fichas, peticion)
+            referencias_locales = [a for a in referencias if self.reglas.compatible_ubicacion(a, filtros)]
+            if referencias and not referencias_locales:
+                nombres = sorted({a["nombre"] for a in referencias})
+                detalle = {"nombres": nombres} if len(nombres) == 1 else None
+                return ResultadoBusqueda(None, "actividad_sin_oferta_local", detalle=detalle)
         puntuaciones = self.motor.puntuar(peticion)
         if len(puntuaciones) != len(self.motor.actividades):
             return ResultadoBusqueda(None, "puntuaciones_invalidas")
@@ -389,7 +416,7 @@ class RecomendadorE5:
             ))
         }
         if not tipos_por_peticion:
-            tipos_por_peticion = tipos_identificados
+            tipos_por_peticion = {a["actividad_tipo_id"] for a in referencias_locales} or tipos_identificados
         coincidencia_directa = len(tipos_por_peticion) == 1
         tipo_top = next(iter(tipos_por_peticion)) if coincidencia_directa else referencia[0][1]["actividad_tipo_id"]
         # Se conserva el tipo identificado aunque no tenga una oferta abierta.
@@ -458,6 +485,8 @@ class RecomendadorE5:
                  nombres: set[str] | None = None, *, fichas_rechazadas=frozenset(),
                  tipos_rechazados=frozenset()) -> list[dict[str, Any]]:
         """Actividades con inscripción abierta, una por nombre (su centro más cercano), de cerca a lejos."""
+        if set(filtros) - FILTROS_IMPLEMENTADOS:
+            return []
         hoy = self.reloj()
         filtros, cercania = separar_cercania(filtros)
         mejores: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
@@ -477,7 +506,10 @@ class RecomendadorE5:
 
     def nombra_actividades(self, texto: str) -> list[str]:
         """Todas las actividades del catálogo que la frase nombra («yoga o pilates»)."""
-        dichas = {p[:5] for p in palabras_distintivas(texto)}
+        frase = normalizar_respuesta(texto)
+        for mencion in reversed(menciones_idioma_imparticion(frase)):
+            frase = frase[:mencion.start()] + " " + frase[mencion.end():]
+        dichas = {p[:5] for p in palabras_distintivas(frase)}
         encontradas = []
         for nombre in self.nombres_actividades():
             propias = {p[:5] for p in palabras_distintivas(nombre)}
@@ -663,6 +695,10 @@ class RecomendadorCompuesto:
 
     def interpretar_categoria(self, peticion: str) -> str | None:
         interpretar = getattr(self.catalogo, "interpretar_categoria", None)
+        return interpretar(peticion) if interpretar else None
+
+    def categoria_alternativa(self, peticion: str) -> str | None:
+        interpretar = getattr(self.catalogo, "categoria_alternativa", None)
         return interpretar(peticion) if interpretar else None
 
     def nombra_actividad(self, texto):

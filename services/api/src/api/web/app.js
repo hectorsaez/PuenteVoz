@@ -315,7 +315,7 @@ function mostrarRespuesta(r) {
       detail: {apertura: r.apertura_municipal, avisoId: r.aviso_autorizado}
     }));
   }
-  const campos = r.campos_formulario || [];
+  const campos = (r.campos_formulario || []).filter(etiqueta => etiqueta.endsWith("*"));
   const confirmados = new Set(r.campos_confirmados);
   $("borrador").hidden = !campos.length;
   $("campos").replaceChildren();
@@ -324,7 +324,15 @@ function mostrarRespuesta(r) {
     nombre.textContent = etiqueta;
     if (confirmados.has(etiqueta)) {
       valor.className = "ok";
-      valor.innerHTML = '<svg aria-hidden="true"><use href="#i-ok"/></svg><span>Confirmado</span>';
+      const dato = document.createElement("span");
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      const icono = document.createElementNS(svg.namespaceURI, "use");
+      dato.textContent = r.valores_confirmados?.[etiqueta] ?? "Confirmado";
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", "Confirmado");
+      icono.setAttribute("href", "#i-ok");
+      svg.appendChild(icono);
+      valor.append(dato, svg);
     } else {
       valor.textContent = "Sin preparar";
     }

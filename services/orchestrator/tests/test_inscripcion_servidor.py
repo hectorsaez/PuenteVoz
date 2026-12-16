@@ -222,6 +222,37 @@ def test_sin_plazas():
     assert r.motivo == "sin_plazas" and portal.sesiones[0].cerrada
 
 
+@pytest.mark.parametrize("respuesta, hay_alternativa, motivo", [
+    ("Sí, por favor", True, "recomendacion"),
+    ("Sí", False, "recomendacion_vacia"),
+    ("No", True, "busqueda_descartada"),
+])
+def test_sin_plazas_la_respuesta_conserva_los_filtros_y_excluye_la_ficha(respuesta, hay_alternativa, motivo):
+    class Catalogo(Recomendador):
+        consultas = []
+
+        def abiertas(self, filtros, excluir, *, fichas_rechazadas):
+            self.consultas.append((filtros, fichas_rechazadas))
+            candidatas = {"pintura": "Pintura al óleo"}
+            if hay_alternativa:
+                candidatas["pintura_otro_centro"] = "Pintura en el centro de Campanar"
+            return [{"nombre": nombre} for ficha, nombre in candidatas.items() if ficha not in fichas_rechazadas]
+
+    catalogo = Catalogo()
+    portal = PortalFalso("sin_plazas")
+    _, turno = dialogo(portal, catalogo)
+    turno("Quiero pintura en Valencia por la tarde", "solicitar_actividad")
+    assert turno("Sí").motivo == "confirmar_apertura"
+    assert turno("Sí").motivo == "sin_plazas"
+    r = turno(respuesta)
+    assert r.motivo == motivo and "Pintura al óleo" not in r.texto and len(portal.sesiones) == 1
+    if respuesta == "No":
+        assert not catalogo.consultas
+    else:
+        assert catalogo.consultas == [({"municipio": "València", "horario": "tarde"}, {"pintura"})]
+        assert ("Campanar" in r.texto) == hay_alternativa
+
+
 def test_borrar_los_datos_cierra_la_pagina_rellenada():
     portal = PortalFalso("formulario")
     s, turno = dialogo(portal)
@@ -254,7 +285,9 @@ def test_dialogo_completo_con_el_navegador_y_el_portal_simulado(navegador):
     s, turno = dialogo(navegador)
     hasta_el_formulario(turno)
     assert turno("sí").motivo == "confirmar_aviso_municipal"
-    assert turno("sí").motivo == "formulario_verificado"
+    formulario = turno("sí")
+    assert formulario.motivo == "formulario_verificado"
+    assert "segundo apellido" not in formulario.texto.lower() and "código postal" not in formulario.texto.lower()
     r = dictar_datos(turno)
     for _ in range(3):  # empadronado, pensionista, privacidad
         assert r.motivo == "confirmar_declaracion", r.texto
@@ -265,8 +298,8 @@ def test_dialogo_completo_con_el_navegador_y_el_portal_simulado(navegador):
     assert r.motivo == "solicitud_enviada", r.texto
     # El portal exige «12345678-Z» y un tipo de documento: se adapta sin preguntar nada más.
     assert navegador.envios_simulados == [{
-        "curso": 11, "nombre": "María", "ape1": "García", "ape2": "López", "tipodoc": "DNI / NIF",
-        "nif": "12345678-Z", "tel": "612345678", "correo": "maria@example.com", "cp": "46025",
+        "curso": 11, "nombre": "María", "ape1": "García", "ape2": "", "tipodoc": "DNI / NIF",
+        "nif": "12345678-Z", "tel": "612345678", "correo": "maria@example.com", "cp": "",
         "empadronado": "on", "pensionista": "on", "privacidad": "on"}]  # sin boletín
     assert s.datos == {} and s.portal_servidor is None
 

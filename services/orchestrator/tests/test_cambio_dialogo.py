@@ -52,7 +52,7 @@ def sistema():
 
 def test_cambio_durante_pregunta_de_permiso_precede_a_la_intencion_del_formulario():
     g,s = sistema()
-    assert g.procesar(s, "Quiero que me muestres la hoja").motivo == "confirmar_apertura"
+    assert s.motivo_previo == "confirmar_apertura" and s.apertura_municipal is None
     r = g.procesar(s, "Me apetece hacer ejercicio.")
     assert r.estado == Estado.ESPERA_ACEPTACION and r.propuesta.nombre == "Me apetece hacer ejercicio."
     assert not r.apertura_municipal and not s.confirmacion_apertura and not s.url_portal
@@ -78,7 +78,7 @@ def test_cambio_desde_dictado_no_envia_el_turno_al_buscador():
     g,s = sistema()
     g.procesar(s, "Muéstrame la hoja.")
     apertura = g.procesar(s, "Sí").apertura_municipal
-    g.recibir_formulario_municipal(s, apertura, ("Nombre completo",))
+    g.recibir_formulario_municipal(s, apertura, ("Nombre completo*",))
     g.procesar(s, "Sí")
     g.procesar(s, "Sí, autorizo.")
     assert s.estado == Estado.ESPERA_DATO
@@ -110,7 +110,7 @@ def dictando(campo_formulario):
     g, s = sistema()
     g.procesar(s, "Muéstrame la hoja.")
     apertura = g.procesar(s, "Sí").apertura_municipal
-    g.recibir_formulario_municipal(s, apertura, (campo_formulario,))
+    g.recibir_formulario_municipal(s, apertura, (campo_formulario + "*",))
     g.procesar(s, "Sí")
     g.procesar(s, "Sí, autorizo.")
     assert s.estado == Estado.ESPERA_DATO

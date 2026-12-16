@@ -8,7 +8,7 @@ const codigo = readFileSync(path.join(__dirname, "../src/api/web/app.js"), "utf8
 test("la app pinta un borrador real desde los campos recibidos y no repite la apertura", async () => {
   function nodo() {
     const clases = new Set();
-    return {children: [], append(...args) { this.children.push(...args); },
+    return {children: [], atributos: {}, append(...args) { this.children.push(...args); },
       appendChild(arg) { this.children.push(arg); }, replaceChildren() { this.children = []; },
       classList: {
         toggle(nombre, activada = !clases.has(nombre)) {
@@ -17,7 +17,8 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
           return activada;
         },
         contains(nombre) { return clases.has(nombre); }
-      }, addEventListener() {}, dataset: {}, style: {setProperty() {}}, setAttribute() {},
+      }, addEventListener() {}, dataset: {}, style: {setProperty() {}},
+      setAttribute(nombre, valor) { this.atributos[nombre] = valor; },
       querySelector() { return nodo(); }};
   }
   const nodos = new Map(), escuchas = new Map(), eventos = [], posts = [];
@@ -27,6 +28,7 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
   const doc = {
     documentElement: {dataset: {puentevozMunicipal: "8"}, style: {setProperty() {}}},
     createElement: nodo,
+    createElementNS(namespaceURI, etiqueta) { return Object.assign(nodo(), {namespaceURI, etiqueta}); },
     getElementById(id) { if (!nodos.has(id)) nodos.set(id, nodo()); return nodos.get(id); },
     addEventListener(nombre, fn) { escuchas.set(nombre, fn); },
     dispatchEvent(e) { eventos.push(e); escuchas.get(e.type)?.(e); }
@@ -86,9 +88,19 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
   assert.equal(nodos.get("revisar-portal").hidden, true);
   assert.deepEqual(posts, [{apertura: "solicitud-uno", campos: ["Nombre*", "Correo electrónico"]}]);
   assert.equal(nodos.get("borrador").hidden, false);
-  assert.deepEqual(nodos.get("campos").children.map(f => f.children[0].textContent), ["Nombre*", "Correo electrónico"]);
-  assert.deepEqual(nodos.get("campos").children.map(f => f.children[1].textContent), ["Sin preparar", "Sin preparar"]);
+  assert.deepEqual(nodos.get("campos").children.map(f => f.children[0].textContent), ["Nombre*"]);
+  assert.deepEqual(nodos.get("campos").children.map(f => f.children[1].textContent), ["Sin preparar"]);
   assert.equal(nodos.get("chat").children.some(f => f.children.length), false);
+  vm.runInContext(`mostrarVigente({revision: 3, texto: "Ya está guardado.",
+    campos_formulario: ["Nombre*", "DNI*", "Correo opcional"], campos_confirmados: ["Nombre*", "DNI*"],
+    valores_confirmados: {"Nombre*": "Ana María", "DNI*": "12345678Z"}})`, ctx);
+  const valores = nodos.get("campos").children.map(fila => fila.children[1]);
+  assert.deepEqual(valores.map(valor => valor.children[0].textContent), ["Ana María", "12345678Z"]);
+  assert.deepEqual(valores.map(valor => valor.children[1].children[0].atributos.href), ["#i-ok", "#i-ok"]);
+  assert.ok(valores.every(valor => valor.children[1].atributos["aria-label"] === "Confirmado"));
+  vm.runInContext(`mostrarVigente({revision: 4, texto: "He borrado tus datos.",
+    campos_formulario: ["Nombre*", "DNI*"], campos_confirmados: [], valores_confirmados: {}})`, ctx);
+  assert.deepEqual(nodos.get("campos").children.map(fila => fila.children[1].textContent), ["Sin preparar", "Sin preparar"]);
 
   // Una revisión de formulario anterior al cambio de tema no vuelve al chat.
   vm.runInContext('mostrarVigente({revision: 9, motivo: "sin_oferta_disponible", texto: "Otra búsqueda"})', ctx);

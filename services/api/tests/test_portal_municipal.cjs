@@ -65,7 +65,7 @@ test("lee la ficha pública de Torrent y conserva las marcas de los campos", asy
   const formulario = {innerText: "Formulario de registro", closest: () => null,
     querySelector: () => null, querySelectorAll: () => [
       campo("Nombre *"), campo("DNI", "text", true), campo("Código postal", "text", false, true),
-      campo("Consentimiento", "checkbox"), campo("Términos", "checkbox", true)
+      campo("Consentimiento (no obligatorio)", "checkbox"), campo("* Términos", "checkbox")
     ]};
   const documento = {
     "h1,h2,h3,h4": [opcion("DONA. Comunicación y gestión de conflictos")],
@@ -82,7 +82,7 @@ test("lee la ficha pública de Torrent y conserva las marcas de los campos", asy
     }}}
   };
   await vm.runInNewContext(codigo, contexto);
-  assert.deepEqual(Array.from(mensajes.at(-1).campos, c => c.etiqueta), ["Nombre *", "DNI *", "Código postal *", "Términos *"]);
+  assert.deepEqual(Array.from(mensajes.at(-1).campos, c => c.etiqueta), ["Nombre *", "DNI *", "Código postal *", "* Términos"]);
   assert.equal(mensajes.at(-1).campos.at(-1).tipo, "checkbox");
   documento["a[href],button"] = [];
   await vm.runInNewContext(codigo, {...contexto});

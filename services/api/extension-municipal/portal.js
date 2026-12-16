@@ -21,15 +21,18 @@ function esVisible(el) {
   return el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible";
 }
 
-function obligatorio(el) {
+function obligatorio(el, etiqueta = etiquetaDeCampo(el)) {
   return el.required || el.hasAttribute?.("required") || el.getAttribute("aria-required") === "true" ||
-    el.labels?.[0]?.classList?.contains("required");
+    el.labels?.[0]?.classList?.contains("required") || el.labels?.[0]?.classList?.contains("ui-state-required") ||
+    /^\s*\*|\*\s*$/.test(etiqueta) ||
+    (!/\b(?:no (?:obligatori[oa]|requerid[oa])|opcional)\s*\)?$/i.test(etiqueta) &&
+      /\b(?:obligatori[oa]|requerid[oa]|required)\s*\)?$/i.test(etiqueta));
 }
 
 function describirCampo(el, etiqueta = etiquetaDeCampo(el)) {
   if (!etiqueta) return null;
   const tipo = el.tagName === "SELECT" ? "select" : el.tagName === "TEXTAREA" ? "textarea" : el.type;
-  return {etiqueta: obligatorio(el) && !etiqueta.endsWith("*") ? etiqueta.slice(0, 98) + " *" : etiqueta,
+  return {etiqueta: obligatorio(el, etiqueta) && !/^\s*\*|\*\s*$/.test(etiqueta) ? etiqueta.slice(0, 98) + " *" : etiqueta,
     tipo: ["email", "tel", "number", "date", "textarea", "select", "checkbox", "radio", "file"].includes(tipo) ? tipo : "text"};
 }
 

@@ -33,10 +33,10 @@ class Recomendador:
 class Portal:
     def localizar(self, propuesta):
         return ResultadoLocalizacion("https://sede.policia.gob.es/p", "formulario_verificado",
-                                   ("Nombre completo", "DNI", "Teléfono", "Correo electrónico"))
+                                   ("Nombre completo*", "DNI*", "Teléfono*", "Correo electrónico*"))
 
 
-def test_nuextract_recibe_solo_el_turno_de_dictado_y_exige_confirmar_el_valor():
+def test_respaldo_recibe_solo_el_turno_de_dictado_y_exige_confirmar_el_valor():
     dicho = "Un momento, ahora sí: 612345678."
     dichos = iter(["quiero renovar el dni", "sí", "sí", "Ana García López",
                    "12345678Z", "sí", dicho, "sí"])
@@ -59,8 +59,8 @@ def test_nuextract_recibe_solo_el_turno_de_dictado_y_exige_confirmar_el_valor():
     pendiente = turno()
     inferir.assert_called_once_with(dicho, "telefono")
     assert pendiente["estado"] == "espera_confirmacion_dato"
-    assert "Teléfono" not in pendiente["campos_confirmados"]
-    assert "Teléfono" in turno()["campos_confirmados"]
+    assert "Teléfono*" not in pendiente["campos_confirmados"]
+    assert "Teléfono*" in turno()["campos_confirmados"]
     inferir.assert_called_once()
 
 
@@ -81,7 +81,8 @@ def test_formulario_clasifica_etiquetas_y_dicta_un_campo_fuera_del_banco_origina
     g.procesar(s, "Quiero renovar el DNI")
     formulario = g.procesar(s, "Sí")
     assert formulario.campos_formulario == ("Nacimiento*", "Talla de camiseta*", "Acepto las condiciones*", "Apellidos")
-    assert "obligatorios" in formulario.texto and "Nacimiento" in formulario.texto
+    assert "Nacimiento" not in formulario.texto and "Talla de camiseta" not in formulario.texto
+    assert "Apellidos" not in formulario.texto
     assert infiere.clasificar_campos.call_args.args[0] == ["Nacimiento", "Talla de camiseta"]
     infiere.assert_not_called()
     assert "fecha de nacimiento" in g.procesar(s, "Sí").texto
@@ -92,8 +93,9 @@ def test_formulario_clasifica_etiquetas_y_dicta_un_campo_fuera_del_banco_origina
     assert "Talla de camiseta" in g.procesar(s, "Sí").texto
     talla = g.procesar(s, "Quiero que ponga mediana")
     assert "mediana" in talla.texto and "Talla de camiseta*" not in talla.campos_confirmados
-    assert "Talla de camiseta*" in g.procesar(s, "Sí").campos_confirmados
-    assert "Acepto las condiciones" in g.procesar(s, "Saltar").texto
+    resumen = g.procesar(s, "Sí")
+    assert "Talla de camiseta*" in resumen.campos_confirmados
+    assert "Acepto las condiciones" in resumen.texto and "Apellidos" not in resumen.texto
 
 
 def test_el_registro_se_oculta_solo_mientras_se_dictan_datos_personales_y_cerrar_la_sesion_los_borra():
@@ -117,7 +119,7 @@ def test_el_registro_se_oculta_solo_mientras_se_dictan_datos_personales_y_cerrar
     assert turno("aceptar_actividad")["estado"] == "portal_localizado"
     assert turno("intencion_desconocida")["estado"] == "espera_dato"
     r = turno("intencion_desconocida")                                              # dicta el nombre
-    assert r["estado"] == "espera_dato" and r["campos_confirmados"] == ["Nombre completo"]
+    assert r["estado"] == "espera_dato" and r["campos_confirmados"] == ["Nombre completo*"]
     assert vistos == [False, False, True, True]
     assert c.delete(f"/api/sesiones/{sid}", headers=CABECERAS).status_code == 204
     assert c.post(f"/api/sesiones/{sid}/audio", headers=CABECERAS, content=b"x").status_code == 404
@@ -130,7 +132,7 @@ def test_formulario_municipal_devuelve_campos_y_prepara_borrador_en_la_app():
                                          "listado_municipal")
 
     beto = Beto()
-    dichos = iter(["quiero ir al circo", "sí", "Muéstrame la solicitud aquí", "sí", "Abre el formulario",
+    dichos = iter(["quiero ir al circo", "sí", "Muéstrame la solicitud aquí", "Abre el formulario",
                    "Quisiera saber qué información hace falta poner en la ficha", "Le el formulario",
                    "No veo la pantalla, ¿qué casillas salen?", "sí",
                    "Ana", "García", "borra mis datos"])
@@ -144,20 +146,19 @@ def test_formulario_municipal_devuelve_campos_y_prepara_borrador_en_la_app():
         return c.post(base + "/audio", headers=CABECERAS, content=b"x").json()["respuesta"]
 
     turno("solicitar_actividad")
-    assert turno("aceptar_actividad")["motivo"] == "listado_municipal"
-    confirmacion = turno("abrir_formulario")
+    confirmacion = turno("aceptar_actividad")
     assert confirmacion["motivo"] == "confirmar_apertura" and not confirmacion["apertura_municipal"]
-    apertura = turno()["apertura_municipal"]
+    apertura = turno("abrir_formulario")["apertura_municipal"]
     assert apertura
     assert turno("abrir_formulario")["motivo"] == "formulario_en_curso"
     campos = ["Nombre*", "Primer apellido*", "Nacionalidad*"]
-    cuerpo = {"apertura": apertura, "campos": campos}
+    cuerpo = {"apertura": apertura, "campos": [*campos, "Primer Apellido*", "primer apellido"]}
     ruta = base + "/formulario-municipal"
     assert c.post(ruta, json=cuerpo).status_code == 401
     resultado = c.post(ruta, headers=CABECERAS, json=cuerpo).json()
     assert resultado["campos_formulario"] == campos and resultado["url_portal"] is None
     assert "no se ha enviado nada" in resultado["texto"]
-    assert "Nombre, Primer apellido y Nacionalidad" in resultado["texto"]
+    assert all(c.rstrip("*") not in resultado["texto"] for c in campos)
     assert c.post(ruta, headers=CABECERAS, json=cuerpo).status_code == 409
     consulta = turno("consultar_campos_formulario")
     assert consulta["motivo"] == "consultar_campos_formulario" and "Nacionalidad" in consulta["texto"]
@@ -168,5 +169,6 @@ def test_formulario_municipal_devuelve_campos_y_prepara_borrador_en_la_app():
     borrador = turno()
     assert borrador["estado"] == "borrador_incompleto" and "obligatorio «Nacionalidad»" in borrador["texto"]
     assert borrador["campos_confirmados"] == ["Nombre*", "Primer apellido*"]
-    assert "Ana" not in str(borrador) and "García" not in str(borrador)
+    assert "Ana" not in borrador["texto"] and "García" not in borrador["texto"]
+    assert borrador["valores_confirmados"] == {"Nombre*": "Ana", "Primer apellido*": "García"}
     assert turno()["campos_confirmados"] == []
