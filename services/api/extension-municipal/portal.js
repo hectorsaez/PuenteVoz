@@ -87,6 +87,19 @@ function textoFicha(boton) {
   }
   return ficha.innerText;
 }
+// Datos de tarjeta: PuenteVoz no los lee, no los dicta y no los escribe. El pago lo hace la persona.
+const PAGO_CAMPO = /\b(?:tarjeta|numero de (?:la )?tarjeta|titular de la tarjeta|cvv2?|cvc2?|csc|caducidad|vencimiento|codigo de seguridad)\b/;
+const PAGO_PAGINA = /\b(?:pasarela de pago|pago con tarjeta|pago seguro|datos de (?:la )?tarjeta|introduzca (?:los datos de )?su tarjeta)\b/;
+function campoDePago(el, etiqueta = "") {
+  return /^cc-/.test(el.getAttribute?.("autocomplete") || "") || PAGO_CAMPO.test(normalizar(etiqueta));
+}
+function paginaDePago() {
+  if ([...document.querySelectorAll("input,select")].some(el => esVisible(el) &&
+      campoDePago(el, el.labels?.[0]?.innerText || el.getAttribute?.("aria-label") || el.getAttribute?.("placeholder") || ""))) return true;
+  return [...document.querySelectorAll("h1,h2,h3,legend")].some(el => esVisible(el) &&
+    PAGO_PAGINA.test(normalizar(el.innerText || el.textContent || "")));
+}
+
 function etiquetaDeCampo(el) {
   const referencias = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
   const local = el.closest?.(".ui-selectonemenu,.ui-selectonebutton,[id$=':panelccInputText'],.ui-field") ??
@@ -96,7 +109,7 @@ function etiquetaDeCampo(el) {
     local?.querySelector?.("label,.label")?.innerText || local?.innerText ||
     el.getAttribute("placeholder") || ({email: "Correo electrónico", tel: "Teléfono"})[el.type] || "";
   const etiqueta = texto.replace(/\s+/g, " ").trim().slice(0, 100);
-  if (!etiqueta || /\b(?:contrasena|captcha|localizador|usuario|iban)\b|^solicitante$/.test(
+  if (!etiqueta || campoDePago(el, etiqueta) || /\b(?:contrasena|captcha|localizador|usuario|iban)\b|^solicitante$/.test(
     normalizar(etiqueta.replace(/\*$/, "").trim()))) return "";
   return etiqueta;
 }

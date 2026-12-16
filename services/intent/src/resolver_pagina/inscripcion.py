@@ -43,7 +43,8 @@ class Control:
 @dataclass(frozen=True)
 class EstadoPortal:
     """Lo que hay en pantalla. `fase` resume el paso: ficha_no_encontrada, aviso, bloqueo,
-    sin_plazas, formulario, enviada, rechazada o error."""
+    sin_plazas, formulario, enviada, rechazada, pago o error. «pago»: la página pide datos de tarjeta;
+    ahí PuenteVoz se detiene y la persona sigue por su cuenta."""
     fase: str
     campos: tuple[tuple[str, str], ...] = ()
     controles: tuple[Control, ...] = ()
@@ -199,6 +200,8 @@ class SesionPortal:
             except Exception:  # navegación en curso
                 self._pagina.wait_for_timeout(300)
                 continue
+            if e.get("pago"):
+                return EstadoPortal("pago")
             if e["campos"]:
                 return self._leer_formulario(e)
             if e["bloqueo"]:
@@ -288,6 +291,8 @@ class SesionPortal:
                 r = self._evaluar("resultado")
             except Exception:
                 continue
+            if r.get("pago"):
+                return EstadoPortal("pago", localizador=r["localizador"])
             if r["exito"]:
                 return EstadoPortal("enviada", localizador=r["localizador"])
             ultimos = tuple(r["errores"])

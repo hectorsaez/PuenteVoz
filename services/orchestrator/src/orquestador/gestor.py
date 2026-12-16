@@ -392,6 +392,9 @@ CONFIRMACIONES_AVISO = CONFIRMACIONES_APERTURA | {"si acepto", "acepto"}
 # Inscripción desde el servidor: solo frases literales; ningún modelo concede estos permisos.
 TIPO_NIE = re.compile(r"\b(?:nie|soy extranjer[oa]|tarjeta de residencia|numero de extranjero)\b")
 TIPO_NIF = re.compile(r"\bnif\b")
+# PuenteVoz no maneja datos de tarjeta: al llegar al pago se detiene y la persona sigue por su cuenta.
+TEXTO_PAGO = ("Ahora la página pide el pago. Ese paso lo haces tú: yo no manejo datos de tarjeta "
+              "y no he pagado nada. Te muestro la página.")
 TIPO_DOCUMENTO = re.compile(r"\btipo (?:de )?(?:documento|identificacion|doc)\b|\bdocumento de identidad\b")
 CONFIRMACIONES_DECLARACION = {"si", "si es cierto", "es cierto", "si es verdad", "es verdad", "confirmo",
                               "si confirmo", "lo confirmo", "si lo confirmo", "si acepto", "acepto",
@@ -1401,6 +1404,8 @@ class Orquestador:
             s.estado = Estado.ESPERA_PREFERENCIA
             return self._responder(s, f"Lo siento, ya no quedan plazas en {nombre}. No se ha enviado nada. "
                                    "¿Quieres buscar otra actividad?", "sin_plazas")
+        if estado.fase == "pago":
+            return self._responder(s, TEXTO_PAGO, "pago_municipal", "mostrar_portal")
         if estado.fase == "bloqueo":
             que = "pide iniciar sesión" if estado.bloqueo == "identificacion" else "pide una verificación"
             return self._responder(s, f"La página del Ayuntamiento {que}, y eso no puedo hacerlo por ti. "
@@ -1532,6 +1537,9 @@ class Orquestador:
         # Tras pulsar «Enviar», los datos ya no hacen falta: se borran pase lo que pase.
         s.olvidar_datos()
         s.estado = Estado.INICIO
+        if estado.fase == "pago":
+            return self._responder(s, "He enviado tus datos. " + TEXTO_PAGO + " He borrado tus datos.",
+                                   "pago_municipal", "mostrar_portal")
         if estado.fase != "enviada":
             return self._responder(s, "No he podido confirmar si el Ayuntamiento ha recibido la solicitud. "
                                    "Antes de intentarlo otra vez, mira si te ha llegado un correo.",
