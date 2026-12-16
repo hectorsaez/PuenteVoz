@@ -58,6 +58,12 @@ class MensajeEscrito(BaseModel):
     revision: int | None = Field(default=None, ge=0, le=10**12)
 
 
+class EdicionBorrador(BaseModel):
+    etiqueta: Annotated[str, StringConstraints(min_length=1, max_length=101)]
+    valor: Annotated[str, StringConstraints(max_length=160)] = Field(repr=False)
+    revision: int = Field(ge=0, le=10**12)
+
+
 class _Almacen:
     """Sesiones en memoria con caducidad y bloqueo por sesión."""
 
@@ -273,6 +279,23 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
             resultado = {**respuesta.como_dict(), "revision": s.revision_dialogo}
         response.headers["Cache-Control"] = "no-store"
         return {"transcripcion": texto, "respuesta": resultado}
+
+    @app.put("/api/sesiones/{sesion_id}/borrador/campo", dependencies=[Depends(autorizar)])
+    def editar_campo(sesion_id: str, edicion: EdicionBorrador, response: Response):
+        s, cerrojo = almacen.obtener(sesion_id)
+        with cerrojo:
+            if edicion.revision != s.revision_dialogo or edicion.etiqueta not in gestor.campos_editables(s):
+                raise HTTPException(409, "El formulario cambió. Vuelve a abrir la casilla para editarla.")
+            marca = sensible.set(True)
+            try:
+                respuesta = gestor.editar_campo(s, edicion.etiqueta, " ".join(edicion.valor.split()))
+            except ValueError as error:
+                raise HTTPException(422, str(error), headers={"Cache-Control": "no-store"}) from None
+            finally:
+                sensible.reset(marca)
+            s.revision_dialogo += 1
+            response.headers["Cache-Control"] = "no-store"
+            return {**respuesta.como_dict(), "revision": s.revision_dialogo}
 
     if servir_web:
         app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

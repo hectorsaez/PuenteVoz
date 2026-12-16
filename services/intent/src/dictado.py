@@ -105,6 +105,65 @@ NOMBRES_LETRA = {
     "cu": "q", "erre": "r", "ere": "r", "ese": "s", "te": "t", "u": "u", "uve": "v", "ve": "v",
     "equis": "x", "ye": "y", "zeta": "z", "zeda": "z", "ceta": "z",
 }
+TIPO_VIA = re.compile(
+    r"^(?:(?:calle|callej[oó]n|avenida|avinguda|carrer|plaza|plaça|paseo|passeig|camino|camí|carretera|"
+    r"ronda|traves[ií]a|glorieta|bulevar|pasaje|partida|avda)(?!\w)\.?|c\s*/|av\.)\s*",
+    re.I,
+)
+PRESENTACION_DIRECCION = re.compile(
+    r"^(?:(?:mi\s+)?(?:direcci[oó]n(?:\s+postal)?|domicilio)\s*(?:(?:es|est[aá]\s+en)\s+|:\s*))?"
+    r"(?:(?:el|la)\s+)?", re.I,
+)
+MARCA_NUMERO_VIA = r"(?:n[uú]mero|n[uú]m\.?|n\s*\.?\s*[º°])"
+
+
+def numero_via(texto: str) -> str | None:
+    """Interpreta el número de portal sin extraer cifras de otros campos."""
+    limpio = re.sub(rf"^(?:(?:el|mi)\s+)?{MARCA_NUMERO_VIA}(?!\w)"
+                    r"(?:\s+(?:del portal|de la v[ií]a|de casa))?\s*(?:es\s+|:\s*)?",
+                    "", texto.strip(), flags=re.I)
+    if re.fullmatch(r"sin n[uú]mero|s\s*/\s*n", limpio, re.I):
+        return "S/N"
+    if literal := re.fullmatch(r"(\d{1,5})(?:\s*([a-z]|bis|ter))?", limpio, re.I):
+        return literal[1] + (literal[2] or "").upper()
+    if not re.fullmatch(r"[a-záéíóúüñ0-9\s]+", limpio, re.I):
+        return None
+    partes = normalizar(limpio).split()
+    if partes and (cifras := cifras_habladas(limpio)) and len(cifras) <= 5:
+        return cifras
+    if len(partes) >= 2:
+        sufijo = NOMBRES_LETRA.get(partes[-1], partes[-1])
+        fin_cifras = -2 if partes[-2] == "letra" else -1
+        cifras = cifras_habladas(" ".join(partes[:fin_cifras]))
+        if cifras and len(cifras) <= 5 and re.fullmatch(r"[a-z]|bis|ter", sufijo):
+            return cifras + sufijo.upper()
+    return None
+
+
+def direccion(texto: str, *, solo_via: bool = False) -> str | None:
+    """Conserva el domicilio y separa el número cuando hay una casilla propia."""
+    limpio = PRESENTACION_DIRECCION.sub("", texto.strip(), count=1)
+    tipo = TIPO_VIA.match(limpio)
+    if (not tipo or len(limpio) > 160
+            or not re.fullmatch(r"[\w\s.,ºª/’'\-]+", limpio, re.UNICODE)):
+        return None
+    nombre = limpio[tipo.end():]
+    separador = re.search(rf"(?:,\s*|\s+){MARCA_NUMERO_VIA}\s+|,\s*", nombre, re.I)
+    if separador:
+        resto = nombre[separador.end():]
+        parte_numero, coma, complementos = resto.partition(",")
+        if numero := numero_via(parte_numero):
+            via = limpio[:tipo.end() + separador.start()].rstrip(" ,")
+            return via if solo_via else f"{via}, {numero}{coma}{complementos}"
+    if solo_via:
+        portal = re.search(r"\s+(?:\d{1,5}(?:\s*(?:[a-z]|bis|ter))?|s/n|sin n[uú]mero)(?:,.*)?$", nombre, re.I)
+        if portal:
+            return limpio[:tipo.end() + portal.start()].rstrip(" ,")
+    if not re.search(r"[^\W_]", nombre) or normalizar(nombre) in {"de", "del", "de la", "de les"}:
+        return None
+    return limpio
+
+
 RELLENO_DOCUMENTO = frozenset({"letra", "con", "numero", "el", "la", "mi", "es", "dni", "nie", "nif",
                                "documento", "guion", "espacio", "final", "y", "termina", "en"})
 PASAPORTE = re.compile(r"\bpasaporte\b")

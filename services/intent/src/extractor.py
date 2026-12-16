@@ -20,7 +20,7 @@ INTENCIONES_ACTIVIDAD = {"solicitar_actividad", "proporcionar_preferencia"}
 INTENCIONES_DATOS = {"proporcionar_dato", "corregir_dato"}
 DATOS_ADMITIDOS = {
     "nombre", "apellidos", "primer_apellido", "segundo_apellido", "nombre_completo", "dni", "documento", "fecha_nacimiento", "edad",
-    "telefono", "email", "direccion", "codigo_postal", "localidad", "provincia",
+    "telefono", "email", "direccion", "direccion_via", "numero_via", "codigo_postal", "localidad", "provincia",
     "numero_plazas", "preferencia_contacto",
 }
 MESES = {m: i for i, m in enumerate(
@@ -241,10 +241,14 @@ class Extractor:
         if limpio_norm != patron:
             salto = len(patron) - len(limpio_norm)
             original = original[salto:]
-        rubro = clave(original)
+        texto_validacion = original
+        if campo in {"direccion", "direccion_via"}:
+            # La normalización de «3.º» produce una «o» suelta, que aquí es un ordinal.
+            texto_validacion = re.sub(r"(?<=\d)\s*\.?\s*[ºª°]", "", original)
+        rubro = clave(texto_validacion)
         # «o», «no»… delatan una respuesta ambigua en texto libre; en un documento o un correo
         # deletreado son letras sueltas («m o n i c a»), así que ahí no se aplica.
-        deletreable = campo in {"dni", "documento", "email"}
+        deletreable = campo in {"dni", "documento", "email", "numero_via"}
         if (not rubro or (not deletreable and re.search(r"\b(?:no|o|antes|anterior|otro|otra|"
                                                          r"prefiero no|no quiero)\b", rubro))
                 or rubro in {"si", "vale", "de acuerdo", "gracias", "correcto"}):
@@ -272,10 +276,10 @@ class Extractor:
             fecha = _fecha_literal(original)
             if fecha and referencia and referencia.year - 120 <= fecha.year <= referencia.year and fecha <= referencia:
                 valor = fecha.isoformat()
-        elif campo == "direccion":
-            if re.fullmatch(r"(?:calle|avenida|plaza|paseo|camino|c/|av\.)\s+.{2,100}\d[\w\s,ºª/.-]*",
-                            normalizar(original)):
-                valor = original
+        elif campo in {"direccion", "direccion_via"}:
+            valor = dictado.direccion(original, solo_via=campo == "direccion_via")
+        elif campo == "numero_via":
+            valor = dictado.numero_via(original)
         elif campo == "preferencia_contacto":
             canales = {"telefono": "telefono", "movil": "telefono",
                        "correo electronico": "email", "email": "email", "sms": "sms"}

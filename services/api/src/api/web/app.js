@@ -21,6 +21,7 @@ const cabeceras = (extra = {}) => {
 };
 
 let sesion = null, grabador = null, flujo = null, temporizador = null;
+let editorBorrador = null;
 let aperturaMunicipal = null;
 let generacionSesion = 0, revisionMostrada = 0, turnoPendiente = false, formularioDiferido = null;
 
@@ -182,6 +183,7 @@ async function nuevaConversacion() {
   cerrarApertura();
   $("borrador").hidden = true;
   $("campos").replaceChildren();
+  editorBorrador = null;
   if (sesion) api("/api/sesiones/" + sesion, { method: "DELETE" }).catch(() => {});
   callar(); chat.textContent = ""; sesion = null;
   try {
@@ -298,6 +300,72 @@ document.addEventListener("puentevoz-formulario", event => {
   if (Array.isArray(campos)) recibirFormulario(apertura, campos, fallo);
 });
 
+function editarCasilla(etiqueta, valor, botonEditar, acciones) {
+  if (!sesion || turnoPendiente || grabador?.state === "recording") return;
+  if (editorBorrador) {
+    editorBorrador.focus();
+    return;
+  }
+  const sesionOrigen = sesion, revision = revisionMostrada;
+  const form = document.createElement("form"), entrada = document.createElement("input");
+  const guardar = document.createElement("button"), cancelar = document.createElement("button");
+  const aviso = document.createElement("p"), error = document.createElement("p");
+  const nombre = etiqueta.replace(/\*$/, "").trim();
+  form.className = "editor-casilla";
+  entrada.type = "text";
+  entrada.maxLength = 160;
+  entrada.autocomplete = "off";
+  entrada.spellcheck = false;
+  entrada.value = valor;
+  entrada.setAttribute("aria-label", nombre);
+  entrada.setAttribute("aria-describedby", "ayuda-edicion-casilla");
+  aviso.id = "ayuda-edicion-casilla";
+  aviso.textContent = "Al guardar, autorizas usar este dato solo en esta conversación.";
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  guardar.type = "submit";
+  guardar.textContent = "Guardar";
+  cancelar.type = "button";
+  cancelar.textContent = "Cancelar";
+  form.append(entrada, guardar, cancelar, aviso, error);
+  botonEditar.hidden = true;
+  acciones.className = "casilla-abierta";
+  acciones.appendChild(form);
+  editorBorrador = entrada;
+  entrada.focus();
+  cancelar.addEventListener("click", () => {
+    form.remove();
+    acciones.className = "";
+    botonEditar.hidden = false;
+    editorBorrador = null;
+    botonEditar.focus();
+  });
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    if (sesion !== sesionOrigen || turnoPendiente || grabador?.state === "recording") return;
+    turnoPendiente = true;
+    ponerEstado("Guardando…", true);
+    entrada.disabled = guardar.disabled = cancelar.disabled = true;
+    error.hidden = true;
+    try {
+      const resultado = await api("/api/sesiones/" + sesionOrigen + "/borrador/campo", {
+        method: "PUT", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({etiqueta, valor: entrada.value, revision})
+      });
+      if (sesion === sesionOrigen && mostrarVigente(resultado)) $(botonEditar.id)?.focus();
+    } catch (e) {
+      if (sesion === sesionOrigen) {
+        error.textContent = e.message;
+        error.hidden = false;
+        entrada.disabled = guardar.disabled = cancelar.disabled = false;
+        entrada.focus();
+      }
+    } finally {
+      cerrarTurno(sesionOrigen, false);
+    }
+  });
+}
+
 function mostrarRespuesta(r) {
   if (r.motivo === "extension_no_disponible" && sesion) sessionStorage.setItem("pv_permiso_formulario", sesion);
   else sessionStorage.removeItem("pv_permiso_formulario");
@@ -317,9 +385,11 @@ function mostrarRespuesta(r) {
   }
   const campos = (r.campos_formulario || []).filter(etiqueta => etiqueta.endsWith("*"));
   const confirmados = new Set(r.campos_confirmados);
+  const editables = new Set(r.campos_editables);
   $("borrador").hidden = !campos.length;
   $("campos").replaceChildren();
-  for (const etiqueta of campos) {
+  editorBorrador = null;
+  for (const [indice, etiqueta] of campos.entries()) {
     const fila = document.createElement("div"), nombre = document.createElement("dt"), valor = document.createElement("dd");
     nombre.textContent = etiqueta;
     if (confirmados.has(etiqueta)) {
@@ -337,6 +407,17 @@ function mostrarRespuesta(r) {
       valor.textContent = "Sin preparar";
     }
     fila.append(nombre, valor);
+    if (editables.has(etiqueta)) {
+      const acciones = document.createElement("dd");
+      const editar = document.createElement("button");
+      editar.type = "button";
+      editar.id = "editar-casilla-" + indice;
+      editar.textContent = confirmados.has(etiqueta) ? "Editar" : "Escribir";
+      editar.setAttribute("aria-label", editar.textContent + " " + etiqueta.replace(/\*$/, "").trim());
+      editar.addEventListener("click", () => editarCasilla(etiqueta, r.valores_confirmados?.[etiqueta] ?? "", editar, acciones));
+      acciones.appendChild(editar);
+      fila.appendChild(acciones);
+    }
     $("campos").appendChild(fila);
   }
   if (r.siguiente_modulo !== "abrir_formulario_municipal") return;

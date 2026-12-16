@@ -126,6 +126,15 @@ main:focus-visible { outline-offset: -3px; }   /* se enfoca para desplazarse con
 .borrador dd.ok span { min-width: 0; }
 .borrador dd.ok svg { flex: none; width: 1.1em; height: 1.1em; color: var(--verde); fill: none; stroke: currentColor; stroke-width: 3;
                       stroke-linecap: round; stroke-linejoin: round; }
+.borrador button { min-height: 48px; padding: .35rem .7rem; border: 1px solid var(--borde-campo);
+                  border-radius: 10px; background: var(--panel); color: var(--accion-texto); font-weight: 600; }
+.borrador dd.casilla-abierta { flex-basis: 100%; }
+.editor-casilla { display: flex; flex-wrap: wrap; gap: .45rem; }
+.editor-casilla input { flex: 1 0 100%; min-width: 0; min-height: 48px; padding: .35rem .55rem;
+                       border: 1px solid var(--borde-campo); border-radius: 10px; background: var(--panel);
+                       color: var(--t-asistente); font: inherit; }
+.editor-casilla p { flex: 1 0 100%; margin: 0; color: var(--t-sec); font-size: .85em; }
+.editor-casilla p[role="alert"] { color: var(--rojo); font-weight: 600; }
 
 /* --- Pie: estado y botón de hablar ------------------------------------------------------------------ */
 footer { padding: .7rem 1rem calc(.8rem + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--borde); }

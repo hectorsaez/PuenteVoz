@@ -8,7 +8,8 @@ const codigo = readFileSync(path.join(__dirname, "../src/api/web/app.js"), "utf8
 test("la app pinta un borrador real desde los campos recibidos y no repite la apertura", async () => {
   function nodo() {
     const clases = new Set();
-    return {children: [], atributos: {}, append(...args) { this.children.push(...args); },
+    const listeners = new Map();
+    return {children: [], atributos: {}, listeners, append(...args) { this.children.push(...args); },
       appendChild(arg) { this.children.push(arg); }, replaceChildren() { this.children = []; },
       classList: {
         toggle(nombre, activada = !clases.has(nombre)) {
@@ -17,11 +18,11 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
           return activada;
         },
         contains(nombre) { return clases.has(nombre); }
-      }, addEventListener() {}, dataset: {}, style: {setProperty() {}},
+      }, addEventListener(tipo, fn) { listeners.set(tipo, fn); }, focus() {}, dataset: {}, style: {setProperty() {}},
       setAttribute(nombre, valor) { this.atributos[nombre] = valor; },
       querySelector() { return nodo(); }};
   }
-  const nodos = new Map(), escuchas = new Map(), eventos = [], posts = [];
+  const nodos = new Map(), escuchas = new Map(), eventos = [], posts = [], ediciones = [];
   const temporizadores = new Map();
   const memoriaSesion = new Map();
   let secuencia = 0;
@@ -45,6 +46,14 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
     fetch: async (url, opts) => ({ok: true, json: async () => {
       if (url === "/api/salud") return {voz: false};
       if (url === "/api/sesiones") return {sesion_id: "sesion-test", pregunta: "¿En qué puedo ayudarte?"};
+      if (url === "/api/sesiones/sesion-test/borrador/campo") {
+        assert.equal(opts.method, "PUT");
+        const edicion = JSON.parse(opts.body);
+        ediciones.push(edicion);
+        return {revision: edicion.revision + 1, texto: "Borrador guardado.",
+          campos_formulario: ["Domicilio*"], campos_editables: ["Domicilio*"],
+          campos_confirmados: ["Domicilio*"], valores_confirmados: {"Domicilio*": edicion.valor}};
+      }
       if (url === "/api/sesiones/sesion-test/reanudar-formulario") {
         assert.deepEqual(JSON.parse(opts.body), {extension_disponible: true});
         return {revision: 10, motivo: "listado_municipal", texto: "Ya puedes usar la extensión."};
@@ -101,6 +110,28 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
   vm.runInContext(`mostrarVigente({revision: 4, texto: "He borrado tus datos.",
     campos_formulario: ["Nombre*", "DNI*"], campos_confirmados: [], valores_confirmados: {}})`, ctx);
   assert.deepEqual(nodos.get("campos").children.map(fila => fila.children[1].textContent), ["Sin preparar", "Sin preparar"]);
+
+  vm.runInContext('mostrarVigente({revision: 5, texto: "Borrador", ' +
+    'campos_formulario: ["Domicilio*"], campos_editables: ["Domicilio*"]})', ctx);
+  let fila = nodos.get("campos").children[0];
+  assert.equal(fila.children[2].children[0].textContent, "Escribir");
+  fila.children[2].children[0].listeners.get("click")();
+  let editor = fila.children[2].children[1];
+  assert.equal(editor.children[0].value, "");
+  editor.children[0].value = "Calle de la Pau";
+  await editor.listeners.get("submit")({preventDefault() {}});
+  fila = nodos.get("campos").children[0];
+  assert.equal(fila.children[2].children[0].textContent, "Editar");
+  fila.children[2].children[0].listeners.get("click")();
+  editor = fila.children[2].children[1];
+  assert.equal(editor.children[0].value, "Calle de la Pau");
+  editor.children[0].value = "Avenida del Port";
+  await editor.listeners.get("submit")({preventDefault() {}});
+  assert.deepEqual(ediciones, [
+    {etiqueta: "Domicilio*", valor: "Calle de la Pau", revision: 5},
+    {etiqueta: "Domicilio*", valor: "Avenida del Port", revision: 6}
+  ]);
+  assert.equal(nodos.get("campos").children[0].children[1].children[0].textContent, "Avenida del Port");
 
   // Una revisión de formulario anterior al cambio de tema no vuelve al chat.
   vm.runInContext('mostrarVigente({revision: 9, motivo: "sin_oferta_disponible", texto: "Otra búsqueda"})', ctx);

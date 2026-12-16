@@ -26,7 +26,7 @@ from .lenguaje_dialogo import (AFIRMACION_AYUDA, CAMPOS_PREFERENCIA, CATEGORIA_A
 from .datos import AYUDA_DATO, AYUDA_INSISTENTE, CORREGIR_SIN_CAMPO, PETICION_CORREGIR, campo_dicho, parece_dato
 from .datos import (AUTORIZO, BORRAR_DATOS, CAMPOS_SOLICITUD, CONFIRMA_NOMBRE_COMPUESTO, ES_CORRECTO, LETRAS_EN_VOZ,
                     NO_CORRECTO, OFERTA_NO, OMITIR, dice_no, empieza_por_no, leer_en_voz)
-from .formularios import CODIGOS, TIPOS_DICTABLES, CampoPortal
+from .formularios import CODIGOS, TIPOS_DICTABLES, CampoPortal, codigos_formulario
 
 
 logger = logging.getLogger(__name__)
@@ -228,6 +228,7 @@ class Respuesta:
     aviso_autorizado: str | None = None
     valores_confirmados: dict[str, str] = field(default_factory=dict, repr=False)
     texto_voz: str | None = field(default=None, repr=False)
+    campos_editables: tuple[str, ...] = ()
 
     def como_dict(self) -> dict[str, Any]:
         dato = asdict(self)
@@ -558,8 +559,7 @@ class Orquestador:
     def crear_sesion() -> Sesion:
         return Sesion()
 
-    @staticmethod
-    def _responder(s: Sesion, texto: str, motivo: str | None = None,
+    def _responder(self, s: Sesion, texto: str, motivo: str | None = None,
                     siguiente: str | None = None, aviso_autorizado: str | None = None,
                     *, texto_usuario: str | None = None, detallado: bool = False,
                     ofrecer_datos: bool = False, texto_voz: str | None = None) -> Respuesta:
@@ -579,10 +579,9 @@ class Orquestador:
         s.texto_voz = texto_voz + oferta if texto_voz else None
         s.oferta_datos_pendiente = ofrecer_datos
         s.voz_lenta = False
-        return Orquestador._respuesta(s, motivo, siguiente, aviso_autorizado)
+        return self._respuesta(s, motivo, siguiente, aviso_autorizado)
 
-    @staticmethod
-    def _respuesta(s: Sesion, motivo: str | None, siguiente: str | None = None,
+    def _respuesta(self, s: Sesion, motivo: str | None, siguiente: str | None = None,
                    aviso_autorizado: str | None = None) -> Respuesta:
         confirmados = tuple(etiqueta for etiqueta in s.campos_formulario
                             if Orquestador._codigo_campo(s, etiqueta) in s.datos)
@@ -593,7 +592,8 @@ class Orquestador:
         url = None if ocultar_url else s.url_portal
         return Respuesta(s.id, s.estado, s.pregunta, s.propuesta, siguiente, motivo, url,
                          s.campos_formulario, s.apertura_municipal, confirmados, s.bloqueo_municipal,
-                         aviso_autorizado, valores_confirmados=valores, texto_voz=s.texto_voz)
+                         aviso_autorizado, valores_confirmados=valores, texto_voz=s.texto_voz,
+                         campos_editables=self.campos_editables(s))
 
     def _repetir(self, s: Sesion, *, despacio: bool) -> Respuesta:
         if s.confirmacion_aviso and not self._aviso_vigente(s):
@@ -1667,7 +1667,7 @@ class Orquestador:
                                        "envio_rechazado")
             return None
         if s.estado == Estado.DATOS_LISTOS and PETICION_ENVIO.fullmatch(literal):
-            return self._pedir_confirmacion_envio(s)
+            return self._preparar_envio(s)
         return None
 
     def _extraer_filtros(self, s: Sesion, texto: str, pred: Prediccion,
@@ -1715,6 +1715,31 @@ class Orquestador:
 
     # --- recogida de datos personales (solo en memoria; ver datos.py) -----------------------
 
+    def campos_editables(self, s: Sesion) -> tuple[str, ...]:
+        if (not self.recoger_datos or s.apertura_municipal or s.listado_municipal
+                or s.estado not in {Estado.PORTAL_LOCALIZADO} | ESTADOS_DATOS | ESTADOS_BORRADOR_FINALIZADO):
+            return ()
+        return tuple(etiqueta for etiqueta in s.campos_formulario
+                     if CampoPortal.leer(etiqueta).obligatorio and s.mapa_campos.get(etiqueta))
+
+    def editar_campo(self, s: Sesion, etiqueta: str, texto: str) -> Respuesta:
+        """Guarda el dato escrito en memoria y deja pendiente cualquier envío."""
+        campo = s.mapa_campos[etiqueta]
+        if texto:
+            valor, motivo = self._extraer_dato_motivo(s, campo, texto, escrito=True)
+            if valor is None:
+                raise ValueError(self._ayuda_dato(s, campo, texto, motivo, escrito=True))
+            s.datos[campo] = valor
+        else:
+            s.datos.pop(campo, None)
+        s.dato_pendiente = None
+        s.campos_pendientes.clear()
+        s.omitidos.clear()
+        s.eligiendo_correccion = s.confirmacion_envio = s.confirmacion_declaracion = False
+        s.declaraciones_pendientes.clear()
+        s.declaraciones_aceptadas.clear()
+        return self._resumir_borrador(s, preparar_portal=False)
+
     def _registrar_campos(self, s: Sesion, campos: tuple[str | tuple[str, str], ...]) -> None:
         unicos = {}
         for entrada in campos:
@@ -1726,7 +1751,9 @@ class Orquestador:
         s.campos_formulario = tuple(c.rotulo for c in unicos.values())
         s.mapa_campos.clear()
         s.campos_extra.clear()
-        pendientes = [c.etiqueta for c in unicos.values() if c.obligatorio and c.admite_dictado and c.codigo is None]
+        codigos = codigos_formulario(list(unicos.values()))
+        pendientes = [c.etiqueta for c in unicos.values()
+                      if c.obligatorio and c.admite_dictado and codigos[c.rotulo] is None]
         clasificar = getattr(self.extractor, "clasificar_campos", None)
         try:
             sugerencias = clasificar(pendientes, CODIGOS) if clasificar and pendientes else {}
@@ -1734,7 +1761,7 @@ class Orquestador:
             logger.warning("Falló el reconocimiento de campos del formulario (%s).", type(error).__name__)
             sugerencias = {}
         for indice, campo in enumerate(unicos.values()):
-            codigo = campo.codigo
+            codigo = codigos[campo.rotulo]
             if codigo is None and campo.admite_dictado:
                 sugerido = sugerencias.get(campo.etiqueta)
                 if sugerido in CODIGOS:
@@ -1806,19 +1833,26 @@ class Orquestador:
         return any(CampoPortal.leer(e).obligatorio and self._codigo_campo(s, e) == campo
                    for e in s.campos_formulario)
 
-    def _resumir_borrador(self, s: Sesion) -> Respuesta:
+    def _resumir_borrador(self, s: Sesion, *, preparar_portal: bool = True) -> Respuesta:
         obligatorios = [CampoPortal.leer(etiqueta).etiqueta for etiqueta in s.campos_formulario
                         if CampoPortal.leer(etiqueta).obligatorio and not self._etiqueta_cubierta(s, etiqueta)]
-        if obligatorios and s.portal_servidor is not None:
+        if obligatorios and preparar_portal and s.portal_servidor is not None:
             return self._reclamar_obligatorio(s, obligatorios[0])
         if obligatorios:
             s.estado = Estado.BORRADOR_INCOMPLETO
+            if not preparar_portal:
+                return self._responder(s, "Borrador guardado. Puedes seguir completándolo aquí.", "borrador_incompleto")
             detalle = ", ".join(f"«{campo}»" for campo in obligatorios)
             falta = "Falta el campo obligatorio" if len(obligatorios) == 1 else "Faltan los campos obligatorios"
             return self._responder(s, f"{falta} {detalle}. Puedes revisar el borrador aquí. "
                                    "No se ha enviado nada.", "borrador_incompleto",
                                    ofrecer_datos=self._puede_recoger_datos(s))
         s.estado = Estado.DATOS_LISTOS
+        if not preparar_portal:
+            texto = "Borrador guardado."
+            if s.portal_servidor is not None:
+                texto += " Para revisar el envío, di «envíala»."
+            return self._responder(s, texto, "datos_listos")
         if s.portal_servidor is not None:
             return self._preparar_envio(s)
         recogidos = [self._campo(s, codigo)[3] for codigo in s.datos]
@@ -2153,6 +2187,10 @@ class Orquestador:
 
     def _ayuda_dato(self, s: Sesion, campo: str, entrada: str, motivo: str | None, *, escrito: bool) -> str:
         """Una frase que dice qué ha fallado y cómo decirlo, en lugar de un «no te he entendido»."""
+        if campo == "direccion_via":
+            return "Dime el tipo y el nombre de la vía, por ejemplo, «calle de la Paz». El número va aparte."
+        if campo == "numero_via":
+            return "Dime solo el número del portal, por ejemplo, «12» o «12 B»."
         if escrito and campo in {"dni", "documento"}:
             if motivo == "documento_letra_no_coincide":
                 from dictado import letra_final_documento
