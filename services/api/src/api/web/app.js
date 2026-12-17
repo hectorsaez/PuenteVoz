@@ -21,6 +21,8 @@ const cabeceras = (extra = {}) => {
 };
 
 let sesion = null, grabador = null, flujo = null, temporizador = null;
+let solicitandoMicrofono = false;
+let editorBorrador = null;
 let aperturaMunicipal = null;
 let generacionSesion = 0, revisionMostrada = 0, turnoPendiente = false, formularioDiferido = null;
 
@@ -83,7 +85,9 @@ function burbuja(texto, clase, enlace, etiqueta = "Abrir la página encontrada")
   chat.appendChild(d); bajarConversacion();
 }
 const ponerEstado = (t, ocupado = false) => {
-  estado.textContent = t; boton.disabled = ocupado; $("enviar-texto").disabled = ocupado;
+  estado.textContent = t;
+  boton.disabled = ocupado && grabador?.state !== "recording";
+  $("enviar-texto").disabled = ocupado;
 };
 
 // --- Tema claro/oscuro y tamaño de letra (como en la app Android) ---
@@ -182,6 +186,7 @@ async function nuevaConversacion() {
   cerrarApertura();
   $("borrador").hidden = true;
   $("campos").replaceChildren();
+  editorBorrador = null;
   if (sesion) api("/api/sesiones/" + sesion, { method: "DELETE" }).catch(() => {});
   callar(); chat.textContent = ""; sesion = null;
   try {
@@ -191,7 +196,6 @@ async function nuevaConversacion() {
       return;
     }
     sesion = d.sesion_id; ponerConexion(true); burbuja(d.pregunta, "sistema"); ponerEstado(AYUDA_INICIO);
-    mostrarRotuloHablar(true);
   } catch (e) {
     if (generacion === generacionSesion) {
       ponerConexion(false); burbuja(e.message, "error"); ponerEstado("Sin conexión con el servidor", true);
@@ -298,14 +302,142 @@ document.addEventListener("puentevoz-formulario", event => {
   if (Array.isArray(campos)) recibirFormulario(apertura, campos, fallo);
 });
 
+function editarCasilla(etiqueta, valor, botonEditar, acciones) {
+  if (!sesion || turnoPendiente || grabador?.state === "recording") return;
+  if (editorBorrador) {
+    editorBorrador.entrada.focus();
+    return;
+  }
+  const sesionOrigen = sesion, revision = revisionMostrada;
+  const form = document.createElement("form"), entrada = document.createElement("input");
+  const guardar = document.createElement("button"), cancelar = document.createElement("button");
+  const estadoDictado = document.createElement("p");
+  const aviso = document.createElement("p"), error = document.createElement("p");
+  const nombre = etiqueta.replace(/\*$/, "").trim();
+  const vigente = () => sesion === sesionOrigen && editorBorrador?.entrada === entrada;
+  let dictando = false;
+  form.className = "editor-casilla";
+  entrada.type = "text";
+  entrada.maxLength = 160;
+  entrada.autocomplete = "off";
+  entrada.spellcheck = false;
+  entrada.value = valor;
+  entrada.setAttribute("aria-label", nombre);
+  entrada.setAttribute("aria-describedby", "ayuda-edicion-casilla");
+  aviso.id = "ayuda-edicion-casilla";
+  aviso.textContent = "Puedes dictar este dato con el botón de hablar. Al guardar, autorizas usarlo solo en esta conversación.";
+  estadoDictado.setAttribute("role", "status");
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  guardar.type = "submit";
+  guardar.textContent = "Guardar";
+  cancelar.type = "button";
+  cancelar.textContent = "Cancelar";
+  form.append(entrada, guardar, cancelar, aviso, estadoDictado, error);
+  botonEditar.hidden = true;
+  acciones.appendChild(form);
+  editorBorrador = {entrada, iniciarDictado};
+  entrada.focus();
+  cancelar.addEventListener("click", () => {
+    if (dictando && grabador?.state === "recording") {
+      grabador.onstop = null;
+      parar();
+    }
+    form.remove();
+    botonEditar.hidden = false;
+    editorBorrador = null;
+    if (dictando) cerrarTurno(sesionOrigen, false);
+    botonEditar.focus();
+  });
+  function terminarDictado() {
+    dictando = false;
+    guardar.disabled = entrada.disabled = false;
+    cerrarTurno(sesionOrigen, false);
+  }
+  async function mostrarDictado(audio) {
+    if (!vigente()) return;
+    ponerEstado("", true);
+    estadoDictado.textContent = "Preparando el texto…";
+    try {
+      const wav = await aWav(audio);
+      if (!vigente()) return;
+      const consulta = new URLSearchParams({etiqueta, revision: String(revision)});
+      const resultado = await api("/api/sesiones/" + sesionOrigen + "/borrador/dictado?" + consulta, {
+        method: "POST", headers: {"Content-Type": "audio/wav"}, body: wav
+      });
+      if (!vigente()) return;
+      entrada.value = resultado.valor;
+      estadoDictado.textContent = "Revisa el texto y pulsa Guardar.";
+    } catch (e) {
+      if (!vigente()) return;
+      estadoDictado.textContent = "";
+      error.textContent = e.message;
+      error.hidden = false;
+    } finally {
+      if (vigente()) {
+        terminarDictado();
+        entrada.focus();
+      }
+    }
+  }
+  async function iniciarDictado() {
+    if (!vigente() || turnoPendiente || solicitandoMicrofono) return;
+    callar();
+    dictando = turnoPendiente = true;
+    error.hidden = true;
+    entrada.disabled = guardar.disabled = true;
+    ponerEstado("", true);
+    estadoDictado.textContent = "Activando el micrófono…";
+    try {
+      if (!await grabar(mostrarDictado, vigente)) return;
+      if (!vigente()) return;
+      ponerEstado("", true);
+      estadoDictado.textContent = "Te escucho. Pulsa Terminar cuando acabes.";
+    } catch (_) {
+      if (!vigente()) return;
+      terminarDictado();
+      estadoDictado.textContent = "";
+      error.textContent = avisoMicrofono();
+      error.hidden = false;
+      entrada.focus();
+    }
+  }
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    if (sesion !== sesionOrigen || turnoPendiente || grabador?.state === "recording") return;
+    turnoPendiente = true;
+    ponerEstado("Guardando…", true);
+    entrada.disabled = guardar.disabled = cancelar.disabled = true;
+    error.hidden = true;
+    try {
+      const resultado = await api("/api/sesiones/" + sesionOrigen + "/borrador/campo", {
+        method: "PUT", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({etiqueta, valor: entrada.value, revision})
+      });
+      if (sesion === sesionOrigen && mostrarVigente(resultado)) $(botonEditar.id)?.focus();
+    } catch (e) {
+      if (sesion === sesionOrigen) {
+        error.textContent = e.message;
+        error.hidden = false;
+        entrada.disabled = guardar.disabled = cancelar.disabled = false;
+        entrada.focus();
+      }
+    } finally {
+      cerrarTurno(sesionOrigen, false);
+    }
+  });
+}
+
 function mostrarRespuesta(r) {
   if (r.motivo === "extension_no_disponible" && sesion) sessionStorage.setItem("pv_permiso_formulario", sesion);
   else sessionStorage.removeItem("pv_permiso_formulario");
   const prueba = r.url_portal?.startsWith("https://saludaalsol.com/clases");
   const municipal = ["listado_municipal", "confirmar_apertura", "extension_no_disponible",
     "portal_sin_respuesta", "campos_no_verificados"].includes(r.motivo) || r.apertura_municipal;
-  const etiquetaPortal = r.motivo === "formulario_verificado" ? "Consultar la fuente" : undefined;
-  burbuja(r.texto, "sistema", municipal ? null : r.url_portal, etiquetaPortal);
+  const consultaManual = municipal && r.siguiente_modulo === "mostrar_portal";
+  const etiquetaPortal = r.motivo === "formulario_verificado" ? "Consultar la fuente" :
+    consultaManual ? "Consultar la página oficial" : undefined;
+  burbuja(r.texto, "sistema", municipal && !consultaManual ? null : r.url_portal, etiquetaPortal);
   if (aperturaMunicipal && !r.apertura_municipal) cerrarApertura();
   const bloqueado = Boolean(r.bloqueo_municipal && aperturaMunicipal?.apertura === r.apertura_municipal);
   $("revisar-portal").hidden = !bloqueado;
@@ -317,12 +449,16 @@ function mostrarRespuesta(r) {
   }
   const campos = (r.campos_formulario || []).filter(etiqueta => etiqueta.endsWith("*"));
   const confirmados = new Set(r.campos_confirmados);
+  const editables = new Set(r.campos_editables);
   $("borrador").hidden = !campos.length;
   $("campos").replaceChildren();
-  for (const etiqueta of campos) {
-    const fila = document.createElement("div"), nombre = document.createElement("dt"), valor = document.createElement("dd");
+  editorBorrador = null;
+  for (const [indice, etiqueta] of campos.entries()) {
+    const editable = editables.has(etiqueta), confirmado = confirmados.has(etiqueta);
+    const fila = document.createElement("div"), nombre = document.createElement("dt");
+    const valor = document.createElement(editable ? "span" : "dd");
     nombre.textContent = etiqueta;
-    if (confirmados.has(etiqueta)) {
+    if (confirmado) {
       valor.className = "ok";
       const dato = document.createElement("span");
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -336,7 +472,27 @@ function mostrarRespuesta(r) {
     } else {
       valor.textContent = "Sin preparar";
     }
-    fila.append(nombre, valor);
+    fila.appendChild(nombre);
+    if (editable) {
+      const acciones = document.createElement("dd");
+      acciones.className = "acciones-casilla";
+      const editar = document.createElement("button");
+      const rotulo = document.createElement("span");
+      const dato = r.valores_confirmados?.[etiqueta] ?? "";
+      const accion = confirmado ? "Editar" : "Escribir";
+      editar.type = "button";
+      editar.id = "editar-casilla-" + indice;
+      editar.className = "editar-casilla";
+      rotulo.textContent = accion;
+      editar.setAttribute("aria-label", accion + " " + etiqueta.replace(/\*$/, "").trim() +
+        (confirmado ? (dato ? ", " + dato + ", confirmado" : ", confirmado") : ""));
+      editar.append(valor, rotulo);
+      editar.addEventListener("click", () => editarCasilla(etiqueta, dato, editar, acciones));
+      acciones.appendChild(editar);
+      fila.appendChild(acciones);
+    } else {
+      fila.appendChild(valor);
+    }
     $("campos").appendChild(fila);
   }
   if (r.siguiente_modulo !== "abrir_formulario_municipal") return;
@@ -374,49 +530,66 @@ async function aWav(blob) {
   return new Blob([out], { type: "audio/wav" });
 }
 
-async function empezar() {
-  desbloquearAudio();  // gesto del usuario: permite reproducir la respuesta después
-  callar();            // la voz del asistente no debe entrar en la grabación
-  if (!sesion) return nuevaConversacion();
-  const sesionOrigen = sesion, revisionAlGrabar = revisionMostrada;
+function avisoMicrofono() {
+  return window.isSecureContext
+    ? "No puedo usar el micrófono. Revisa su permiso o usa el teclado."
+    : "Abre PuenteVoz en una página segura para dictar. También puedes usar el teclado.";
+}
+
+async function grabar(alTerminar, vigente) {
+  solicitandoMicrofono = true;
   let flujoOrigen;
   try {
     flujoOrigen = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
-  } catch (e) {
-    if (sesion === sesionOrigen) {
-      const seguro = window.isSecureContext;
-      burbuja(seguro ? "No tengo permiso para usar el micrófono. Actívalo en los ajustes del navegador."
-                     : "El navegador solo permite el micrófono en páginas HTTPS. Abre la dirección https:// del servidor.", "error");
-    }
+    if (!vigente()) return false;
+    const trozos = [], grabacion = new MediaRecorder(flujoOrigen);
+    grabacion.ondataavailable = ev => ev.data.size && trozos.push(ev.data);
+    grabacion.onstop = () => alTerminar(new Blob(trozos, { type: grabacion.mimeType }));
+    grabacion.start();
+    grabador = grabacion;
+    flujo = flujoOrigen;
+    mostrarGrabacion(true);
+    temporizador = setTimeout(parar, MAX_SEGUNDOS * 1000);
+    return true;
+  } finally {
+    solicitandoMicrofono = false;
+    if (flujoOrigen && flujo !== flujoOrigen) flujoOrigen.getTracks().forEach(t => t.stop());
+  }
+}
+
+async function empezar() {
+  if (turnoPendiente || solicitandoMicrofono) return;
+  desbloquearAudio();  // gesto del usuario: permite reproducir la respuesta después
+  callar();
+  if (!sesion) return nuevaConversacion();
+  const sesionOrigen = sesion, revisionAlGrabar = revisionMostrada;
+  try {
+    if (!await grabar(audio => enviar(sesionOrigen, audio, revisionAlGrabar),
+                      () => sesion === sesionOrigen && !turnoPendiente)) return;
+  } catch (_) {
+    if (sesion === sesionOrigen) burbuja(avisoMicrofono(), "error");
     return;
   }
-  if (sesion !== sesionOrigen || turnoPendiente) {
-    flujoOrigen.getTracks().forEach(t => t.stop());
-    return;
-  }
-  flujo = flujoOrigen;
-  const trozos = [], grabacion = new MediaRecorder(flujo);
-  grabador = grabacion;
-  grabacion.ondataavailable = ev => ev.data.size && trozos.push(ev.data);
-  grabacion.onstop = () => enviar(sesionOrigen, new Blob(trozos, { type: grabacion.mimeType }), revisionAlGrabar);
-  grabacion.start();
   turnoPendiente = true;
-  boton.classList.add("grabando"); mostrarRotuloHablar(false);
-  $("hablar-icono").setAttribute("href", "#i-parar"); boton.setAttribute("aria-label", "Pulsa para terminar");
   ponerEstado("Te escucho. Pulsa otra vez cuando termines.");
-  temporizador = setTimeout(parar, MAX_SEGUNDOS * 1000);
 }
 
 function parar() {
   clearTimeout(temporizador);
   if (grabador && grabador.state !== "inactive") grabador.stop();
   flujo && flujo.getTracks().forEach(t => t.stop());
-  boton.classList.remove("grabando");
-  $("hablar-icono").setAttribute("href", "#i-micro"); boton.setAttribute("aria-label", "Pulsa para hablar");
+  flujo = null;
+  mostrarGrabacion(false);
 }
 
-// Al empezar cada conversación el botón dice «Pulsa para hablar»; tras usarlo, solo el micrófono.
-function mostrarRotuloHablar(visible) { boton.classList.toggle("con-texto", visible); }
+function mostrarGrabacion(activa) {
+  const rotulo = activa ? "Terminar" : "Pulsa para hablar";
+  boton.classList.toggle("grabando", activa);
+  $("teclado").disabled = activa;
+  $("hablar-icono").setAttribute("href", activa ? "#i-parar" : "#i-micro");
+  $("hablar-texto").textContent = rotulo;
+  boton.setAttribute("aria-label", rotulo);
+}
 
 async function enviar(sesionOrigen, audio, revisionAlGrabar) {
   if (!sesionOrigen || sesion !== sesionOrigen) return;
@@ -454,14 +627,19 @@ function cerrarTurno(sesionOrigen, debeHablar) {
 const formEscribir = $("escribir"), mensaje = $("mensaje"), botonTeclado = $("teclado");
 
 function abrirTeclado(abrir) {
+  if (grabador?.state === "recording" || solicitandoMicrofono) return;
   formEscribir.hidden = !abrir;
+  boton.hidden = abrir;
+  $("zona-entrada").dataset.modo = abrir ? "teclado" : "voz";
   botonTeclado.setAttribute("aria-expanded", String(abrir));
-  botonTeclado.setAttribute("aria-label", abrir ? "Cerrar la casilla para escribir" : "Escribir con el teclado");
+  botonTeclado.setAttribute("aria-label", abrir ? "Volver al modo de voz" : "Escribir con el teclado");
+  $("teclado-texto").textContent = abrir ? "Voz" : "Escribir";
+  $("teclado-icono").setAttribute("href", abrir ? "#i-micro" : "#i-teclado");
   if (abrir) {
     mensaje.focus();
     bajarConversacion();
   } else {
-    botonTeclado.focus();
+    boton.focus();
   }
 }
 
@@ -494,7 +672,6 @@ async function enviarTexto(sesionOrigen, texto, revision) {
 }
 
 botonTeclado.addEventListener("click", () => { desbloquearAudio(); abrirTeclado(formEscribir.hidden); });
-$("cerrar-teclado").addEventListener("click", () => abrirTeclado(false));
 mensaje.addEventListener("input", ajustarAltura);
 mensaje.addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); formEscribir.requestSubmit(); }
@@ -510,7 +687,10 @@ formEscribir.addEventListener("submit", async e => {
   if (sesion) enviarTexto(sesion, texto, revisionMostrada);
 });
 
-boton.addEventListener("click", () => (grabador && grabador.state === "recording") ? parar() : empezar());
+boton.addEventListener("click", () => {
+  if (grabador?.state === "recording") return parar();
+  return editorBorrador ? editorBorrador.iniciarDictado() : empezar();
+});
 $("nueva").addEventListener("click", nuevaConversacion);
 $("revisar-portal").addEventListener("click", () => enfocarPortal(aperturaMunicipal?.apertura));
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});

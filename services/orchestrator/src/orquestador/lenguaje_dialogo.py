@@ -73,6 +73,9 @@ INTRO_DETALLE = (
     rf"(?:{REFERENTE_ACTIVIDAD} )?"
 )
 FIN_DETALLE = rf"(?: {REFERENTE_ACTIVIDAD})?"
+PREGUNTA_DESCRIPCION = re.compile(
+    INTRO_DETALLE + r"(?:en que consiste|de que (?:va|trata)|que se hace)" + FIN_DETALLE
+)
 PREGUNTA_LUGAR = re.compile(
     INTRO_DETALLE + r"(?:donde (?:es|queda|esta|se hace|se celebra|se realiza)|"
     r"(?:en )?que (?:centro|lugar|calle)(?: es| se celebra)?|cual es la direccion)" + FIN_DETALLE

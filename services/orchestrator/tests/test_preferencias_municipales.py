@@ -55,14 +55,16 @@ def test_yoga_cerrado_responde_sin_pedir_zona_ni_presentarlo_como_abierto():
     assert not s.preferencia_pendiente
 
 
-def test_circo_directo_da_direccion_y_hora_del_catalogo_sin_preguntar_por_centro():
+def test_circo_directo_presenta_el_tema_y_la_fecha_y_conserva_la_ficha():
     g = sistema(cargar_catalogo(CATALOGO))
     s = g.crear_sesion()
     r = g.procesar(s, "Quiero ir al circo")
     assert r.estado == Estado.ESPERA_ACEPTACION and r.propuesta is not None
-    assert "Pío Baroja, 82" in r.texto and "16:30" in r.texto
-    assert "hasta el 17 de diciembre" in r.texto
-    assert r.como_dict()["propuesta"]["direccion"] == r.propuesta.direccion
+    assert "circo Wonderland" in r.texto and "28 de diciembre" in r.texto
+    assert all(t not in r.texto for t in ("Pío Baroja, 82", "16:30", "17 de diciembre"))
+    assert "Pío Baroja, 82" in r.como_dict()["propuesta"]["direccion"]
+    assert "16:30" in g.procesar(s, "¿A qué hora es?").texto
+    assert "hasta el 17 de diciembre" in g.procesar(s, "¿Hasta cuándo me puedo apuntar?").texto
 
 
 def test_proveedores_privados_entran_solo_para_peticiones_relacionadas():
@@ -77,6 +79,17 @@ def test_proveedores_privados_entran_solo_para_peticiones_relacionadas():
     reserva = ampliado.buscar("quiero reservar una clase de pádel", filtros, set())
     assert reserva.motivo == "reserva_externa" and reserva.propuesta is None
     assert reserva.url_informacion == "https://www.padelalborayaindoor.com/classbooking/"
+
+
+def test_yoga_en_manises_nombra_al_centro_privado():
+    actividades = cargar_catalogo(CATALOGO)
+    actividades.extend(cargar_catalogo(CATALOGO.with_name("catalogo_formularios_privados.json")))
+    g = sistema(actividades)
+
+    r = g.procesar(g.crear_sesion(), "Quiero hacer yoga en Manises")
+
+    assert r.propuesta.entidad == "Saluda al Sol"
+    assert r.texto == r.texto_voz == "Te propongo Clase de prueba de yoga en Saluda al Sol. ¿Te interesa?"
 
 
 def yoga_abierto():
@@ -102,8 +115,10 @@ def test_codigo_postal_y_turno_eligen_la_oferta_y_muestran_sus_datos():
     oferta = g.procesar(s, "Quiero ir por la tarde")
     assert s.filtros == {"codigo_postal": "46020", "horario": "tarde"}
     assert oferta.propuesta.id == "yoga_por_la_tarde"
-    assert all(t in oferta.texto for t in ("Benimaclet", "Emili Baró", "17:00", "gratis", "Sesión de yoga en grupo"))
-    assert g.procesar(s, "¿A qué hora es?").motivo == "detalle_actividad"
+    assert "14 de diciembre" in oferta.texto
+    assert all(t not in oferta.texto for t in ("Emili Baró", "17:00", "gratis", "Sesión de yoga en grupo"))
+    assert "17:00" in g.procesar(s, "¿A qué hora es?").texto
+    assert "Es gratis" in g.procesar(s, "¿Cuánto cuesta?").texto
     lugar = g.procesar(s, "¿Dónde es?")
     assert "Emili Baró" in lugar.texto and lugar.estado == Estado.ESPERA_ACEPTACION
 
@@ -218,7 +233,7 @@ def test_cultura_es_una_categoria_y_solo_recomienda_ofertas_abiertas_compatibles
 
     oferta = g.procesar(s, "Cualquier zona")
     assert oferta.estado == Estado.ESPERA_ACEPTACION and oferta.propuesta.tipo == "circo_navidad"
-    assert "Pío Baroja, 82" in oferta.texto
+    assert "28 de diciembre" in oferta.texto
     assert s.filtros == {"categoria_actividad": "cultura"}
     assert g.procesar(s, "No").motivo == "sin_oferta_categoria"
 
@@ -459,10 +474,11 @@ def test_una_visita_da_el_destino_y_distingue_el_centro_asociado():
     g = sistema(catalogo)
     s = g.crear_sesion()
     propuesta = g.procesar(s, "Cultura en Benimaclet")
-    assert "Es en Peñíscola" in propuesta.texto
-    assert "Lo organiza el centro Benimaclet" in propuesta.texto
+    assert "Visita cultural a Peñíscola" in propuesta.texto
+    assert "28 de diciembre" in propuesta.texto and "Benimaclet" not in propuesta.texto
     assert "Benimaclet" not in s.texto_voz  # por voz no se confunde el centro con el lugar de la visita
-    assert g.procesar(s, "¿Dónde es?").propuesta.destino == "Peñíscola"
+    detalle = g.procesar(s, "¿Dónde es?")
+    assert "Es en Peñíscola" in detalle.texto and "Lo organiza el centro Benimaclet" in detalle.texto
 
 
 def test_dos_eventos_fuera_de_los_centros_pueden_distinguirse_por_zona():

@@ -60,34 +60,29 @@
     <h2 id="titulo-borrador">Borrador de inscripción</h2>
     <dl id="campos"></dl>
   </section>
-  <footer>
+  <footer id="zona-entrada">
     <p id="estado" role="status"></p>
     <button id="revisar-portal" type="button" hidden>Ver la página del Ayuntamiento</button>
-    <!-- Escribir en lugar de hablar: aparece al pulsar «Escribir», junto al botón de hablar. -->
-    <form id="escribir" class="escribir" hidden>
-      <label for="mensaje">Escribe tu mensaje</label>
-      <textarea id="mensaje" rows="2" maxlength="500" enterkeyhint="send" autocomplete="off"
-                autocapitalize="sentences" spellcheck="true" aria-describedby="ayuda-mensaje"
-                placeholder="Por ejemplo: quiero hacer yoga"></textarea>
-      <p id="ayuda-mensaje" class="ayuda">Pulsa «Enviar» o la tecla Intro cuando termines.</p>
-      <div class="botones-escribir">
-        <button id="cerrar-teclado" type="button" class="secundario">
-          <svg class="icono" aria-hidden="true"><use href="#i-cerrar"/></svg><span>Cerrar</span></button>
-        <button id="enviar-texto" type="submit" class="primario">
-          <svg class="icono" aria-hidden="true"><use href="#i-enviar"/></svg><span>Enviar</span></button>
-      </div>
-    </form>
     <div class="controles">
       <button id="teclado" type="button" aria-expanded="false" aria-controls="escribir"
               aria-label="Escribir con el teclado">
-        <svg class="icono-teclado" aria-hidden="true"><use href="#i-teclado"/></svg>
-        <span>Escribir</span>
+        <svg class="icono-teclado" aria-hidden="true"><use id="teclado-icono" href="#i-teclado"/></svg>
+        <span id="teclado-texto">Escribir</span>
       </button>
-      <button id="hablar" class="con-texto" type="button" aria-label="Pulsa para hablar">
+      <button id="hablar" type="button" aria-label="Pulsa para hablar">
         <span class="ondas" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <svg class="icono-hablar" aria-hidden="true"><use id="hablar-icono" href="#i-micro"/></svg>
         <span id="hablar-texto">Pulsa para hablar</span>
       </button>
+      <form id="escribir" class="escribir" hidden>
+        <label for="mensaje">Escribe tu mensaje</label>
+        <textarea id="mensaje" rows="1" maxlength="500" enterkeyhint="send" autocomplete="off"
+                  autocapitalize="sentences" spellcheck="true"
+                  placeholder="Por ejemplo: quiero hacer yoga"></textarea>
+        <button id="enviar-texto" type="submit">
+          <svg class="icono" aria-hidden="true"><use href="#i-enviar"/></svg><span>Enviar</span>
+        </button>
+      </form>
     </div>
   </footer>
   <script src="app.js"></script>

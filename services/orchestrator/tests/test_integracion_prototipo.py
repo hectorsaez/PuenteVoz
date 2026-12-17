@@ -374,6 +374,18 @@ def test_no_localiza_si_no_hay_vigencia_o_confirmacion():
     assert r.motivo == "vigencia_no_confirmada" and llamadas == []
 
 
+def test_ficha_publica_inaccesible_ofrece_el_enlace_sin_abrir_el_formulario():
+    gestor, _, _, _, circo = sistema()
+    gestor.localizador = LocalizadorCatalogo(
+        lambda *args: resolver_actividad_catalogo(*args, lector=lambda *_: None)
+    )
+    sesion = gestor.crear_sesion()
+    assert gestor.procesar(sesion, "Quiero ir al circo en Valencia").propuesta.id == CIRCO
+    r = gestor.procesar(sesion, "Sí")
+    assert r.motivo == "fuente_no_verificada" and r.siguiente_modulo == "mostrar_portal"
+    assert r.url_portal == circo["url_fuente"] and not r.apertura_municipal
+
+
 def test_portal_no_verificado_no_entrega_url():
     gestor, beto, _, llamadas, _ = sistema(portal_correcto=False)
     s = gestor.crear_sesion()

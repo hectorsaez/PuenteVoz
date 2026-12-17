@@ -18,8 +18,8 @@ import time
 from .qwen import MODELO_QWEN, RAIZ, ModeloQwen
 
 TIPOS = ("pedir_actividad", "dar_lugar", "sin_preferencia_lugar", "ajustar_preferencia", "detalle_actividad", "ver_formulario",
-         "leer_campos", "aceptar", "rechazar", "saludo", "otra")
-DETALLES = ("lugar", "horario", "precio", "plazo", "plazas", "inscripcion")
+         "leer_campos", "aceptar", "rechazar", "descartar_busqueda", "saludo", "otra")
+DETALLES = ("descripcion", "lugar", "horario", "precio", "plazo", "plazas", "inscripcion")
 GGUF = RAIZ / "models/llm/qwen2.5-1.5b-instruct-q4_k_m.gguf"
 # El GGUF se descomprime al cargar (~1 min). `convertir_gguf()` lo guarda una vez ya
 # descomprimido y así carga en ~1 s. Sin red: se hace a partir del GGUF descargado.
@@ -46,11 +46,12 @@ tipo puede ser:
 - "dar_lugar": indica dónde vive o dónde quiere que continúe la búsqueda. En "lugar" pon el barrio, municipio o código postal. Un cambio de lugar conserva la actividad si no pide otra.
 - "sin_preferencia_lugar": indica que está dispuesto a buscar en cualquier zona o municipio.
 - "ajustar_preferencia": pone una condición o cambia una preferencia de la actividad actual, por ejemplo el horario o el precio.
-- "detalle_actividad": pregunta por la actividad actual. En "detalle" usa "lugar", "horario", "precio", "plazo", "plazas" o "inscripcion".
+- "detalle_actividad": pregunta por la actividad actual. En "detalle" usa "descripcion", "lugar", "horario", "precio", "plazo", "plazas" o "inscripcion".
 - "ver_formulario": pide que se abra o muestre la ficha actual. Pon "aceptacion_clara": true solo si quiere que se abra ahora. Una consulta sobre la ficha, sus efectos o lo que pide no autoriza a abrirla.
 - "leer_campos": pregunta qué datos o casillas pide la ficha de inscripción actual.
 - "aceptar": acepta la propuesta, opción o acción que el asistente acaba de ofrecer. Pon "aceptacion_clara": true solo si la frase, en ese contexto, expresa conformidad inequívoca. Si solo lo deduces corrigiendo una palabra mal oída, usa false.
 - "rechazar": da a entender que prefiere descartar o posponer la propuesta, opción o acción pendiente.
+- "descartar_busqueda": quiere abandonar la actividad que se está buscando. Una negativa sobre el lugar no abandona la actividad. Si pide otra actividad concreta, usa "pedir_actividad".
 - "saludo": solo saluda.
 - "otra": cualquier otra cosa o si dudas.
 

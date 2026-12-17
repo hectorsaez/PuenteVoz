@@ -24,10 +24,15 @@ ALIASES = {
     "correo electronico": "email", "correu electronic": "email", "correo de contacto": "email",
     "edad": "edad", "fecha de nacimiento": "fecha_nacimiento", "data de naixement": "fecha_nacimiento",
     "direccion": "direccion", "domicilio": "direccion", "direccion postal": "direccion",
+    "calle": "direccion_via", "via": "direccion_via", "nombre de la via": "direccion_via",
+    "nombre de via": "direccion_via", "carrer": "direccion_via", "nom de la via": "direccion_via",
+    "numero de la via": "numero_via", "numero de via": "numero_via", "numero de calle": "numero_via",
+    "numero del portal": "numero_via", "numero de portal": "numero_via",
     "localidad": "localidad", "municipio de residencia": "localidad", "municipio": "localidad",
     "provincia": "provincia", "numero de plazas": "numero_plazas", "plazas solicitadas": "numero_plazas",
     "medio de contacto": "preferencia_contacto", "preferencia de contacto": "preferencia_contacto",
 }
+ROTULOS_NUMERO = {"numero", "num", "n", "n o"}
 MARCA = re.compile(r"\s*\(\s*(?:\*|obligatori[oa]|requerid[oa]|required)\s*\)\s*$|"
                    r"\s*[:–-]?\s*(?:campo )?(?:obligatori[oa]|requerid[oa]|required)\s*$", re.I)
 MARCA_OPCIONAL = re.compile(r"\s*\(?\s*(?:opcional|no (?:obligatori[oa]|requerid[oa]))\s*\)?\s*$", re.I)
@@ -67,3 +72,15 @@ class CampoPortal:
         if not self.admite_dictado:
             return None
         return ALIASES.get(clave(self.etiqueta)) or {"email": "email", "tel": "telefono"}.get(self.tipo)
+
+
+def codigos_formulario(campos: list[CampoPortal]) -> dict[str, str | None]:
+    codigos = {campo.rotulo: campo.codigo for campo in campos}
+    valores = set(codigos.values())
+    if "numero_via" not in valores and valores & {"direccion", "direccion_via"}:
+        for campo in campos:
+            if campo.admite_dictado and clave(campo.etiqueta) in ROTULOS_NUMERO:
+                codigos[campo.rotulo] = "numero_via"
+    if "direccion_via" not in valores and "numero_via" in codigos.values():
+        return {rotulo: "direccion_via" if codigo == "direccion" else codigo for rotulo, codigo in codigos.items()}
+    return codigos

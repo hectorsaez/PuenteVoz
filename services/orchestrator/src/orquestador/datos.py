@@ -27,6 +27,8 @@ CAMPOS_SOLICITUD = (
     ("edad", "tu edad", "¿Cuántos años tienes?", "edad"),
     ("fecha_nacimiento", "tu fecha de nacimiento", "¿Cuál es tu fecha de nacimiento?", "fecha de nacimiento"),
     ("direccion", "tu dirección", "¿Cuál es tu dirección?", "dirección"),
+    ("direccion_via", "el nombre de la vía", "¿En qué calle, avenida o vía vives?", "calle o vía"),
+    ("numero_via", "el número del portal", "¿Cuál es el número del portal?", "número del portal"),
     ("localidad", "tu localidad", "¿En qué localidad vives?", "localidad"),
     ("provincia", "tu provincia", "¿En qué provincia vives?", "provincia"),
     ("numero_plazas", "el número de plazas", "¿Cuántas plazas quieres pedir?", "número de plazas"),
