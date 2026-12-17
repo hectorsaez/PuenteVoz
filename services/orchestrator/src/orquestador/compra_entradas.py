@@ -248,6 +248,16 @@ def dice_hora(texto: str, compra: CompraEnCurso) -> bool:
                 or momento_del_dia(texto, compra))
 
 
+LO_ANTES_POSIBLE = re.compile(r"\b(?:(?:el )?(?:dia )?mas cercano|lo (?:mas )?antes posible|cuanto antes|"
+                              r"el (?:primer|proximo) dia(?: libre| que (?:haya|se pueda))?|el primero que (?:haya|se pueda)"
+                              r"|(?:mas|lo mas) pronto posible|marsecano)\b")
+
+
+def pide_lo_antes_posible(texto: str) -> bool:
+    """«El día más cercano», «cuanto antes»… («Marsecano» es como lo escribió Whisper el 17/12)."""
+    return bool(LO_ANTES_POSIBLE.search(normalizar_respuesta(texto)))
+
+
 def pide_cancelar(texto: str) -> bool:
     return bool(CANCELAR_COMPRA.search(normalizar_respuesta(texto)))
 
@@ -303,6 +313,13 @@ ADJETIVOS_TIPO = {"general", "reducida", "individual", "normal", "gratuita", "co
 
 
 def resumen(compra: CompraEnCurso, nombre: str) -> str:
+    cuando = f"{fecha_hablada(compra.fecha)} a las {compra.hora}" if compra.fecha and compra.hora else ""
+    precio = f" Son {euros(compra.importe)}; el pago lo haces tú en la página." if compra.importe else " Son gratis."
+    return f"Voy a sacar {entradas_en_texto(compra)} para {nombre}, {cuando}.{precio}"
+
+
+def entradas_en_texto(compra: CompraEnCurso) -> str:
+    """«2 entradas generales y 1 entrada reducida»."""
     sin_grupo = [t for t in compra.tipos if "grupo" not in t["id"]]
     def tipo(t, n):
         if "grupo" in t["id"]:
@@ -318,6 +335,14 @@ def resumen(compra: CompraEnCurso, nombre: str) -> str:
     tipos = {t["id"]: t for t in compra.tipos}
     partes = [f"{n} {'entrada' if n == 1 else 'entradas'}{tipo(tipos[k], n)}"
               for k, n in compra.cantidades.items() if n]
-    cuando = f"{fecha_hablada(compra.fecha)} a las {compra.hora}" if compra.fecha and compra.hora else ""
-    precio = f" Son {euros(compra.importe)}; el pago lo haces tú en la página." if compra.importe else " Son gratis."
-    return f"Voy a sacar {' y '.join(partes)} para {nombre}, {cuando}.{precio}"
+    return " y ".join(partes)
+
+
+def ficha_entrada(compra: CompraEnCurso, nombre: str, sede: str | None, localizador: str | None,
+                  pagada: bool) -> dict[str, Any]:
+    """Lo que la tablet o el navegador guardan en «Mis entradas». Sin datos personales: el servidor la manda
+    una vez, en la respuesta de la compra, y no la guarda."""
+    return {"localizador": localizador, "nombre": nombre, "sede": sede,
+            "fecha": compra.fecha.isoformat() if compra.fecha else None, "hora": compra.hora,
+            "entradas": entradas_en_texto(compra), "importe": compra.importe,
+            "estado": "comprada" if pagada else "pendiente_pago"}

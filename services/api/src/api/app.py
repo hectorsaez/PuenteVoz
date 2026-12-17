@@ -141,6 +141,17 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
     def con_enlaces(respuesta: dict) -> dict:
         if puente is not None and respuesta.get("url_portal"):
             respuesta["url_portal"] = puente.reescribir(respuesta["url_portal"])
+        entrada = respuesta.get("entrada")
+        if entrada is not None:
+            # «Mis entradas» del dispositivo baja el PDF por el mismo enlace de un solo uso: con la entrada
+            # pagada (pasarela), el del justificante de esa compra; si no hay pago, el propio enlace.
+            enlace = respuesta.get("url_portal") or ""
+            if not enlace.startswith(PREFIJO_CLON):
+                entrada["pdf"] = None
+            elif entrada.get("estado") == "pendiente_pago" and entrada.get("localizador"):
+                entrada["pdf"] = f"{enlace}/apps/tickets/descargar/{entrada['localizador']}.pdf"
+            else:
+                entrada["pdf"] = enlace
         return respuesta
     app = FastAPI(title="PuenteVoz", docs_url=None, redoc_url=None, openapi_url=None)
 

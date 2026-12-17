@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, timedelta
 from difflib import SequenceMatcher
 from enum import Enum
@@ -235,6 +235,8 @@ class Respuesta:
     valores_confirmados: dict[str, str] = field(default_factory=dict, repr=False)
     texto_voz: str | None = field(default=None, repr=False)
     campos_editables: tuple[str, ...] = ()
+    # Una entrada recién comprada o apartada, para «Mis entradas» del dispositivo (solo en esa respuesta).
+    entrada: dict[str, Any] | None = None
 
     def como_dict(self) -> dict[str, Any]:
         dato = asdict(self)
@@ -1285,6 +1287,15 @@ class Orquestador:
         if c.fase == "dia":
             hoy = self.reloj()
             dia = entradas.entender_dia(texto, hoy)
+            prefijo_dia = ""
+            if dia is None and entradas.pide_lo_antes_posible(texto):
+                dia = self._dia_mas_cercano(s, hoy)
+                if dia is None:
+                    return self._responder(s, "En las próximas dos semanas no queda sitio. ¿Quieres otro día?",
+                                           "pedir_dia_entradas")
+                cuando = ("hoy" if dia == hoy else "mañana" if dia == hoy + timedelta(days=1)
+                          else entradas.fecha_hablada(dia))
+                prefijo_dia = f"El día más cercano con sitio es {cuando}. "
             if dia is None:
                 return self._responder(s, entradas.pregunta_dia(c, "No he entendido el día. "), "pedir_dia_entradas")
             if dia < hoy:
@@ -1302,11 +1313,11 @@ class Orquestador:
             if not libres:
                 return self._responder(s, "Ese día ya no quedan plazas. ¿Qué otro día quieres ir?", "pedir_dia_entradas")
             if len(c.franjas) == 1:
-                return self._elegir_hora(s, libres[0], f"La sesión es a las {libres[0]}. ")
+                return self._elegir_hora(s, libres[0], f"{prefijo_dia}La sesión es a las {libres[0]}. ")
             c.fase = "hora"
             if entradas.dice_hora(texto, c):  # «pasado mañana al mediodía»: se sigue con la hora dicha
                 return self._turno_compra(s, texto)
-            return self._responder(s, entradas.pregunta_hora(c), "pedir_hora_entradas")
+            return self._responder(s, entradas.pregunta_hora(c, prefijo_dia), "pedir_hora_entradas")
         hora = entradas.entender_hora(texto, c.franjas)
         if hora is None and (momento := entradas.momento_del_dia(texto, c)):
             nombre, encajan = momento
@@ -1327,6 +1338,18 @@ class Orquestador:
         if c.libres.get(hora, 0) < c.total:
             return self._responder(s, entradas.otras_horas(c, hora), "hora_sin_plazas")
         return self._elegir_hora(s, hora)
+
+    def _dia_mas_cercano(self, s: Sesion, hoy: date) -> date | None:
+        """«El día más cercano»: el primero de las dos próximas semanas con sitio para todas las entradas."""
+        c = s.compra
+        for n in range(15):
+            dia = hoy + timedelta(days=n)
+            if c.fechas and dia not in c.fechas:
+                continue
+            estado = s.portal_servidor.elegir(c.cantidades, dia)
+            if estado.fase == "franjas" and any(libres >= c.total for _, libres in dict(estado.libres).items()):
+                return dia
+        return None
 
     def _elegir_hora(self, s: Sesion, hora: str, prefijo: str = "") -> Respuesta:
         c = s.compra
@@ -1741,12 +1764,15 @@ class Orquestador:
                                    "solicitud_rechazada")
         s.olvidar_datos()  # tras pulsar, los datos ya no hacen falta
         s.estado = Estado.INICIO
+        sede = s.propuesta.centro
         if estado.fase == "pago":
             s.url_portal = estado.url
             r = self._responder(s, "He puesto tus datos y las entradas están apartadas. " + TEXTO_PAGO
-                                + " He borrado tus datos.", "pago_municipal", "mostrar_portal")
+                                + " Cuando pagues, la entrada aparecerá en «Mis entradas». He borrado tus datos.",
+                                "pago_municipal", "mostrar_portal")
             s.url_portal = None  # el enlace va solo en esta respuesta
-            return r
+            localizador = (estado.url or "").rstrip("/").rsplit("/", 1)[-1] or None
+            return replace(r, entrada=entradas.ficha_entrada(compra, nombre, sede, localizador, pagada=False))
         if estado.fase != "enviada":
             return self._responder(s, "No he podido confirmar la compra. Antes de intentarlo otra vez, mira si te "
                                    "ha llegado un correo.", "envio_sin_confirmar")
@@ -1754,14 +1780,14 @@ class Orquestador:
         n = compra.total
         cuantas = "tu entrada" if n == 1 else f"tus {n} entradas"
         cuando = f"{entradas.fecha_hablada(compra.fecha)} a las {compra.hora}"
-        texto = (f"Listo. Ya tienes {cuantas} para {nombre}, {cuando}. Te muestro la entrada para "
-                 "descargarla o imprimirla. He borrado tus datos.")
+        texto = (f"Listo. Ya tienes {cuantas} para {nombre}, {cuando}. La he guardado en «Mis entradas» y te "
+                 "la muestro para descargarla o imprimirla. He borrado tus datos.")
         voz = texto  # el localizador va en la pantalla y en la entrada; en voz sería una retahíla
         if estado.localizador:
-            texto = texto.replace(" Te muestro", f" El localizador es {estado.localizador}. Te muestro")
+            texto = texto.replace(" La he guardado", f" El localizador es {estado.localizador}. La he guardado")
         r = self._responder(s, texto, "entradas_compradas", "mostrar_portal", texto_voz=voz)
         s.url_portal = None  # el enlace va solo en esta respuesta
-        return r
+        return replace(r, entrada=entradas.ficha_entrada(compra, nombre, sede, estado.localizador, pagada=True))
 
     def _reclamar_obligatorio(self, s: Sesion, etiqueta: str) -> Respuesta:
         """Un obligatorio que la persona saltó: se le vuelve a pedir una vez; si no, no se puede enviar."""
@@ -1888,6 +1914,13 @@ class Orquestador:
                                            "envio_rechazado")
                 return self._responder(s, "De acuerdo, no la envío. Si cambias de idea, di «envíala».",
                                        "envio_rechazado")
+            if (s.compra is not None and len(literal.split()) <= 4
+                    and not re.search(r"\b(?:borra|cancela|cambia|corrige|esta mal|equivocad|hora)", literal)):
+                # «Si, Compla» (Whisper, 17/12): no es un «sí» claro, así que no se compra; pero se vuelve a
+                # preguntar en vez de soltar la compra y tomar lo siguiente como una búsqueda nueva.
+                s.confirmacion_envio = True
+                return self._responder(s, "No te he entendido bien. ¿Compro las entradas? Dime sí o no.",
+                                       "confirmar_envio")
             return None
         if s.estado == Estado.DATOS_LISTOS and PETICION_ENVIO.fullmatch(literal):
             return self._preparar_envio(s)
@@ -1966,6 +1999,10 @@ class Orquestador:
         s.eligiendo_correccion = s.confirmacion_envio = s.confirmacion_declaracion = False
         s.declaraciones_pendientes.clear()
         s.declaraciones_aceptadas.clear()
+        if s.compra is not None and s.compra.fase == "datos" and s.portal_servidor is not None:
+            # En una compra, el dato escrito en la casilla deja seguir: la casilla de protección de datos y el
+            # «sí» al resumen se preguntan igual. No hace falta decir «envíala» (Whisper lo oye «En Viala»).
+            return self._resumir_borrador(s)
         return self._resumir_borrador(s, preparar_portal=False)
 
     def _registrar_campos(self, s: Sesion, campos: tuple[str | tuple[str, str], ...]) -> None:

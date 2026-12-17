@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from orquestador.compra_entradas import (CompraEnCurso, entender_cantidad, entender_dia, entender_hora,
-                                         habla_de_tarjeta, momento_del_dia, otras_horas, pide_cancelar,
+                                         habla_de_tarjeta, momento_del_dia, otras_horas, pide_cancelar, pide_lo_antes_posible,
                                          pregunta_cantidad, resumen)
 
 MUSEO = [{"id": "individual", "nombre": "Individual", "detalle": "", "precio": 0.0, "minimo": 1, "maximo": 10},
@@ -104,3 +104,10 @@ def test_momentos_del_dia():
     assert momento_del_dia("Por la tarde, mejor", compra) == ("por la tarde", ["17:00"])
     assert momento_del_dia("Por la noche", compra) == ("por la noche", [])
     assert momento_del_dia("A las once", compra) is None
+
+
+def test_lo_antes_posible():
+    for frase in ["El día más cercano.", "En día más cercano.", "Marsecano.", "Cuanto antes.", "Lo antes posible",
+                  "El primer día que haya"]:
+        assert pide_lo_antes_posible(frase), frase
+    assert not pide_lo_antes_posible("El sábado")

@@ -44,15 +44,17 @@ def comprar(url, **cambios):
 class Gestor:
     """Responde siempre con la dirección que se le dé (la pasarela o el PDF del clon)."""
 
-    def __init__(self, url):
-        self.url = url
+    def __init__(self, url, entrada=None):
+        self.url, self.entrada = url, entrada
 
     def crear_sesion(self):
         return SimpleNamespace(id="s1", recogiendo_datos=False)
 
     def procesar(self, sesion, texto, **_):
         url = self.url
-        return SimpleNamespace(como_dict=lambda: {"texto": "Listo.", "motivo": "pago_municipal", "url_portal": url})
+        entrada = dict(self.entrada) if self.entrada else None
+        return SimpleNamespace(como_dict=lambda: {"texto": "Listo.", "motivo": "pago_municipal", "url_portal": url,
+                                                  "entrada": entrada})
 
 
 def test_solo_acepta_un_clon_en_este_equipo():
@@ -124,3 +126,19 @@ def test_sin_clon_no_hay_ruta_ni_cambio(clon):
     respuesta = cliente.post(f"/api/sesiones/{sesion}/texto", json={"texto": "sí"}, headers=cabecera).json()
     assert respuesta["respuesta"]["url_portal"].startswith(clon)
     assert cliente.get("/clon-museos/loquesea").status_code == 404
+
+
+def test_la_ficha_de_una_entrada_de_pago_baja_el_pdf_por_el_mismo_codigo(clon):
+    localizador = comprar(clon, c=90, hora="20:00", entradas={"general": 1})["localizador"]
+    ficha = {"localizador": localizador, "estado": "pendiente_pago"}
+    app = crear_app(lambda b: b.decode(), Gestor(f"{clon}/apps/tickets/pago/{localizador}", ficha), token=TOKEN,
+                    servir_web=False, clon_museos=clon)
+    cliente = TestClient(app)
+    cabecera = {"Authorization": f"Bearer {TOKEN}"}
+    sesion = cliente.post("/api/sesiones", headers=cabecera).json()["sesion_id"]
+    r = cliente.post(f"/api/sesiones/{sesion}/texto", json={"texto": "sí"}, headers=cabecera).json()["respuesta"]
+    assert r["entrada"]["pdf"] == f"{r['url_portal']}/apps/tickets/descargar/{localizador}.pdf"
+    assert cliente.get(r["entrada"]["pdf"]).status_code == 404  # sin pagar no hay entrada
+    assert cliente.post(f"{r['url_portal']}/apps/tickets/pago/{localizador}/pagar").status_code == 200
+    descarga = cliente.get(r["entrada"]["pdf"])  # lo que hace «Mis entradas» al volver de la pasarela
+    assert descarga.status_code == 200 and descarga.content.startswith(b"%PDF")

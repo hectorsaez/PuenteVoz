@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from extractor import Extractor
 
+from orquestador.compra_entradas import fecha_hablada
 from orquestador.gestor import TEXTO_TARJETA, Orquestador, Prediccion, Propuesta, ResultadoBusqueda
 
 RAIZ = Path(__file__).resolve().parents[3]
@@ -54,6 +55,7 @@ def dialogo(portal, recomendador=None):
         beto.intencion = intencion
         return gestor.procesar(s, texto)
 
+    turno.gestor = gestor
     return s, turno
 
 
@@ -132,6 +134,11 @@ def test_compra_gratis_completa_con_el_clon(clon):
     assert compra.fecha == date.today() + timedelta(days=1)
     assert r.motivo == "entradas_compradas" and compra.localizador in r.texto
     assert r.url_portal.endswith(f"/descargar/{compra.localizador}.pdf") and not s.datos
+    # La ficha para «Mis entradas» del dispositivo: sin datos personales y solo en esta respuesta.
+    assert r.entrada == {"localizador": compra.localizador, "nombre": "Museo de la Semana Santa Marinera",
+                         "sede": None, "fecha": compra.fecha.isoformat(), "hora": "11:00",
+                         "entradas": "2 entradas", "importe": 0.0, "estado": "comprada"}
+    assert turno("gracias").entrada is None
 
 
 def test_cambiar_la_hora_ante_el_resumen(clon):
@@ -154,6 +161,8 @@ def test_evento_de_pago_se_para_en_la_pasarela(clon):
     assert r.motivo == "pago_municipal" and r.siguiente_modulo == "mostrar_portal"
     # Se deja a la persona en la pasarela: la respuesta lleva su dirección.
     assert r.url_portal.endswith(f"/apps/tickets/pago/{compra.localizador}") and not s.datos
+    assert r.entrada["estado"] == "pendiente_pago" and r.entrada["localizador"] == compra.localizador
+    assert r.entrada["entradas"] == "2 entradas generales" and r.entrada["importe"] == 12.0
     assert turno("Mi tarjeta es 4000 0000 0000 0002").texto == TEXTO_TARJETA
 
 
@@ -170,3 +179,45 @@ def test_hora_sin_plazas_ofrece_otra(clon):
     r = turno("a las cuatro de la tarde")
     assert r.motivo == "hora_sin_plazas" and "ya no quedan plazas" in r.texto
     assert turno("cancela").estado.value == "cancelado" and not servidor.taquilla.compras
+
+
+def test_el_correo_escrito_en_la_casilla_sigue_con_la_compra(clon):
+    """En la tablet (17/12) se escribió el correo en la casilla del borrador: la compra se quedaba esperando
+    «envíala», Whisper lo oyó «En Viala» y se perdió. Ahora sigue con la casilla de protección de datos."""
+    servidor, navegador = clon
+    s, turno = dialogo(navegador)
+    turno("quiero entradas para el museo", "solicitar_actividad")
+    turno("sí", "aceptar_actividad")
+    turno("sí")
+    turno("dos entradas")
+    turno("mañana")
+    assert turno("a las once").estado.value == "espera_autorizacion_datos"
+    correo = next(e for e in s.campos_formulario if "mail" in e.lower() or "correo" in e.lower())
+    r = turno.gestor.editar_campo(s, correo, "maria.prueba@example.com")
+    assert r.motivo == "confirmar_declaracion" and "protección de datos" in r.texto
+    r = turno("sí, lo he leído")
+    assert r.motivo == "confirmar_envio" and not servidor.taquilla.compras
+    assert turno("sí").motivo == "entradas_compradas" and len(servidor.taquilla.compras) == 1
+
+
+def test_el_dia_mas_cercano_con_sitio(clon):
+    servidor, navegador = clon
+    _, turno = dialogo(navegador, Recomendador(91, "Concierto de Navidad en el Almudín"))  # solo días +3 y +10
+    turno("quiero entradas para el concierto", "solicitar_actividad")
+    turno("sí", "aceptar_actividad")
+    turno("sí")
+    turno("una entrada")
+    r = turno("El día más cercano.")
+    assert r.motivo == "formulario_verificado" and "La sesión es a las 19:00" in r.texto, r.texto
+    dia = date.today() + timedelta(days=3)  # el concierto no tiene sesión hasta dentro de 3 días
+    assert r.texto.startswith(f"El día más cercano con sitio es {fecha_hablada(dia)}.")
+
+
+def test_un_si_mal_oido_ante_el_resumen_vuelve_a_preguntar(clon):
+    servidor, navegador = clon
+    _, turno = dialogo(navegador)
+    assert hasta_el_correo(turno, "dos entradas", "a las once").motivo == "confirmar_envio"
+    r = turno("Si, Compla.")  # «Sí, cómpralas» mal oído por Whisper en la tablet
+    assert r.motivo == "confirmar_envio" and "¿Compro las entradas?" in r.texto
+    assert not servidor.taquilla.compras  # sin un «sí» claro no se compra
+    assert turno("Sí.").motivo == "entradas_compradas"
