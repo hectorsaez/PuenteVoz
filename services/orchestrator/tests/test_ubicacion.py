@@ -330,6 +330,43 @@ class PruebasInterprete(unittest.TestCase):
         g.procesar(s, "Quiero hacer yoga")
         self.assertEqual(self.interprete.llamadas, [])
 
+    def test_cambiar_de_idea_y_rechazar_el_plan_anterior_no_arrastran_la_busqueda(self):
+        g, s = self.gestor({"he cambiado de idea": ("ajustar_preferencia", "", ""),
+                            "quiero hacer yoga": ("pedir_actividad", "Yoga", "")},
+                           ("solicitar_actividad", .99))
+        assert g.procesar(s, "quiero ir al circo").motivo == "pedir_ubicacion"
+        r = g.procesar(s, "he cambiado de idea")
+        assert r.motivo == "busqueda_descartada" and not s.peticion and s.tema is None
+        assert g.procesar(s, "quiero hacer yoga").motivo == "pedir_ubicacion"
+        r = g.procesar(s, "no quiero ir al circo")
+        assert r.motivo == "pedir_ubicacion" and s.peticion == "quiero hacer yoga"
+        assert self.recomendador.llamadas == []
+        assert g.procesar(s, "Manises").propuesta.nombre == "Yoga"
+
+    def test_cambiar_de_actividad_mientras_se_pregunta_por_el_lugar(self):
+        g, s = self.gestor({"me apetecería estirar un poco": ("pedir_actividad", "Yoga", "")},
+                           ("solicitar_actividad", .99))
+        assert g.procesar(s, "Quiero ir al circo").motivo == "pedir_ubicacion"
+        r = g.procesar(s, "me apetecería estirar un poco")
+        assert r.motivo == "pedir_ubicacion" and s.peticion == "Yoga"
+        assert self.recomendador.llamadas == []
+
+    def test_busqueda_explicita_en_turno_de_ubicacion_usa_el_nuevo_municipio(self):
+        from orquestador.gestor import Prediccion
+        g, s = self.gestor({}, ("solicitar_actividad", .99))
+        assert g.procesar(s, "Quiero ir al circo").motivo == "pedir_ubicacion"
+        self.clasificador.clasificar_contextual = lambda *a, **k: Prediccion("solicitar_actividad", .99)
+        r = g.procesar(s, "He cambiado de idea, quiero hacer yoga en Manises")
+        assert r.propuesta.nombre == "Yoga" and "circo" not in s.peticion
+        assert self.recomendador.llamadas[-1][1]["municipio"] == "Manises"
+
+    def test_rechazar_la_actividad_que_se_esta_buscando_reinicia_la_busqueda(self):
+        g, s = self.gestor({}, ("solicitar_actividad", .99))
+        assert g.procesar(s, "Quiero ir al circo").motivo == "pedir_ubicacion"
+        r = g.procesar(s, "No quiero ir al circo")
+        assert r.motivo == "busqueda_descartada" and not s.peticion
+        assert self.recomendador.llamadas == []
+
     def test_pide_actividad_valida(self):
         g, s = self.gestor({"kiero tai chi": ("pedir_actividad", "Taichí", "")})
         r = g.procesar(s, "kiero tai chi")
@@ -373,7 +410,7 @@ class PruebasInterprete(unittest.TestCase):
         self.recomendador.buscar = buscar
         g.procesar(s, "Quiero hacer tayshi")
         r = g.procesar(s, "me da igual")
-        self.assertEqual(r.texto, "Creo que dices Taichí. Te propongo Taichí. Es en Patraix. ¿Te interesa?")
+        self.assertEqual(r.texto, "Creo que dices Taichí. Te propongo Taichí en Patraix. ¿Te interesa?")
         # Solo una corrección por petición: no entra en bucle.
         self.assertEqual(self.interprete.llamadas.count("Quiero hacer tayshi"), 1)
 

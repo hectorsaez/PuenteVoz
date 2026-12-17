@@ -75,6 +75,14 @@ def dialogo():
                 "fallo": fallo,
             }).raise_for_status().json()
 
+        def editar_campo(etiqueta, valor, revision):
+            return cliente.put(ruta + "/borrador/campo", json={
+                "etiqueta": etiqueta, "valor": valor, "revision": revision,
+            })
+
+        di.editar_campo = editar_campo
+        di.dictar_campo = lambda etiqueta, texto, revision: cliente.post(
+            ruta + "/borrador/dictado", params={"etiqueta": etiqueta, "revision": revision}, content=texto.encode())
         yield di, muestra_formulario, catalogo.peticiones
 
 
@@ -94,8 +102,12 @@ def test_fallos_del_formulario_tienen_una_salida_sin_reabrir(dialogo, fallo, fra
     apertura = di("Abre el formulario")
     respuesta = muestra(apertura["apertura_municipal"], [], fallo)
     assert respuesta["motivo"] == fallo and frase in respuesta["texto"]
-    assert respuesta["apertura_municipal"] is None and respuesta["siguiente_modulo"] is None
-    assert respuesta["url_portal"] is None
+    assert respuesta["apertura_municipal"] is None
+    if fallo == "extension_no_disponible":
+        assert respuesta["siguiente_modulo"] is None and respuesta["url_portal"] is None
+    else:
+        assert respuesta["siguiente_modulo"] == "mostrar_portal"
+        assert respuesta["url_portal"] == apertura["url_portal"]
     if fallo == "portal_sin_respuesta":
         tardio = di("Sí", revision=apertura["revision"])
         assert tardio["apertura_municipal"] is None
@@ -103,6 +115,7 @@ def test_fallos_del_formulario_tienen_una_salida_sin_reabrir(dialogo, fallo, fra
         assert reintento["apertura_municipal"] != apertura["apertura_municipal"]
         agotado = muestra(reintento["apertura_municipal"], [], fallo)
         assert "¿Buscamos otra actividad?" in agotado["texto"]
+        assert agotado["siguiente_modulo"] == "mostrar_portal" and agotado["url_portal"] == apertura["url_portal"]
         assert di("Abre el formulario")["apertura_municipal"] is None
     elif fallo == "extension_no_disponible":
         assert di("Sí")["apertura_municipal"] is None
@@ -213,6 +226,86 @@ def test_documento_nombre_telefono_y_cp_tienen_lectura_y_confirmacion_contextual
     assert r["estado"] == "datos_listos" and r["campos_confirmados"] == campos
     assert r["valores_confirmados"] == dict(zip(campos, ["12345678Z", "Ana María", "612345678", "08001"]))
     assert "Ana" not in r["texto"] and "12345678" not in r["texto"]
+
+
+@pytest.mark.parametrize(("dicho", "via", "escrito"), [
+    ("calle de la Pau", "calle de la Pau", False),
+    ("Mi domicilio es la avenida del Cid", "avenida del Cid", True),
+    ("Carrer de la Reina, número doce", "Carrer de la Reina", False),
+    ("Avenida del Port 12B", "Avenida del Port", True),
+])
+def test_domicilio_y_numero_del_formulario_del_circo(dialogo, dicho, via, escrito):
+    di, muestra, _ = dialogo
+    prepara_borrador(di, muestra, ["Domicilio*", "Número*", "Piso"])
+    lectura = di(dicho, escrito=escrito)
+    assert lectura["estado"] == "espera_confirmacion_dato"
+    assert f"«{via}»" in lectura["texto"] and lectura["valores_confirmados"] == {}
+    confirmado = di("Sí.")
+    assert "número del portal" in confirmado["texto"]
+    assert confirmado["valores_confirmados"] == {"Domicilio*": via}
+    numero = di("El número es doce be")
+    assert "«12B»" in numero["texto"]
+    final = di("Sí.")
+    assert final["estado"] == "datos_listos"
+    assert final["valores_confirmados"] == {"Domicilio*": via, "Número*": "12B"}
+
+
+def test_direccion_en_una_sola_casilla_conserva_el_numero(dialogo):
+    di, muestra, _ = dialogo
+    prepara_borrador(di, muestra, ["Dirección postal*"])
+    captura = di("Vivo en la calle de la Reina, número veintidós")
+    assert "«calle de la Reina, 22»" in captura["texto"]
+    assert di("Sí.")["valores_confirmados"] == {"Dirección postal*": "calle de la Reina, 22"}
+
+
+def test_edita_casillas_vacias_y_confirmadas_del_borrador(dialogo):
+    di, muestra, _ = dialogo
+    elige_circo(di)
+    apertura = di("Abre el formulario")
+    formulario = muestra(apertura["apertura_municipal"], [
+        "Domicilio*", "Número*", "Piso", {"etiqueta": "Acepto las condiciones*", "tipo": "checkbox"},
+    ])
+    assert formulario["campos_editables"] == ["Domicilio*", "Número*"]
+    revision = formulario["revision"]
+    assert di.editar_campo("Acepto las condiciones*", "sí", revision).status_code == 409
+    assert di.editar_campo("Piso", "3", revision).status_code == 409
+
+    guardado = di.editar_campo("Domicilio*", "Calle de la Pau", revision)
+    assert guardado.headers["Cache-Control"] == "no-store"
+    r = guardado.raise_for_status().json()
+    assert r["valores_confirmados"] == {"Domicilio*": "Calle de la Pau"}
+    assert di.editar_campo("Domicilio*", "Avenida del Port", revision).status_code == 409
+    assert di.editar_campo("Domicilio*", "No", r["revision"]).status_code == 422
+    r = di.editar_campo("Número*", "14B", r["revision"]).raise_for_status().json()
+    assert r["valores_confirmados"] == {"Domicilio*": "Calle de la Pau", "Número*": "14B"}
+    r = di.editar_campo("Domicilio*", "Avenida del Port", r["revision"]).raise_for_status().json()
+    assert r["valores_confirmados"] == {"Domicilio*": "Avenida del Port", "Número*": "14B"}
+    r = di.editar_campo("Número*", "", r["revision"]).raise_for_status().json()
+    assert r["valores_confirmados"] == {"Domicilio*": "Avenida del Port"}
+    borrado = di("borra mis datos")
+    assert borrado["valores_confirmados"] == {}
+    assert di.editar_campo("Número*", "14", r["revision"]).status_code == 409
+
+
+def test_dictar_una_casilla_previsualiza_sin_guardar_ni_avanzar_el_dialogo(dialogo):
+    di, muestra, _ = dialogo
+    elige_circo(di)
+    apertura = di("Abre el formulario")
+    ficha = muestra(apertura["apertura_municipal"], ["Núm. Documento*", "Domicilio*", "Número*", "Piso"])
+    revision = ficha["revision"]
+    assert di.dictar_campo("Piso", "tres", revision).status_code == 409
+    assert di.dictar_campo("Número*", "doce be", revision - 1).status_code == 409
+    assert di.dictar_campo("Número*", "Quiero ir al cine", revision).status_code == 422
+    assert di.dictar_campo("Núm. Documento*", "00000001", revision).status_code == 422
+    documento = di.dictar_campo("Núm. Documento*", "cero cero cero cero cero cero cero uno erre", revision)
+    assert documento.raise_for_status().json() == {"valor": "00000001R"}
+    assert documento.headers["Cache-Control"] == "no-store"
+    numero = di.dictar_campo("Número*", "doce be", revision).raise_for_status().json()["valor"]
+    assert numero == "12B"
+    r = di.editar_campo("Número*", numero, revision).raise_for_status().json()
+    assert r["valores_confirmados"] == {"Número*": "12B"}
+    assert di.dictar_campo("Número*", "quince", r["revision"]).raise_for_status().json() == {"valor": "15"}
+    assert di("dime qué datos pide el formulario")["valores_confirmados"] == {"Número*": "12B"}
 
 
 @pytest.mark.parametrize("entrada", [

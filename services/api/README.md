@@ -235,7 +235,8 @@ desde el gestor de extensiones. Después recarga la demo.
 Para reproducir el caso del catálogo, añade `--sin-web --port 8000` al comando de arranque.
 El catálogo se consulta sin claves de búsqueda. La lectura del portal municipal requiere internet.
 
-Recarga la extensión **0.11.0** para leer los tipos de control y las marcas de obligatoriedad.
+Recarga la extensión **0.12.0** para recuperar la navegación de la ficha municipal si el navegador
+se queda en el listado después de pulsar «Inscribirse».
 Si falta la extensión, PuenteVoz pide revisar el permiso y conserva la ficha al recargar la
 pestaña. Si el portal tarda en responder, ofrece un reintento con confirmación. Si la página
 carga pero los campos no se pueden verificar, propone buscar otra actividad.

@@ -164,6 +164,8 @@ class ExtractorDictado:
         dictado = _limpiar_dictado(texto)
         rotulos = {ROTULOS[m[1]] for m in ROTULO.finditer(normalizar(dictado))}
         compatibles = {campo_esperado}
+        if campo_esperado == "direccion_via":
+            compatibles.add("direccion")
         if campo_esperado in {"dni", "documento"}:
             compatibles.update({"dni", "documento"})
         if campo_esperado == "nombre_completo":
@@ -193,6 +195,8 @@ class ExtractorDictado:
                     campo_esperado in {"dni", "documento"} and documento_dictado(sin_rotulo))):
                 return r
         if self.respaldo is None:
+            return r
+        if campo_esperado in {"direccion_via", "numero_via"}:
             return r
         if campo_esperado == "email":
             if "@" not in texto and not re.search(r"\b(?:a\s?r+o[bv]a|punto)\b", literal):

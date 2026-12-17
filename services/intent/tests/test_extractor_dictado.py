@@ -127,6 +127,23 @@ def test_dictado_conserva_dni_sin_letra_y_no_usa_el_modelo_para_preferencias():
     inferir.assert_not_called()
 
 
+@pytest.mark.parametrize(("campo", "dicho", "valor"), [
+    ("direccion_via", "Calle 9 de Octubre", "Calle 9 de Octubre"),
+    ("direccion_via", "Av. del Cid, número 12, 3.º B", "Av. del Cid"),
+    ("direccion", "Av. del Cid, número 12, 3.º B", "Av. del Cid, 12, 3.º B"),
+    ("direccion_via", "Avenida", None),
+    ("numero_via", "El número del portal es treinta y dos letra be", "32B"),
+    ("numero_via", "sin número", "S/N"),
+    ("numero_via", "12 o 14", None),
+    ("numero_via", "12-14", None),
+])
+def test_dictado_de_domicilio_usa_la_casilla_esperada(campo, dicho, valor):
+    inferir = Mock()
+    resultado = ExtractorDictado(inferir).extraer(dicho, "proporcionar_dato", campo_esperado=campo)
+    assert resultado.datos.get(campo) == valor
+    inferir.assert_not_called()
+
+
 @pytest.mark.parametrize(("campo", "dicho", "salida", "valor"), [
     ("edad", "Un momento, ahora sí: setenta y dos", "72", 72),
     ("localidad", "Un momento, ahora sí: Benetússer", "Benetússer", "Benetússer"),

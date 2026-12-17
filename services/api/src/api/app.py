@@ -15,10 +15,11 @@ from pathlib import Path
 from typing import Annotated, Callable, Literal
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
+from .audio import guardar_audio_pruebas
 from .depuracion import sensible
 
 WEB = Path(__file__).parent / "web"
@@ -56,6 +57,12 @@ class MensajeEscrito(BaseModel):
     """Lo que la persona escribe con el teclado en lugar de decirlo."""
     texto: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     revision: int | None = Field(default=None, ge=0, le=10**12)
+
+
+class EdicionBorrador(BaseModel):
+    etiqueta: Annotated[str, StringConstraints(min_length=1, max_length=101)]
+    valor: Annotated[str, StringConstraints(max_length=160)] = Field(repr=False)
+    revision: int = Field(ge=0, le=10**12)
 
 
 class _Almacen:
@@ -238,10 +245,7 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
                 raise HTTPException(422, f"No he podido sintetizar la respuesta: {e}") from None
         return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
-    # Función síncrona: FastAPI la ejecuta en un hilo, así la inferencia no bloquea el servidor.
-    @app.post("/api/sesiones/{sesion_id}/audio", dependencies=[Depends(autorizar)])
-    async def enviar_audio(sesion_id: str, request: Request, response: Response):
-        s, cerrojo = almacen.obtener(sesion_id)
+    async def leer_audio(request: Request) -> bytes:
         declarado = request.headers.get("content-length")
         if declarado and declarado.isdigit() and int(declarado) > max_bytes:
             raise HTTPException(413, "El audio es demasiado largo.")
@@ -252,6 +256,19 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
                 raise HTTPException(413, "El audio es demasiado largo.")
         if not cuerpo:
             raise HTTPException(400, "No se ha recibido audio.")
+        return bytes(cuerpo)
+
+    def transcribir(audio: bytes) -> str:
+        try:
+            return transcriptor(audio)
+        except ValueError as e:
+            raise HTTPException(422, f"No he podido usar ese audio: {e}") from None
+
+    # La inferencia se ejecuta en un hilo para que no bloquee el servidor.
+    @app.post("/api/sesiones/{sesion_id}/audio", dependencies=[Depends(autorizar)])
+    async def enviar_audio(sesion_id: str, request: Request, response: Response):
+        s, cerrojo = almacen.obtener(sesion_id)
+        audio = await leer_audio(request)
         from starlette.concurrency import run_in_threadpool
 
         cabecera_revision = request.headers.get("x-puentevoz-revision")
@@ -262,10 +279,7 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
         def procesar():
             with cerrojo:
                 sensible.set(bool(getattr(s, "recogiendo_datos", False)))  # el registro no debe ver datos personales
-                try:
-                    texto = transcriptor(bytes(cuerpo))
-                except ValueError as e:  # audio vacío, silencioso, ilegible o demasiado largo
-                    raise HTTPException(422, f"No he podido usar ese audio: {e}") from None
+                texto = transcribir(audio)
                 respuesta = (gestor.procesar(s, texto) if revision is None else
                              gestor.procesar(s, texto, revision_vista=revision))
                 s.revision_dialogo += 1
@@ -302,6 +316,54 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
         def pagar_clon(codigo: str, resto: str):
             estado, cuerpo, cabeceras = puente.pedir(codigo, resto, "POST")
             return Response(cuerpo, status_code=estado, headers=cabeceras)
+
+    def comprobar_casilla(s, etiqueta: str, revision: int) -> None:
+        if revision != s.revision_dialogo or etiqueta not in gestor.campos_editables(s):
+            raise HTTPException(409, "El formulario cambió. Vuelve a abrir la casilla.", headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/sesiones/{sesion_id}/borrador/dictado", dependencies=[Depends(autorizar)])
+    async def dictar_campo(sesion_id: str, request: Request, response: Response,
+                          etiqueta: Annotated[str, Query(min_length=1, max_length=101)],
+                          revision: Annotated[int, Query(ge=0, le=10**12)]):
+        s, cerrojo = almacen.obtener(sesion_id)
+        audio = await leer_audio(request)
+        from starlette.concurrency import run_in_threadpool
+
+        def previsualizar():
+            with cerrojo:
+                comprobar_casilla(s, etiqueta, revision)
+                marca = sensible.set(True)
+                marca_audio = guardar_audio_pruebas.set(False)
+                try:
+                    texto = " ".join(transcribir(audio).split())
+                    if not texto:
+                        raise ValueError("No he oído el dato. Vuelve a dictarlo o escríbelo.")
+                    return str(gestor.leer_casilla(s, etiqueta, texto, escrito=False))
+                except ValueError as error:
+                    raise HTTPException(422, str(error), headers={"Cache-Control": "no-store"}) from None
+                finally:
+                    guardar_audio_pruebas.reset(marca_audio)
+                    sensible.reset(marca)
+
+        valor = await run_in_threadpool(previsualizar)
+        response.headers["Cache-Control"] = "no-store"
+        return {"valor": valor}
+
+    @app.put("/api/sesiones/{sesion_id}/borrador/campo", dependencies=[Depends(autorizar)])
+    def editar_campo(sesion_id: str, edicion: EdicionBorrador, response: Response):
+        s, cerrojo = almacen.obtener(sesion_id)
+        with cerrojo:
+            comprobar_casilla(s, edicion.etiqueta, edicion.revision)
+            marca = sensible.set(True)
+            try:
+                respuesta = gestor.editar_campo(s, edicion.etiqueta, " ".join(edicion.valor.split()))
+            except ValueError as error:
+                raise HTTPException(422, str(error), headers={"Cache-Control": "no-store"}) from None
+            finally:
+                sensible.reset(marca)
+            s.revision_dialogo += 1
+            response.headers["Cache-Control"] = "no-store"
+            return {**respuesta.como_dict(), "revision": s.revision_dialogo}
 
     if servir_web:
         app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

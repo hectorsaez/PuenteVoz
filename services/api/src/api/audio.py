@@ -1,5 +1,6 @@
 """Adaptador entre los bytes de audio recibidos y un STT."""
 
+from contextvars import ContextVar
 from datetime import datetime
 import json
 import logging
@@ -8,6 +9,7 @@ from time import perf_counter
 from typing import Callable
 
 logger = logging.getLogger(__name__)
+guardar_audio_pruebas: ContextVar[bool] = ContextVar("guardar_audio_pruebas", default=True)
 
 
 def transcriptor_de_stt(stt, leer_audio: Callable[[bytes], tuple], *, medir: bool = False,
@@ -30,7 +32,7 @@ def transcriptor_de_stt(stt, leer_audio: Callable[[bytes], tuple], *, medir: boo
         ms = (perf_counter() - inicio) * 1000
         if medir:
             logger.info("STT %.0f ms", ms)
-        if guardar is not None:
+        if guardar is not None and guardar_audio_pruebas.get():
             nombre = f"{datetime.now():%H%M%S_%f}.wav"
             (guardar / nombre).write_bytes(audio)
             crudo = getattr(getattr(stt, "modelo", None), "ultimo_crudo", None)
