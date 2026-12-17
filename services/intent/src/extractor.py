@@ -77,6 +77,8 @@ COMPLEMENTO_NO_GEOGRAFICO = re.compile(
     r"cualquier (?:sede|zona|sitio|lugar)|mi (?:barrio|zona)|familia|grupo|pareja|equipo|linea|persona|"
     r"silla de ruedas|directo|casa|turno|internet|comisaria|oficina|sede electronica|pagina web|"
     r"verano|invierno|primavera|otono|navidad|"
+    # «¿Hay sitio en el taller familiar…?»: una actividad no es un lugar.
+    r"(?:taller|curso|clase|concierto|visita|exposicion|actividad|evento|excursion|charla|conferencia)(?:es|s)?|"
     + "|".join((*MESES, *IDIOMAS)) + r"|\d{1,4})\b)"
 )
 VERBO_CON_EN = re.compile(

@@ -1,0 +1,172 @@
+"""Compra de entradas por el diálogo, siempre contra el CLON local de museos (nunca la web real)."""
+from __future__ import annotations
+
+import importlib.util
+import threading
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+from extractor import Extractor
+
+from orquestador.gestor import TEXTO_TARJETA, Orquestador, Prediccion, Propuesta, ResultadoBusqueda
+
+RAIZ = Path(__file__).resolve().parents[3]
+NAVEGADORES = RAIZ / "models/playwright"
+URL_REAL = "https://museosvalencia.omesa.es/apps/tickets/tickets.php?c={c}"
+
+
+class Beto:
+    intencion = "intencion_desconocida"
+
+    def clasificar(self, texto, contexto):
+        return Prediccion(self.intencion, .99)
+
+
+class Recomendador:
+    def __init__(self, c=12, nombre="Museo de la Semana Santa Marinera"):
+        self.c, self.nombre = c, nombre
+
+    def buscar(self, peticion, filtros, tipos, **_):
+        return ResultadoBusqueda(Propuesta(f"museo_{self.c}", "visita_museo", self.nombre, None, None,
+                                           "https://museosvalencia.omesa.es/apps/tickets/index.php",
+                                           URL_REAL.format(c=self.c), .9, tipo_tramite="compra_entradas"),
+                                 "propuesta")
+
+    def vigente(self, propuesta, filtros):
+        return True
+
+
+class LocalizadorProhibido:
+    """Una compra nunca pasa por el localizador: miraría la web real."""
+
+    def localizar(self, propuesta):
+        raise AssertionError("no se localiza una compra de entradas")
+
+
+def dialogo(portal, recomendador=None):
+    beto = Beto()
+    gestor = Orquestador(beto, recomendador or Recomendador(), extractor=Extractor(),
+                         localizador=LocalizadorProhibido(), recoger_datos=True, portal=portal)
+    s = gestor.crear_sesion()
+
+    def turno(texto, intencion="intencion_desconocida"):
+        beto.intencion = intencion
+        return gestor.procesar(s, texto)
+
+    return s, turno
+
+
+def test_sin_clon_solo_se_muestra_la_pagina_de_compra():
+    class SinClon:
+        compra_entradas = False
+
+    _, turno = dialogo(SinClon())
+    turno("quiero entradas para el museo", "solicitar_actividad")
+    r = turno("sí", "aceptar_actividad")
+    assert r.motivo == "compra_en_pagina" and r.siguiente_modulo == "mostrar_portal"
+    assert r.url_portal == URL_REAL.format(c=12) and "yo no compro nada" in r.texto
+
+
+def test_una_tarjeta_nunca_se_dicta_ni_se_repite():
+    s, turno = dialogo(None)
+    r = turno("Paga tú con mi tarjeta, es la 4000 0000 0000 0002 y el CVV 123")
+    assert r.texto == TEXTO_TARJETA and "4000" not in r.texto and not s.datos
+
+
+def test_tras_hablar_de_tarjeta_un_si_no_abre_nada():
+    class SinClon:
+        compra_entradas = True
+
+        def abrir_entradas(self, *a):
+            raise AssertionError("no se abre sin la pregunta delante")
+
+    _, turno = dialogo(SinClon())
+    turno("quiero entradas para el museo", "solicitar_actividad")
+    assert turno("sí", "aceptar_actividad").motivo == "confirmar_apertura"
+    assert turno("Mi tarjeta es la 4000 0000 0000 0002").texto == TEXTO_TARJETA
+    assert turno("sí").motivo != "pedir_cantidad_entradas"
+
+
+@pytest.fixture()
+def clon():
+    from resolver_pagina.clon_museos import crear_servidor
+    from resolver_pagina.inscripcion import NavegadorMunicipal
+    if importlib.util.find_spec("playwright") is None or not NAVEGADORES.exists():
+        pytest.skip("Playwright no instalado")
+    import os
+    os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(NAVEGADORES))
+    servidor = crear_servidor(0)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    navegador = NavegadorMunicipal(clon_museos=f"http://127.0.0.1:{servidor.server_address[1]}")
+    yield servidor, navegador
+    navegador.cerrar()
+    servidor.shutdown()
+    servidor.server_close()
+
+
+def hasta_el_correo(turno, cantidad, hora):
+    turno("quiero entradas para el museo", "solicitar_actividad")
+    assert turno("sí", "aceptar_actividad").motivo == "confirmar_apertura"
+    assert "¿Cuántas entradas" in turno("sí").texto
+    assert turno(cantidad).motivo == "pedir_dia_entradas"
+    assert turno("mañana").motivo == "pedir_hora_entradas"
+    r = turno(hora)
+    assert r.estado.value == "espera_autorizacion_datos", r.texto
+    assert "correo" in turno("sí").texto
+    assert turno("maria punto prueba arroba example punto com").estado.value == "espera_confirmacion_dato"
+    r = turno("sí")
+    assert r.motivo == "confirmar_declaracion" and "protección de datos" in r.texto
+    return turno("sí, lo he leído")
+
+
+def test_compra_gratis_completa_con_el_clon(clon):
+    servidor, navegador = clon
+    s, turno = dialogo(navegador)
+    r = hasta_el_correo(turno, "dos entradas", "a las once")
+    assert r.motivo == "confirmar_envio" and "2 entradas" in r.texto and "11:00" in r.texto
+    assert not servidor.taquilla.compras  # nada comprado sin el «sí» al resumen
+    r = turno("sí, cómpralas")
+    (compra,) = servidor.taquilla.compras.values()
+    assert compra.hora == "11:00" and compra.entradas == [("Individual", 2, 0.0)]
+    assert compra.fecha == date.today() + timedelta(days=1)
+    assert r.motivo == "entradas_compradas" and compra.localizador in r.texto
+    assert r.url_portal.endswith(f"/descargar/{compra.localizador}.pdf") and not s.datos
+
+
+def test_cambiar_la_hora_ante_el_resumen(clon):
+    servidor, navegador = clon
+    _, turno = dialogo(navegador)
+    hasta_el_correo(turno, "una entrada", "a las once")
+    r = turno("Cambia la hora, mejor a las seis de la tarde.")
+    assert r.motivo == "confirmar_envio" and "18:00" in r.texto
+    turno("sí")
+    assert [c.hora for c in servidor.taquilla.compras.values()] == ["18:00"]
+
+
+def test_evento_de_pago_se_para_en_la_pasarela(clon):
+    servidor, navegador = clon
+    s, turno = dialogo(navegador, Recomendador(90, "Visita guiada nocturna a las Torres de Serranos"))
+    r = hasta_el_correo(turno, "dos entradas generales", "a las nueve de la noche")
+    assert "Son 12 euros" in r.texto
+    r = turno("sí")
+    (compra,) = servidor.taquillas[90].compras.values()
+    assert r.motivo == "pago_municipal" and r.siguiente_modulo == "mostrar_portal"
+    # Se deja a la persona en la pasarela: la respuesta lleva su dirección.
+    assert r.url_portal.endswith(f"/apps/tickets/pago/{compra.localizador}") and not s.datos
+    assert turno("Mi tarjeta es 4000 0000 0000 0002").texto == TEXTO_TARJETA
+
+
+def test_hora_sin_plazas_ofrece_otra(clon):
+    servidor, navegador = clon
+    manana = date.today() + timedelta(days=1)
+    servidor.taquilla.vendidas[(manana, "16:00")] = 50
+    _, turno = dialogo(navegador)
+    turno("quiero entradas para el museo", "solicitar_actividad")
+    turno("sí", "aceptar_actividad")
+    turno("sí")
+    turno("dos entradas")
+    turno("mañana")
+    r = turno("a las cuatro de la tarde")
+    assert r.motivo == "hora_sin_plazas" and "ya no quedan plazas" in r.texto
+    assert turno("cancela").estado.value == "cancelado" and not servidor.taquilla.compras

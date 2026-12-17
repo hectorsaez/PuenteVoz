@@ -214,6 +214,18 @@ class PruebasNombreLiteral(unittest.TestCase):
         self.assertIsNone(r.nombra_actividad("Quiero usar el ordenador"))
         self.assertIsNone(r.nombra_actividad("Sí, por favor"))
 
+    def test_un_museo_nombrado_no_necesita_barrio(self):
+        def museo(id_, nombre, tramite="compra_entradas"):
+            return {**taller(id_, "visita_museo", nombre, "46010", estado="abierta"),
+                    "centro_nombre": nombre, "tipo_tramite": tramite}
+        a = [museo("cn", "Museo de Ciencias Naturales"), museo("mf", "Museo Fallero", "informacion_sin_venta_online"),
+             taller("y1", "yoga", "Yoga", "46015", estado="abierta"), taller("y2", "yoga", "Yoga", "46020", estado="abierta")]
+        r = RecomendadorE5(MotorDoble(a, [.9, .8, .7, .6]), Calibracion(.8377, .0145), reloj=lambda: HOY)
+        self.assertTrue(r.sede_unica("Quiero ir al Museo de Ciencias Naturales."))
+        self.assertTrue(r.sede_unica("Me gustaría ver el Museo Fallero"))
+        self.assertFalse(r.sede_unica("Quiero hacer yoga"))  # no es una entrada: el barrio sí importa
+        self.assertFalse(r.sede_unica("Quiero ir a un museo"))
+
 
 class PruebasTramites(unittest.TestCase):
     def test_tramite_no_pregunta_ubicacion(self):

@@ -72,6 +72,7 @@ fi
 cleanup() {
   echo -e "\nDeteniendo servidor PuenteVoz y liberando recursos..."
   [[ -n "$anunciador" ]] && kill "$anunciador" 2>/dev/null || true
+  [[ -n "${clon_museos:-}" ]] && kill "$clon_museos" 2>/dev/null || true
   fuser -k "$PUERTO/tcp" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
@@ -108,6 +109,19 @@ if [[ "${PUENTEVOZ_MODO_PRIVADO:-0}" != "1" && -f datasets/actividades/eventos_p
     datasets/actividades/catalogo_cmapm.json datasets/actividades/eventos_prueba.json data/catalogo_con_pruebas.json
   catalogo=(--catalogo data/catalogo_con_pruebas.json)
   echo "Modo pruebas: catálogo con $(python3 -c 'import json; print(len(json.load(open("datasets/actividades/eventos_prueba.json"))))') eventos de prueba."
+fi
+
+# Compra de entradas contra el clon local de museos: PUENTEVOZ_CLON_MUSEOS=1 (nunca en modo privado).
+# Arranca scripts/clon_museos.py en 127.0.0.1:8765 y añade al catálogo los museos y los eventos de prueba.
+extras_museos=()
+if [[ "${PUENTEVOZ_CLON_MUSEOS:-0}" == "1" && "${PUENTEVOZ_MODO_PRIVADO:-0}" != "1" ]]; then
+  uv run --offline --no-sync python scripts/clon_museos.py --puerto 8765 &
+  clon_museos=$!
+  mkdir -p data
+  PYTHONPATH=services/intent/src uv run --offline --no-sync python scripts/catalogo_eventos_museos.py "${catalogo[1]}" data/catalogo_con_museos.json
+  catalogo=(--catalogo data/catalogo_con_museos.json)
+  extras_museos=(--clon-museos http://127.0.0.1:8765)
+  echo "Modo pruebas: compra de entradas contra el clon de museos (http://127.0.0.1:8765)."
 fi
 
 # Audio de las pruebas (con permiso de quien habla): PUENTEVOZ_GUARDAR_AUDIO=1. Nunca en modo privado.
@@ -148,6 +162,7 @@ python -m api \
   --port "$PUERTO" \
   "${movil[@]}" \
   "${extras_audio[@]}" \
+  "${extras_museos[@]}" \
   --interprete "$INTERPRETE" \
   --inscripcion "$INSCRIPCION" \
   "$@"

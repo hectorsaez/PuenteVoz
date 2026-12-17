@@ -106,21 +106,35 @@ class _Almacen:
                 self._olvidar(dato[0])
 
 
+PREFIJO_CLON = "/clon-museos/"
+
+
 def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None = None,
               sintetizador: Callable[[str], bytes] | None = None,
               sintetizador_lento: Callable[[str], bytes] | None = None,
               max_bytes: int = 5 * 2**20, ttl: float = 1800, max_sesiones: int = 100,
               servir_web: bool = True, modo_privado: bool = False,
-              redes_permitidas: list[str] | None = None) -> FastAPI:
+              redes_permitidas: list[str] | None = None, clon_museos: str | None = None) -> FastAPI:
     """`transcriptor` recibe los bytes de un WAV y devuelve el texto; `gestor` es un Orquestador.
 
     `sintetizador` (opcional) recibe un texto y devuelve los bytes de un WAV; sin él no hay voz.
     `modo_privado` impide que el navegador o un proxy guarden en caché las respuestas de la API.
     `redes_permitidas` (p. ej. ["192.168.18.0/24", "127.0.0.0/8"]) rechaza con 403 cualquier
     conexión que no venga de esas redes: sirve para abrir el puerto solo a la red local.
+    `clon_museos` (URL en 127.0.0.1): las direcciones del clon que lleguen en `url_portal` (pasarela de pago,
+    entrada en PDF) se cambian por enlaces de un solo uso del servidor, para abrirlas desde la tablet.
     """
     cerrojo_voz = threading.Lock()  # los motores TTS no son reentrantes
     almacen = _Almacen(gestor, ttl, max_sesiones)
+    puente = None
+    if clon_museos:
+        from .puente_clon import PuenteClon
+        puente = PuenteClon(clon_museos)
+
+    def con_enlaces(respuesta: dict) -> dict:
+        if puente is not None and respuesta.get("url_portal"):
+            respuesta["url_portal"] = puente.reescribir(respuesta["url_portal"])
+        return respuesta
     app = FastAPI(title="PuenteVoz", docs_url=None, redoc_url=None, openapi_url=None)
 
     if redes_permitidas:
@@ -255,7 +269,7 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
                 respuesta = (gestor.procesar(s, texto) if revision is None else
                              gestor.procesar(s, texto, revision_vista=revision))
                 s.revision_dialogo += 1
-                return texto, {**respuesta.como_dict(), "revision": s.revision_dialogo}
+                return texto, con_enlaces({**respuesta.como_dict(), "revision": s.revision_dialogo})
 
         texto, respuesta = await run_in_threadpool(procesar)
         response.headers["Cache-Control"] = "no-store"
@@ -270,9 +284,24 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
             sensible.set(bool(getattr(s, "recogiendo_datos", False)))  # el registro no debe ver datos personales
             respuesta = gestor.procesar(s, texto, revision_vista=mensaje.revision, escrito=True)
             s.revision_dialogo += 1
-            resultado = {**respuesta.como_dict(), "revision": s.revision_dialogo}
+            resultado = con_enlaces({**respuesta.como_dict(), "revision": s.revision_dialogo})
         response.headers["Cache-Control"] = "no-store"
         return {"transcripcion": texto, "respuesta": resultado}
+
+    if puente is not None:
+        # Sin token de la API a propósito: lo abre el navegador al pulsar el enlace. El código de un solo
+        # uso (aleatorio, 30 minutos) solo da esa página del clon y su hoja de estilos.
+        @app.get(PREFIJO_CLON + "{codigo}")
+        @app.get(PREFIJO_CLON + "{codigo}/{resto:path}")
+        def pagina_clon(codigo: str, resto: str = ""):
+            estado, cuerpo, cabeceras = puente.pedir(codigo, resto)
+            return Response(cuerpo, status_code=estado, headers=cabeceras)
+
+        # Solo el botón «Pagar» de la pasarela simulada: no lleva datos (la tarjeta nunca se envía).
+        @app.post(PREFIJO_CLON + "{codigo}/{resto:path}")
+        def pagar_clon(codigo: str, resto: str):
+            estado, cuerpo, cabeceras = puente.pedir(codigo, resto, "POST")
+            return Response(cuerpo, status_code=estado, headers=cabeceras)
 
     if servir_web:
         app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

@@ -55,6 +55,8 @@ class EstadoPortal:
     errores: tuple[str, ...] = ()
     se_puede_enviar: bool = False
     invalidos: tuple[int, ...] = ()  # controles cuyo valor no acepta el propio formulario
+    url: str | None = None  # pasarela de pago o justificante, para que la persona siga desde ahí
+    libres: tuple[tuple[str, int], ...] = ()  # compra de entradas: (hora, plazas libres)
 
     @property
     def declaraciones(self) -> tuple[Control, ...]:
@@ -80,8 +82,15 @@ class NavegadorMunicipal:
     """Dueño del navegador. Todas las llamadas a Playwright pasan por un único hilo."""
 
     def __init__(self, *, portal_simulado: Path | None = None, espera: float = 15.0,
-                 cualquier_actividad: bool = False):
+                 cualquier_actividad: bool = False, clon_museos: str | None = None):
         self.portal_simulado = Path(portal_simulado) if portal_simulado else None
+        # Compra de entradas: solo contra el clon local (scripts/clon_museos.py), nunca la web real.
+        self.origen_clon = None
+        if clon_museos:
+            u = urlparse(clon_museos)
+            if u.hostname not in ("127.0.0.1", "localhost"):
+                raise ValueError("El clon de museos tiene que estar en este equipo (127.0.0.1).")
+            self.origen_clon = f"{u.scheme}://{u.netloc}"
         # Solo con el portal simulado: añade la actividad pedida al listado de pruebas, para
         # recorrer la inscripción por voz en la tablet con cualquier actividad del catálogo.
         self.cualquier_actividad = cualquier_actividad
@@ -124,6 +133,21 @@ class NavegadorMunicipal:
             self._hilo.shutdown(wait=False)
 
     # --- sesiones ------------------------------------------------------------------------
+    @property
+    def compra_entradas(self) -> bool:
+        """Solo se compran entradas contra el clon local."""
+        return self.origen_clon is not None
+
+    def abrir_entradas(self, url_tramite: str, nombre: str):
+        """Abre la página de compra en el clon (misma ruta que en la web real). No compra nada."""
+        if not self.compra_entradas:
+            raise RuntimeError("Sin clon de museos no se abre ninguna compra.")
+        from .entradas import SesionEntradas
+        u = urlparse(url_tramite)
+        sesion = SesionEntradas(self, nombre, self.origen_clon + u.path + (f"?{u.query}" if u.query else ""))
+        sesion._ejecutar(sesion._abrir)
+        return sesion
+
     def abrir(self, nombre: str, centro: str | None) -> "SesionPortal":
         """Abre la ficha de la actividad en un contexto nuevo. Puede reservar plaza: solo tras el «sí»."""
         sesion = SesionPortal(self, nombre, centro)

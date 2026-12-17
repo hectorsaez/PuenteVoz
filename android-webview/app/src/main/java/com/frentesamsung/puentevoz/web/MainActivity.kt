@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -15,9 +16,11 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.view.View
 import android.view.WindowInsets
 import android.widget.FrameLayout
+import android.widget.Toast
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -32,6 +35,9 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
@@ -83,6 +89,8 @@ class MainActivity : Activity() {
             }
             webViewClient = Cliente()
             webChromeClient = Navegador()
+            // El WebView no muestra PDF: la entrada comprada se descarga y se abre con el visor del sistema.
+            setDownloadListener { url, _, _, tipo, _ -> descargarEntrada(url, tipo) }
         }
         // El WebView no respeta su relleno: se coloca en un contenedor con el color de la cabecera
         // de la web, que es el que se ve detrás de la barra de estado y la de navegación.
@@ -239,6 +247,71 @@ class MainActivity : Activity() {
                 if (id != busqueda) return@post
                 if (ok) usar(url) else pedirDireccion("No responde PuenteVoz en $texto. Revisa los números.")
             }
+        }
+    }
+
+    // --- Entrada en PDF (compra de entradas) ------------------------------------------------------
+
+    /** Baja la entrada por la conexión que comprueba la clave del servidor (solo del servidor y solo PDF),
+     *  la guarda en Descargas y la abre con el visor de PDF del sistema. */
+    private fun descargarEntrada(url: String, tipo: String?) {
+        if (!esServidor(Uri.parse(url)) || tipo?.startsWith("application/pdf") == false) return
+        Toast.makeText(this, "Descargando la entrada…", Toast.LENGTH_SHORT).show()
+        hilos.execute {
+            val pdf = try {
+                val contexto = SSLContext.getInstance("TLS").apply { init(null, arrayOf(ConfiaEnLaClave()), null) }
+                val conexion = (URL(url).openConnection() as HttpsURLConnection).apply {
+                    sslSocketFactory = contexto.socketFactory
+                    hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true } // la identidad la da la clave
+                    connectTimeout = 5000
+                    readTimeout = 15000
+                }
+                try {
+                    if (conexion.responseCode == 200 && conexion.contentType?.startsWith("application/pdf") == true)
+                        conexion.inputStream.use { it.readBytes() }.takeIf { it.size <= MAXIMO_PDF }
+                    else null
+                } finally {
+                    conexion.disconnect()
+                }
+            } catch (_: Exception) {
+                null
+            }
+            val guardada = pdf?.let { guardarEnDescargas(it) }
+            principal.post {
+                if (guardada == null) {
+                    Toast.makeText(this, "No he podido descargar la entrada. Pide a PuenteVoz el enlace otra vez.",
+                        Toast.LENGTH_LONG).show()
+                } else {
+                    abrirPdf(guardada)
+                }
+            }
+        }
+    }
+
+    private fun guardarEnDescargas(pdf: ByteArray): Uri? = try {
+        val nombre = "Entrada PuenteVoz " + SimpleDateFormat("yyyy-MM-dd HH.mm", Locale("es", "ES")).format(Date())
+        val valores = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, "$nombre.pdf")
+            put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, valores)?.also { destino ->
+            contentResolver.openOutputStream(destino)?.use { it.write(pdf) }
+            valores.clear()
+            valores.put(MediaStore.Downloads.IS_PENDING, 0)
+            contentResolver.update(destino, valores, null, null)
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun abrirPdf(destino: Uri) {
+        val ver = Intent(Intent.ACTION_VIEW).setDataAndType(destino, "application/pdf")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivity(ver)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "La entrada está guardada en Descargas.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -409,5 +482,6 @@ class MainActivity : Activity() {
         const val SERVICIO = "_puentevoz._tcp"
         const val PUERTO = 8000
         const val ESPERA_MS = 9000L
+        const val MAXIMO_PDF = 5 * 1024 * 1024  // una entrada ocupa unos pocos KB
     }
 }

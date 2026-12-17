@@ -107,7 +107,7 @@ def cargar_qwen(gestor, modo: str, dispositivo: str, *, dictado: bool) -> tuple[
     return estado_interprete, estado_dictado
 
 
-def cargar_inscripcion(gestor, modo):
+def cargar_inscripcion(gestor, modo, clon_museos=None):
     """Navegador del servidor para apuntar a la persona sin que toque el portal municipal.
 
     simulado: portal de pruebas en datasets/portal_simulado (no sale nada a internet).
@@ -118,7 +118,8 @@ def cargar_inscripcion(gestor, modo):
     try:
         from resolver_pagina.inscripcion import NavegadorMunicipal
         simulado = Path("datasets/portal_simulado") if modo == "simulado" else None
-        navegador = NavegadorMunicipal(portal_simulado=simulado, cualquier_actividad=simulado is not None)
+        navegador = NavegadorMunicipal(portal_simulado=simulado, cualquier_actividad=simulado is not None,
+                                       clon_museos=clon_museos)
         if not navegador.disponible():
             return "desactivada (falta Playwright: uv sync --group inscripcion)."
     except Exception as e:
@@ -158,6 +159,8 @@ def main():
                    default=os.environ.get("PUENTEVOZ_INTERPRETE", "local"),
                    help="local: intérprete Qwen2.5-1.5B en CPU, Metal o CUDA según el equipo. "
                         "Solo entra cuando no se entiende una frase; local y sin red.")
+    p.add_argument("--clon-museos", default=None, metavar="URL",
+                   help="compra de entradas contra el clon local (scripts/clon_museos.py), p. ej. http://127.0.0.1:8765")
     p.add_argument("--inscripcion", choices=["no", "simulado", "real"],
                    default=os.environ.get("PUENTEVOZ_INSCRIPCION", "no"),
                    help="simulado: PuenteVoz rellena y envía la inscripción en un portal de pruebas; "
@@ -220,7 +223,9 @@ def main():
     )
     print(f"Intérprete LLM: {estado_interprete}", flush=True)
     print(f"Extracción de datos: {estado_dictado}", flush=True)
-    print(f"Inscripción desde el servidor: {cargar_inscripcion(gestor, args.inscripcion)}", flush=True)
+    print(f"Inscripción desde el servidor: {cargar_inscripcion(gestor, args.inscripcion, args.clon_museos)}", flush=True)
+    if args.clon_museos and getattr(gestor.portal, "compra_entradas", False):
+        print(f"Compra de entradas: contra el clon de museos en {args.clon_museos} (nunca la web real).", flush=True)
     if usa_mlx:
         print("Cargando Whisper Turbo en Metal. Si es el primer arranque, se descargarán los pesos.", flush=True)
     stt = STT(args.stt, dispositivo_stt,
@@ -253,6 +258,8 @@ def main():
         extra = {"ttl": TTL_SESION_PRIVADA, "modo_privado": True}
     if args.redes_permitidas:
         extra["redes_permitidas"] = args.redes_permitidas.split(",")
+    if args.clon_museos and getattr(gestor.portal, "compra_entradas", False):
+        extra["clon_museos"] = args.clon_museos  # la tablet abre la pasarela y el PDF a través del servidor
     app = crear_app(transcriptor, gestor, token=token, sintetizador=sintetizador,
                     sintetizador_lento=sintetizador_lento, **extra)
 

@@ -74,7 +74,8 @@ function burbuja(texto, clase, enlace, etiqueta = "Abrir la página encontrada")
   } else {
     d.textContent = texto;
   }
-  if (enlace && /^https?:\/\//i.test(enlace)) {
+  // Además de páginas externas, los enlaces de un solo uso del servidor a la pasarela o la entrada del clon.
+  if (enlace && (/^https?:\/\//i.test(enlace) || /^\/clon-museos\/[\w-]+$/.test(enlace))) {
     d.appendChild(document.createElement("br"));
     const a = document.createElement("a");
     a.href = enlace; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = etiqueta;
@@ -304,7 +305,11 @@ function mostrarRespuesta(r) {
   const prueba = r.url_portal?.startsWith("https://saludaalsol.com/clases");
   const municipal = ["listado_municipal", "confirmar_apertura", "extension_no_disponible",
     "portal_sin_respuesta", "campos_no_verificados"].includes(r.motivo) || r.apertura_municipal;
-  const etiquetaPortal = r.motivo === "formulario_verificado" ? "Consultar la fuente" : undefined;
+  const etiquetaPortal = {
+    formulario_verificado: "Consultar la fuente",
+    pago_municipal: "Abrir la página de pago",
+    entradas_compradas: "Descargar la entrada (PDF)",
+  }[r.motivo];
   burbuja(r.texto, "sistema", municipal ? null : r.url_portal, etiquetaPortal);
   if (aperturaMunicipal && !r.apertura_municipal) cerrarApertura();
   const bloqueado = Boolean(r.bloqueo_municipal && aperturaMunicipal?.apertura === r.apertura_municipal);
