@@ -81,7 +81,7 @@
     const loc = texto.match(/localizador\s*:?\s*([A-Z0-9][A-Z0-9-]{3,30})/i);
     const errores = [...document.querySelectorAll(".ui-messages-error,.ui-message-error,[role=alert]")]
       .filter(esVisible).map(el => limpio(el.innerText)).filter(Boolean);
-    return {exito, localizador: loc ? loc[1] : null, errores: errores.map(e => e.slice(0, 300))};
+    return {exito, pago: paginaDePago(), localizador: loc ? loc[1] : null, errores: errores.map(e => e.slice(0, 300))};
   }
 
   const {accion, nombre, centro} = args;
@@ -94,6 +94,7 @@
       campos: camposDeSolicitud(nombre, centro),
       enlace: enlaceDeSolicitud(nombre, centro),
       sinPlazas,
+      pago: paginaDePago(),
       resultado: resultado(),
     };
   }

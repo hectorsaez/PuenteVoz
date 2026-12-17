@@ -21,6 +21,7 @@ DOMINIOS_PROTOTIPO = {
     "www.valencia.es", "inscripciones.torrent.es", "auca.es",
     "andanesdart.es", "www.quartesport.com", "www.manises.es", "www.burjassot.org",
     "saludaalsol.com", "www.aliarte-ceramica.com", "www.padelalborayaindoor.com", "vestpadelclub.com",
+    "museosvalencia.omesa.es",  # venta de entradas de los museos municipales (catalogo_museos.json)
 }
 ZONAS_CANONICAS = {clave(alias): clave(nombre)
                   for nombre, aliases in ALIAS_CENTROS.items() for alias in aliases}

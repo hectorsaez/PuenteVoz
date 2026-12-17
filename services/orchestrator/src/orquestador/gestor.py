@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, timedelta
 from difflib import SequenceMatcher
 from enum import Enum
@@ -28,6 +28,7 @@ from .datos import AYUDA_DATO, AYUDA_INSISTENTE, CORREGIR_SIN_CAMPO, PETICION_CO
 from .datos import (AUTORIZO, BORRAR_DATOS, CAMPOS_SOLICITUD, CONFIRMA_NOMBRE_COMPUESTO, ES_CORRECTO, LETRAS_EN_VOZ,
                     NO_CORRECTO, OFERTA_NO, OMITIR, dice_no, empieza_por_no, leer_en_voz)
 from .formularios import CODIGOS, TIPOS_DICTABLES, CampoPortal, codigos_formulario
+from . import compra_entradas as entradas
 
 
 logger = logging.getLogger(__name__)
@@ -183,6 +184,8 @@ class Sesion:
     confirmacion_envio: bool = False
     eligiendo_correccion: bool = False  # preguntó «¿qué dato quieres cambiar?»
     reclamados: set[str] = field(default_factory=set)  # obligatorios omitidos que ya se volvieron a pedir
+    # Compra de entradas (compra_entradas.py): cantidad, día y hora elegidos en la página de compra.
+    compra: entradas.CompraEnCurso | None = field(default=None, repr=False)
 
     @property
     def recogiendo_datos(self) -> bool:
@@ -206,6 +209,7 @@ class Sesion:
         self.declaraciones_aceptadas.clear()
         self.confirmacion_declaracion = self.confirmacion_envio = False
         self.reclamados.clear()
+        self.compra = None
         if portal is not None:
             try:
                 portal.cerrar()
@@ -231,6 +235,8 @@ class Respuesta:
     valores_confirmados: dict[str, str] = field(default_factory=dict, repr=False)
     texto_voz: str | None = field(default=None, repr=False)
     campos_editables: tuple[str, ...] = ()
+    # Una entrada recién comprada o apartada, para «Mis entradas» del dispositivo (solo en esa respuesta).
+    entrada: dict[str, Any] | None = None
 
     def como_dict(self) -> dict[str, Any]:
         dato = asdict(self)
@@ -362,7 +368,9 @@ AFIRMATIVAS = {
 AFIRMACION_FUERTE = frozenset({"si", "vale", "claro", "venga", "interesa", "acuerdo", "apuntarme", "apuntame",
                                "perfecto", "adelante", "ok", "okey", "acepto"})
 AFIRMACION_RELLENO = frozenset({"me", "de", "por", "favor", "gracias", "bueno", "pues", "quiero", "eso", "es",
-                                "muy", "bien", "genial", "estupendo", "gustaria", "mucho", "esa", "actividad"})
+                                "muy", "bien", "genial", "estupendo", "gustaria", "mucho", "esa", "actividad",
+                                # entradas: «Sí, ese mismo», «Vale, quiero sacar la entrada», «Sí, quiero ir»
+                                "ese", "mismo", "misma", "ir", "sacar", "comprar", "la", "las", "entrada", "entradas"})
 NEGADORES = frozenset({"no", "nada", "tampoco", "otra", "otro", "nunca", "ni"})
 
 
@@ -402,13 +410,21 @@ CONFIRMACIONES_AVISO = CONFIRMACIONES_APERTURA | {"si acepto", "acepto"}
 # Inscripción desde el servidor: solo frases literales; ningún modelo concede estos permisos.
 TIPO_NIE = re.compile(r"\b(?:nie|soy extranjer[oa]|tarjeta de residencia|numero de extranjero)\b")
 TIPO_NIF = re.compile(r"\bnif\b")
+# PuenteVoz no maneja datos de tarjeta: al llegar al pago se detiene y la persona sigue por su cuenta.
+TEXTO_TARJETA = ("No uso datos de tarjeta, así que no me los digas. El pago lo haces tú en la página; "
+                 "yo no pago nada.")
+TEXTO_PAGO = ("Ahora la página pide el pago. Ese paso lo haces tú: yo no manejo datos de tarjeta "
+              "y no he pagado nada. Te muestro la página.")
 TIPO_DOCUMENTO = re.compile(r"\btipo (?:de )?(?:documento|identificacion|doc)\b|\bdocumento de identidad\b")
 CONFIRMACIONES_DECLARACION = {"si", "si es cierto", "es cierto", "si es verdad", "es verdad", "confirmo",
                               "si confirmo", "lo confirmo", "si lo confirmo", "si acepto", "acepto",
-                              "si lo acepto", "si correcto", "correcto", "si claro", "claro que si"}
+                              "si lo acepto", "si correcto", "correcto", "si claro", "claro que si",
+                              "si lo he leido", "lo he leido", "si la he leido", "he leido", "si leido"}
 CONFIRMACIONES_ENVIO = {"si", "si enviala", "enviala", "si envia", "si por favor", "si adelante",
                         "adelante", "confirmo", "si confirmo", "si apuntame", "apuntame", "si inscribeme",
-                        "inscribeme", "si mandala", "mandala"}
+                        "inscribeme", "si mandala", "mandala", "si compralas", "compralas", "si compralo",
+                        "compralo", "si compra", "compra", "si sacalas", "sacalas", "si compra las entradas",
+                        "si compralas por favor", "compralas por favor"}
 PETICION_ENVIO = re.compile(r"(?:si )?(?:enviala|envia(?:la)? (?:la )?solicitud|mandala|apuntame(?: ya)?|"
                             r"inscribeme(?: ya)?|termina (?:la )?inscripcion)(?: por favor)?")
 NOMBRES_SIN_CONFIRMACION = frozenset({"nombre", "nombre_completo", "apellidos", "primer_apellido",
@@ -707,7 +723,8 @@ class Orquestador:
                 s.ubicacion, s.ubicacion_preguntada = encontrada, True
         falta_ubicacion = (self.preguntar_ubicacion and not s.ubicacion_preguntada and not s.ubicacion
                            and not (LUGAR & s.filtros.keys()) and "ubicacion" not in s.preferencias_omitidas
-                           and not ubicacion.es_tramite(s.peticion))
+                           and not ubicacion.es_tramite(s.peticion)
+                           and not (s.peticion and getattr(self.recomendador, "sede_unica", lambda _: False)(s.peticion)))
         buscar_antes_de_preguntar = (falta_ubicacion and bool(s.peticion) and not s.quiere_recomendacion
                                     and "categoria_actividad" not in s.filtros and not s.categoria_pendiente
                                     and getattr(self.recomendador, "web", None) is not None)
@@ -1173,6 +1190,8 @@ class Orquestador:
             return self._responder(s, "No he podido confirmar que la inscripción siga abierta. ¿Buscamos otra actividad?",
                                    "vigencia_no_confirmada")
         s.estado = Estado.ACTIVIDAD_ACEPTADA
+        if p.tipo_tramite in ("compra_entradas", "informacion_sin_venta_online"):
+            return self._aceptar_entradas(s)
         if self.localizador is not None:
             try:
                 localizacion = self.localizador.localizar(p)
@@ -1214,8 +1233,154 @@ class Orquestador:
         return self._responder(s, f"De acuerdo. Has elegido {p.nombre}. El siguiente paso será localizar su formulario.",
                                siguiente="localizador_formulario")
 
+    # --- compra de entradas (museos y eventos) -------------------------------------------------
+
+    def _compra_en_servidor(self) -> bool:
+        return bool(getattr(self.portal, "compra_entradas", False))
+
+    def _aceptar_entradas(self, s: Sesion) -> Respuesta:
+        """Museos y eventos con entrada: nunca se pasa por el localizador (que miraría la web real)."""
+        p = s.propuesta
+        s.url_portal = p.url_tramite
+        if p.tipo_tramite == "informacion_sin_venta_online":
+            s.estado = Estado.INICIO
+            return self._responder(s, f"En la web de museos no se venden entradas en línea para {p.nombre}. "
+                                   "Te muestro su página.", "sin_venta_online", "mostrar_portal")
+        if not self._compra_en_servidor():
+            s.estado = Estado.INICIO
+            return self._responder(s, f"Las entradas de {p.nombre} se compran en su página. Te la muestro; "
+                                   "yo no compro nada.", "compra_en_pagina", "mostrar_portal")
+        s.estado = Estado.PORTAL_LOCALIZADO
+        s.listado_municipal = True
+        s.fallo_apertura = None
+        return self._preguntar_apertura(s)
+
+    def _abrir_compra(self, s: Sesion) -> Respuesta:
+        p = s.propuesta
+        try:
+            sesion = self.portal.abrir_entradas(p.url_tramite, p.nombre)
+        except Exception:
+            sesion = None
+        if sesion is None or sesion.estado.fase != "entradas":
+            if sesion is not None:
+                sesion.cerrar()
+            s.apertura_municipal = None
+            return self._responder(s, "No he podido abrir la página de compra. No he comprado nada.",
+                                   "portal_no_disponible", "mostrar_portal")
+        s.portal_servidor = sesion
+        s.compra = entradas.CompraEnCurso.desde_pagina(sesion.info)
+        # La apertura queda en la compra hasta llegar a los datos: así nadie la toma por un formulario pendiente.
+        s.compra.apertura, s.apertura_municipal = s.apertura_municipal, None
+        return self._responder(s, entradas.pregunta_cantidad(s.compra), "pedir_cantidad_entradas")
+
+    def _turno_compra(self, s: Sesion, texto: str) -> Respuesta:
+        c = s.compra
+        if entradas.pide_cancelar(texto):
+            return self._cancelar(s)
+        if c.fase == "cantidad":
+            cantidades = entradas.entender_cantidad(texto, c.tipos)
+            if not cantidades:
+                return self._responder(s, "No he entendido cuántas entradas. " + entradas.pregunta_cantidad(c),
+                                       "pedir_cantidad_entradas")
+            c.cantidades, c.fase = cantidades, "dia"
+            return self._responder(s, entradas.pregunta_dia(c), "pedir_dia_entradas")
+        if c.fase == "dia":
+            hoy = self.reloj()
+            dia = entradas.entender_dia(texto, hoy)
+            prefijo_dia = ""
+            if dia is None and entradas.pide_lo_antes_posible(texto):
+                dia = self._dia_mas_cercano(s, hoy)
+                if dia is None:
+                    return self._responder(s, "En las próximas dos semanas no queda sitio. ¿Quieres otro día?",
+                                           "pedir_dia_entradas")
+                cuando = ("hoy" if dia == hoy else "mañana" if dia == hoy + timedelta(days=1)
+                          else entradas.fecha_hablada(dia))
+                prefijo_dia = f"El día más cercano con sitio es {cuando}. "
+            if dia is None:
+                return self._responder(s, entradas.pregunta_dia(c, "No he entendido el día. "), "pedir_dia_entradas")
+            if dia < hoy:
+                return self._responder(s, entradas.pregunta_dia(c, "Esa fecha ya ha pasado. "), "pedir_dia_entradas")
+            if c.fechas and dia not in c.fechas:
+                cuando = entradas.fecha_hablada(dia)
+                return self._responder(s, entradas.pregunta_dia(c, f"{cuando[0].upper()}{cuando[1:]} no hay sesión. "),
+                                       "pedir_dia_entradas")
+            estado = s.portal_servidor.elegir(c.cantidades, dia)
+            if estado.fase != "franjas":
+                return self._responder(s, entradas.pregunta_dia(c, "La página no admite ese día. "),
+                                       "pedir_dia_entradas")
+            c.fecha, c.libres = dia, dict(estado.libres)
+            libres = [h for h in c.franjas if c.libres.get(h, 0) >= c.total]
+            if not libres:
+                return self._responder(s, "Ese día ya no quedan plazas. ¿Qué otro día quieres ir?", "pedir_dia_entradas")
+            if len(c.franjas) == 1:
+                return self._elegir_hora(s, libres[0], f"{prefijo_dia}La sesión es a las {libres[0]}. ")
+            c.fase = "hora"
+            if entradas.dice_hora(texto, c):  # «pasado mañana al mediodía»: se sigue con la hora dicha
+                return self._turno_compra(s, texto)
+            return self._responder(s, entradas.pregunta_hora(c, prefijo_dia), "pedir_hora_entradas")
+        hora = entradas.entender_hora(texto, c.franjas)
+        if hora is None and (momento := entradas.momento_del_dia(texto, c)):
+            nombre, encajan = momento
+            if len(encajan) == 1:  # una sola sesión a esa hora del día: se elige y se dice
+                return self._elegir_hora(s, encajan[0], f"{nombre.capitalize()} es a las {encajan[0]}. ")
+            if encajan:
+                opciones = (" y ".join(f"a las {h}" for h in encajan) if len(encajan) <= 4
+                            else f"de {encajan[0]} a {encajan[-1]}, cada media hora" if all(
+                                int(b[:2]) * 60 + int(b[3:]) - int(a[:2]) * 60 - int(a[3:]) == 30
+                                for a, b in zip(encajan, encajan[1:])) else f"de {encajan[0]} a {encajan[-1]}")
+                return self._responder(s, f"{nombre.capitalize()} hay sitio {opciones}. ¿A qué hora quieres ir?",
+                                       "pedir_hora_entradas")
+            else:
+                return self._responder(s, entradas.pregunta_hora(c, f"{nombre.capitalize()} no hay sesión. "),
+                                       "pedir_hora_entradas")
+        if hora is None:
+            return self._responder(s, entradas.pregunta_hora(c, "No he entendido la hora. "), "pedir_hora_entradas")
+        if c.libres.get(hora, 0) < c.total:
+            return self._responder(s, entradas.otras_horas(c, hora), "hora_sin_plazas")
+        return self._elegir_hora(s, hora)
+
+    def _dia_mas_cercano(self, s: Sesion, hoy: date) -> date | None:
+        """«El día más cercano»: el primero de las dos próximas semanas con sitio para todas las entradas."""
+        c = s.compra
+        for n in range(15):
+            dia = hoy + timedelta(days=n)
+            if c.fechas and dia not in c.fechas:
+                continue
+            estado = s.portal_servidor.elegir(c.cantidades, dia)
+            if estado.fase == "franjas" and any(libres >= c.total for _, libres in dict(estado.libres).items()):
+                return dia
+        return None
+
+    def _elegir_hora(self, s: Sesion, hora: str, prefijo: str = "") -> Respuesta:
+        c = s.compra
+        estado = s.portal_servidor.elegir_hora(hora)
+        if estado.fase != "formulario":
+            c.libres[hora] = 0
+            return self._responder(s, entradas.otras_horas(c, hora), "hora_sin_plazas")
+        c.hora, c.fase, c.prefijo = hora, "datos", prefijo
+        s.apertura_municipal = c.apertura
+        return self._tras_portal(s, estado)
+
+    def _cambiar_hora_compra(self, s: Sesion, literal: str) -> Respuesta | None:
+        """«Mejor a las seis» ante el resumen: se cambia la hora en la página y se vuelve a resumir."""
+        c = s.compra
+        if c is None or c.fase != "datos" or not entradas.CAMBIO_HORA.search(literal):
+            return None
+        hora = entradas.entender_hora(literal, c.franjas)
+        if hora is None:
+            return None
+        s.confirmacion_envio = s.confirmacion_declaracion = False
+        if c.libres.get(hora, 0) < c.total or s.portal_servidor.elegir_hora(hora).fase != "formulario":
+            return self._responder(s, f"A las {hora} no quedan plazas. Sigo con las {c.hora}. "
+                                   "¿Compro las entradas? Dime sí o no.", "hora_sin_plazas")
+        c.hora = hora
+        return self._pedir_confirmacion_envio(s)
+
     def _preguntar_apertura(self, s: Sesion) -> Respuesta:
         s.confirmacion_apertura = True
+        if s.propuesta and s.propuesta.tipo_tramite == "compra_entradas":
+            return self._responder(s, "¿Quieres que abra la página de compra de entradas? "
+                                   "Aún no se comprará nada.", "confirmar_apertura")
         if s.propuesta and s.propuesta.tipo_tramite == "solicitud_clase_prueba":
             return self._responder(s, "¿Quieres que abra el formulario de la clase de prueba? "
                                    "La solicitud se envía desde la web del centro.", "confirmar_apertura")
@@ -1250,6 +1415,10 @@ class Orquestador:
             if not self._puede_recoger_datos(s):
                 return self._preparar_envio(s)
             s.estado = Estado.ESPERA_AUTORIZACION_DATOS
+            if s.compra is not None:
+                return self._responder(s, s.compra.prefijo + "Para la compra, la página pide tu correo. "
+                                       "¿Me das permiso para usar tus datos solo en esta compra? "
+                                       "Los borraré al terminar.", "formulario_verificado", "mostrar_formulario")
             return self._responder(s, "Ya está aquí el formulario. Aún no he enviado nada. "
                                    "¿Me das permiso para usar tus datos solo en esta inscripción? "
                                    "Los borraré al terminar.", "formulario_verificado", "mostrar_formulario")
@@ -1385,11 +1554,15 @@ class Orquestador:
 
     def _inscribe_en_servidor(self, s: Sesion) -> bool:
         """El navegador del servidor solo sabe inscribir en fichas del portal municipal."""
+        if s.propuesta is not None and s.propuesta.tipo_tramite == "compra_entradas":
+            return self._compra_en_servidor()
         return (self.portal is not None and s.propuesta is not None
                 and s.propuesta.tipo_tramite in (None, "solicitud_inscripcion_online"))
 
     def _abrir_en_servidor(self, s: Sesion) -> Respuesta:
         """Abre la ficha en el navegador del servidor. Ya hay un «sí» literal a la apertura."""
+        if s.propuesta.tipo_tramite == "compra_entradas":
+            return self._abrir_compra(s)
         try:
             sesion_portal = self.portal.abrir(s.propuesta.nombre, s.propuesta.centro)
         except Exception:
@@ -1425,6 +1598,8 @@ class Orquestador:
             s.estado = Estado.ESPERA_PREFERENCIA
             return self._responder(s, f"Lo siento, ya no quedan plazas en {nombre}. No se ha enviado nada. "
                                    "¿Quieres buscar otra actividad?", "sin_plazas")
+        if estado.fase == "pago":
+            return self._responder(s, TEXTO_PAGO, "pago_municipal", "mostrar_portal")
         if estado.fase == "bloqueo":
             que = "pide iniciar sesión" if estado.bloqueo == "identificacion" else "pide una verificación"
             return self._responder(s, f"La página del Ayuntamiento {que}, y eso no puedo hacerlo por ti. "
@@ -1508,7 +1683,8 @@ class Orquestador:
         control = s.portal_servidor.formulario.controles[s.declaraciones_pendientes[0]]
         s.confirmacion_declaracion = True
         frase = control.etiqueta.strip("* ")
-        return self._responder(s, f"{prefijo}El Ayuntamiento pide que confirmes esto: «{frase}». "
+        quien = "La página" if s.compra is not None else "El Ayuntamiento"
+        return self._responder(s, f"{prefijo}{quien} pide que confirmes esto: «{frase}». "
                                "¿Es así? Dime sí o no.", "confirmar_declaracion")
 
     def _pedir_confirmacion_envio(self, s: Sesion) -> Respuesta:
@@ -1531,6 +1707,9 @@ class Orquestador:
                                   anunciar=False)
         s.confirmacion_envio = True
         p = s.propuesta
+        if s.compra is not None:
+            texto = entradas.resumen(s.compra, p.nombre) + " ¿Compro las entradas? Dime sí o no."
+            return self._responder(s, texto, "confirmar_envio")
         donde = f" en {p.centro}" if p.centro else ""
         resumen = ", ".join(f"{c.etiqueta.strip('* ')}: {self._valor_para(s, c.etiqueta) or valores[c.indice][0]}"
                             for c in controles if c.indice in valores)
@@ -1543,7 +1722,10 @@ class Orquestador:
 
     def _enviar_solicitud(self, s: Sesion) -> Respuesta:
         nombre = s.propuesta.nombre
+        compra = s.compra
         estado = s.portal_servidor.enviar()
+        if compra is not None:
+            return self._tras_compra(s, compra, estado)
         if estado.fase == "rechazada":
             error = (estado.errores[0] if estado.errores else "sin explicación").rstrip(". ")
             campos = self._campos_del_error(s, error)
@@ -1556,6 +1738,9 @@ class Orquestador:
         # Tras pulsar «Enviar», los datos ya no hacen falta: se borran pase lo que pase.
         s.olvidar_datos()
         s.estado = Estado.INICIO
+        if estado.fase == "pago":
+            return self._responder(s, "He enviado tus datos. " + TEXTO_PAGO + " He borrado tus datos.",
+                                   "pago_municipal", "mostrar_portal")
         if estado.fase != "enviada":
             return self._responder(s, "No he podido confirmar si el Ayuntamiento ha recibido la solicitud. "
                                    "Antes de intentarlo otra vez, mira si te ha llegado un correo.",
@@ -1569,6 +1754,40 @@ class Orquestador:
         texto += " Te llegará un correo del Ayuntamiento. He borrado tus datos."
         voz += " Te llegará un correo del Ayuntamiento."
         return self._responder(s, texto, "solicitud_enviada", texto_voz=voz)
+
+    def _tras_compra(self, s: Sesion, compra: entradas.CompraEnCurso, estado) -> Respuesta:
+        nombre = s.propuesta.nombre
+        if estado.fase == "rechazada":
+            error = (estado.errores[0] if estado.errores else "sin explicación").rstrip(". ")
+            s.cerrar_portal()
+            return self._responder(s, f"La página no ha aceptado la compra. Dice: «{error}». No he comprado nada.",
+                                   "solicitud_rechazada")
+        s.olvidar_datos()  # tras pulsar, los datos ya no hacen falta
+        s.estado = Estado.INICIO
+        sede = s.propuesta.centro
+        if estado.fase == "pago":
+            s.url_portal = estado.url
+            r = self._responder(s, "He puesto tus datos y las entradas están apartadas. " + TEXTO_PAGO
+                                + " Cuando pagues, la entrada aparecerá en «Mis entradas». He borrado tus datos.",
+                                "pago_municipal", "mostrar_portal")
+            s.url_portal = None  # el enlace va solo en esta respuesta
+            localizador = (estado.url or "").rstrip("/").rsplit("/", 1)[-1] or None
+            return replace(r, entrada=entradas.ficha_entrada(compra, nombre, sede, localizador, pagada=False))
+        if estado.fase != "enviada":
+            return self._responder(s, "No he podido confirmar la compra. Antes de intentarlo otra vez, mira si te "
+                                   "ha llegado un correo.", "envio_sin_confirmar")
+        s.url_portal = estado.url
+        n = compra.total
+        cuantas = "tu entrada" if n == 1 else f"tus {n} entradas"
+        cuando = f"{entradas.fecha_hablada(compra.fecha)} a las {compra.hora}"
+        texto = (f"Listo. Ya tienes {cuantas} para {nombre}, {cuando}. La he guardado en «Mis entradas» y te "
+                 "la muestro para descargarla o imprimirla. He borrado tus datos.")
+        voz = texto  # el localizador va en la pantalla y en la entrada; en voz sería una retahíla
+        if estado.localizador:
+            texto = texto.replace(" La he guardado", f" El localizador es {estado.localizador}. La he guardado")
+        r = self._responder(s, texto, "entradas_compradas", "mostrar_portal", texto_voz=voz)
+        s.url_portal = None  # el enlace va solo en esta respuesta
+        return replace(r, entrada=entradas.ficha_entrada(compra, nombre, sede, estado.localizador, pagada=True))
 
     def _reclamar_obligatorio(self, s: Sesion, etiqueta: str) -> Respuesta:
         """Un obligatorio que la persona saltó: se le vuelve a pedir una vez; si no, no se puede enviar."""
@@ -1662,6 +1881,9 @@ class Orquestador:
 
     def _respuesta_envio(self, s: Sesion, literal: str, revision_vista: int | None) -> Respuesta | None:
         """Correcciones y respuestas a «¿Lo confirmas?» y «¿Envío la solicitud?» (solo en el turno siguiente)."""
+        cambio = self._cambiar_hora_compra(s, literal)
+        if cambio is not None:
+            return cambio
         correccion = self._peticion_correccion(s, literal)
         if correccion is not None:
             return correccion
@@ -1687,8 +1909,18 @@ class Orquestador:
             if literal in CONFIRMACIONES_ENVIO:
                 return self._enviar_solicitud(s)
             if literal in NEGATIVAS or rechaza_el_paso(literal):
+                if s.compra is not None:
+                    return self._responder(s, "De acuerdo, no compro nada. Si cambias de idea, di «cómpralas».",
+                                           "envio_rechazado")
                 return self._responder(s, "De acuerdo, no la envío. Si cambias de idea, di «envíala».",
                                        "envio_rechazado")
+            if (s.compra is not None and len(literal.split()) <= 4
+                    and not re.search(r"\b(?:borra|cancela|cambia|corrige|esta mal|equivocad|hora)", literal)):
+                # «Si, Compla» (Whisper, 17/12): no es un «sí» claro, así que no se compra; pero se vuelve a
+                # preguntar en vez de soltar la compra y tomar lo siguiente como una búsqueda nueva.
+                s.confirmacion_envio = True
+                return self._responder(s, "No te he entendido bien. ¿Compro las entradas? Dime sí o no.",
+                                       "confirmar_envio")
             return None
         if s.estado == Estado.DATOS_LISTOS and PETICION_ENVIO.fullmatch(literal):
             return self._preparar_envio(s)
@@ -1767,6 +1999,10 @@ class Orquestador:
         s.eligiendo_correccion = s.confirmacion_envio = s.confirmacion_declaracion = False
         s.declaraciones_pendientes.clear()
         s.declaraciones_aceptadas.clear()
+        if s.compra is not None and s.compra.fase == "datos" and s.portal_servidor is not None:
+            # En una compra, el dato escrito en la casilla deja seguir: la casilla de protección de datos y el
+            # «sí» al resumen se preguntan igual. No hace falta decir «envíala» (Whisper lo oye «En Viala»).
+            return self._resumir_borrador(s)
         return self._resumir_borrador(s, preparar_portal=False)
 
     def _registrar_campos(self, s: Sesion, campos: tuple[str | tuple[str, str], ...]) -> None:
@@ -2442,6 +2678,14 @@ class Orquestador:
             texto, literal = "Sí.", "si"
         if REPETIR_RESPUESTA.fullmatch(literal):
             return self._repetir(s, despacio="mas despacio" in literal or "mas lento" in literal)
+        if entradas.habla_de_tarjeta(texto):
+            # Ni se dicta ni se guarda: ni siquiera se repite lo dicho. Y ningún «sí» pendiente sobrevive a
+            # este turno: el siguiente «sí» no puede abrir, aceptar un aviso ni enviar.
+            s.confirmacion_apertura = s.confirmacion_aviso = False
+            s.confirmacion_envio = s.confirmacion_declaracion = False
+            return self._responder(s, TEXTO_TARJETA, "tarjeta_no_se_usa")
+        if s.compra is not None and s.compra.fase in ("cantidad", "dia", "hora") and literal not in BORRAR_DATOS:
+            return self._turno_compra(s, texto)
         if s.estado == Estado.CANCELADO:
             nueva = self._intencion_busqueda_neutra(texto, literal)
             if nueva is not None:

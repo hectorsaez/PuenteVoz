@@ -25,6 +25,7 @@
     <symbol id="i-ok" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-aviso" viewBox="0 0 24 24"><path d="M12 7.5v6M12 17h.01"/></symbol>
     <symbol id="i-reloj" viewBox="0 0 24 24"><path d="M12 7v5.5l3 2"/></symbol>
+    <symbol id="i-entrada" viewBox="0 0 24 24"><path d="M3.5 8.5V6h17v2.5a2.5 2.5 0 0 0 0 5V18h-17v-4.5a2.5 2.5 0 0 0 0-5z"/><path d="M14.5 6.5v2M14.5 11v2M14.5 15.5v2"/></symbol>
   </svg>
 
   <header>
@@ -56,6 +57,15 @@
   <main id="conversacion" tabindex="0" aria-label="Conversación">
     <div id="chat" role="log" aria-live="polite"></div>
   </main>
+  <section id="mis-entradas" class="mis-entradas" aria-labelledby="titulo-entradas" hidden>
+    <div class="cabeza-entradas">
+      <h2 id="titulo-entradas">Mis entradas</h2>
+      <button id="cerrar-entradas" type="button" aria-label="Cerrar mis entradas">
+        <svg class="icono" aria-hidden="true"><use href="#i-cerrar"/></svg><span>Cerrar</span></button>
+    </div>
+    <p class="nota-entradas">Se guardan solo en este dispositivo y se borran solas 3 días después del evento.</p>
+    <ul id="lista-entradas"></ul>
+  </section>
   <section id="borrador" class="borrador" aria-labelledby="titulo-borrador" hidden>
     <h2 id="titulo-borrador">Borrador de inscripción</h2>
     <dl id="campos"></dl>
@@ -63,6 +73,8 @@
   <footer id="zona-entrada">
     <p id="estado" role="status"></p>
     <button id="revisar-portal" type="button" hidden>Ver la página del Ayuntamiento</button>
+    <button id="ver-entradas" type="button" aria-expanded="false" aria-controls="mis-entradas" hidden>
+      <svg class="icono" aria-hidden="true"><use href="#i-entrada"/></svg><span id="ver-entradas-texto">Mis entradas</span></button>
     <div class="controles">
       <button id="teclado" type="button" aria-expanded="false" aria-controls="escribir"
               aria-label="Escribir con el teclado">

@@ -125,9 +125,11 @@ class SesionFalsa:
         self.rellenado = (dict(valores), set(casillas))
         return self.estado
 
+    fase_envio = "enviada"
+
     def enviar(self):
         self.enviada = True
-        return self.EstadoPortal("enviada", localizador="PV-0007")
+        return self.EstadoPortal(self.fase_envio, localizador="PV-0007")
 
     def cerrar(self):
         self.cerrada = True
@@ -212,6 +214,31 @@ def test_login_o_captcha_se_explican_y_no_se_intentan():
     r = turno("sí")
     assert r.motivo == "bloqueo_municipal" and "iniciar sesión" in r.texto
     assert portal.sesiones[0].cerrada and s.portal_servidor is None
+
+
+def test_si_la_pagina_pide_el_pago_se_para_y_no_lee_la_tarjeta():
+    portal = PortalFalso("pago")
+    s, turno = dialogo(portal)
+    hasta_el_formulario(turno)
+    r = turno("sí")
+    assert r.motivo == "pago_municipal" and "lo haces tú" in r.texto and "no he pagado nada" in r.texto
+    assert r.siguiente_modulo == "mostrar_portal"
+    assert portal.sesiones[0].cerrada and s.portal_servidor is None
+
+
+def test_tras_enviar_los_datos_el_pago_lo_hace_la_persona():
+    portal = PortalFalso("formulario")
+    s, turno = dialogo(portal)
+    hasta_el_formulario(turno)
+    turno("sí")
+    dictar_datos(turno)
+    turno("sí, es cierto")
+    sesion = portal.sesiones[0]
+    sesion.fase_envio = "pago"
+    r = turno("sí")
+    assert sesion.enviada and r.motivo == "pago_municipal" and r.siguiente_modulo == "mostrar_portal"
+    assert "yo no manejo datos de tarjeta" in r.texto
+    assert s.datos == {} and s.portal_servidor is None
 
 
 def test_sin_plazas():

@@ -36,7 +36,8 @@ ROTULOS_NUMERO = {"numero", "num", "n", "n o"}
 MARCA = re.compile(r"\s*\(\s*(?:\*|obligatori[oa]|requerid[oa]|required)\s*\)\s*$|"
                    r"\s*[:–-]?\s*(?:campo )?(?:obligatori[oa]|requerid[oa]|required)\s*$", re.I)
 MARCA_OPCIONAL = re.compile(r"\s*\(?\s*(?:opcional|no (?:obligatori[oa]|requerid[oa]))\s*\)?\s*$", re.I)
-NO_DICTABLE = re.compile(r"\b(?:contrasena|captcha|iban|pin|tarjeta bancaria|cuenta bancaria|cvv|"
+NO_DICTABLE = re.compile(r"\b(?:contrasena|captcha|iban|pin|tarjeta|cuenta bancaria|cvv2?|cvc2?|caducidad|"
+                         r"codigo de seguridad|titular de la tarjeta|"
                          r"diagnostico|medicacion|firma|firmar|consentimiento|acepto|he leido|declaro|autorizo|"
                          r"politica de privacidad|condiciones legales)\b")
 TIPOS_DICTABLES = {"text", "email", "tel", "number", "date", "textarea", "select"}

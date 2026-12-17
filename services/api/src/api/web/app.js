@@ -76,7 +76,8 @@ function burbuja(texto, clase, enlace, etiqueta = "Abrir la página encontrada")
   } else {
     d.textContent = texto;
   }
-  if (enlace && /^https?:\/\//i.test(enlace)) {
+  // Además de páginas externas, los enlaces de un solo uso del servidor a la pasarela o la entrada del clon.
+  if (enlace && (/^https?:\/\//i.test(enlace) || /^\/clon-museos\/[\w-]+$/.test(enlace))) {
     d.appendChild(document.createElement("br"));
     const a = document.createElement("a");
     a.href = enlace; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = etiqueta;
@@ -429,15 +430,20 @@ function editarCasilla(etiqueta, valor, botonEditar, acciones) {
 }
 
 function mostrarRespuesta(r) {
+  if ($("mis-entradas").hidden === false) mostrarEntradas(false);   // la respuesta se ve en la conversación
   if (r.motivo === "extension_no_disponible" && sesion) sessionStorage.setItem("pv_permiso_formulario", sesion);
   else sessionStorage.removeItem("pv_permiso_formulario");
   const prueba = r.url_portal?.startsWith("https://saludaalsol.com/clases");
   const municipal = ["listado_municipal", "confirmar_apertura", "extension_no_disponible",
     "portal_sin_respuesta", "campos_no_verificados"].includes(r.motivo) || r.apertura_municipal;
   const consultaManual = municipal && r.siguiente_modulo === "mostrar_portal";
-  const etiquetaPortal = r.motivo === "formulario_verificado" ? "Consultar la fuente" :
-    consultaManual ? "Consultar la página oficial" : undefined;
+  const etiquetaPortal = {
+    formulario_verificado: "Consultar la fuente",
+    pago_municipal: "Abrir la página de pago",
+    entradas_compradas: "Descargar la entrada (PDF)",
+  }[r.motivo] ?? (consultaManual ? "Consultar la página oficial" : undefined);
   burbuja(r.texto, "sistema", municipal && !consultaManual ? null : r.url_portal, etiquetaPortal);
+  if (r.entrada) recibirEntrada(r.entrada, r.url_portal, chat.lastElementChild?.querySelector("a"));
   if (aperturaMunicipal && !r.apertura_municipal) cerrarApertura();
   const bloqueado = Boolean(r.bloqueo_municipal && aperturaMunicipal?.apertura === r.apertura_municipal);
   $("revisar-portal").hidden = !bloqueado;
@@ -693,6 +699,222 @@ boton.addEventListener("click", () => {
 });
 $("nueva").addEventListener("click", nuevaConversacion);
 $("revisar-portal").addEventListener("click", () => enfocarPortal(aperturaMunicipal?.apertura));
+iniciarMisEntradas();
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
 comprobarServidor();
 iniciarConversacion();
+
+// --- Mis entradas ------------------------------------------------------------------------------------------
+// Las entradas compradas se guardan SOLO en este dispositivo (IndexedDB: la app de la tablet o el navegador
+// del ordenador), con su PDF. El servidor manda la ficha una vez, en la respuesta de la compra, y no guarda
+// nada. Se borran solas 3 días después del evento. Una entrada de pago aparece «Falta pagar» y pasa a
+// «Comprada» cuando la persona paga en la pasarela (se comprueba al volver a PuenteVoz).
+const DIAS_TRAS_EVENTO = 3;
+const ENLACE_MINUTOS = 30;   // lo que dura el enlace de un solo uso del servidor a la pasarela y al PDF
+const LOCALIZADOR = /^[A-Za-z0-9-]{1,40}$/;
+const appAndroid = globalThis.PuenteVozApp;   // puente de la app Android (guardar y abrir el PDF)
+let baseEntradas = null;
+
+function abrirBase() {
+  if (baseEntradas) return baseEntradas;
+  baseEntradas = new Promise((resolver, fallar) => {
+    if (!globalThis.indexedDB) return fallar(new Error("Sin almacenamiento"));
+    const peticion = indexedDB.open("puentevoz", 1);
+    peticion.onupgradeneeded = () => peticion.result.createObjectStore("entradas", {keyPath: "localizador"});
+    peticion.onsuccess = () => resolver(peticion.result);
+    peticion.onerror = () => fallar(peticion.error);
+  });
+  return baseEntradas;
+}
+async function almacen(modo, accion) {
+  const base = await abrirBase();
+  return new Promise((resolver, fallar) => {
+    const tx = base.transaction("entradas", modo);
+    const peticion = accion(tx.objectStore("entradas"));
+    tx.oncomplete = () => resolver(peticion?.result);
+    tx.onerror = () => fallar(tx.error);
+  });
+}
+const todasLasEntradas = () => almacen("readonly", t => t.getAll()).then(l => l || []);
+const guardarFicha = ficha => almacen("readwrite", t => t.put(ficha));
+async function borrarFicha(localizador) {
+  await almacen("readwrite", t => t.delete(localizador));
+  try { appAndroid?.borrarPdf?.(localizador); } catch (_) { /* la copia de Descargas no es esencial */ }
+}
+
+// Fin del plazo: el día del evento + 3 días, a medianoche (hora local).
+function caduca(ficha) {
+  if (!ficha.fecha) return false;
+  const fin = new Date(ficha.fecha + "T00:00:00");
+  fin.setDate(fin.getDate() + 1 + DIAS_TRAS_EVENTO);
+  return Date.now() >= fin.getTime();
+}
+
+async function bajarPdf(enlace) {
+  if (!enlace || !/^\/clon-museos\/[\w-]+(?:\/apps\/tickets\/(?:descargar|imprimir)\/[A-Za-z0-9]+\.pdf)?$/.test(enlace)) {
+    return null;
+  }
+  try {
+    const r = await fetch(enlace, {cache: "no-store"});
+    if (!r.ok || !(r.headers.get("content-type") || "").startsWith("application/pdf")) return null;
+    const pdf = await r.blob();
+    return pdf.size > 0 && pdf.size <= 5 * 2 ** 20 ? pdf : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function recibirEntrada(entrada, enlacePortal, enlaceBurbuja) {
+  if (!entrada?.localizador || !LOCALIZADOR.test(entrada.localizador)) return;
+  const ficha = {...entrada, creada: Date.now(), pasarela: entrada.estado === "pendiente_pago" ? enlacePortal : null,
+                 pdfBlob: null};
+  if (ficha.estado === "comprada") ficha.pdfBlob = await bajarPdf(entrada.pdf);
+  try {
+    await guardarFicha(ficha);
+  } catch (_) {
+    return;   // sin almacenamiento (p. ej. navegación privada): la entrada sigue en el enlace del mensaje
+  }
+  if (enlaceBurbuja && ficha.pdfBlob) {
+    // El enlace del mensaje abre la copia guardada: no caduca a los 30 minutos como el del servidor.
+    enlaceBurbuja.addEventListener("click", e => { e.preventDefault(); abrirEntrada(ficha.localizador); });
+  }
+  await pintarEntradas();
+}
+
+// Las de pago: al volver de la pasarela se mira si ya está el PDF (solo sale tras pagar).
+async function revisarPendientes() {
+  let cambio = false;
+  for (const ficha of await todasLasEntradas().catch(() => [])) {
+    if (caduca(ficha)) { await borrarFicha(ficha.localizador); cambio = true; continue; }
+    if (ficha.estado !== "pendiente_pago") continue;
+    if (Date.now() - ficha.creada > ENLACE_MINUTOS * 60000) {
+      ficha.estado = "sin_pagar"; ficha.pasarela = null; await guardarFicha(ficha); cambio = true; continue;
+    }
+    const pdf = await bajarPdf(ficha.pdf);
+    if (pdf) {
+      ficha.estado = "comprada"; ficha.pdfBlob = pdf; ficha.pasarela = null;
+      await guardarFicha(ficha); cambio = true;
+      burbuja(`Ya has pagado: tu entrada para ${ficha.nombre} está guardada en «Mis entradas».`, "sistema");
+    }
+  }
+  if (cambio) await pintarEntradas();
+}
+
+function fechaEnTexto(ficha) {
+  if (!ficha.fecha) return "";
+  const dia = new Date(ficha.fecha + "T00:00:00").toLocaleDateString("es-ES",
+    {weekday: "long", day: "numeric", month: "long"});
+  return dia.charAt(0).toUpperCase() + dia.slice(1) + (ficha.hora ? ` a las ${ficha.hora}` : "");
+}
+
+function abrirEntrada(localizador) {
+  todasLasEntradas().then(lista => {
+    const ficha = lista.find(f => f.localizador === localizador);
+    if (!ficha?.pdfBlob) return;
+    if (appAndroid?.abrirPdf) {
+      const lector = new FileReader();   // la app no ve el almacenamiento de la web: se le pasa el PDF
+      lector.onload = () => appAndroid.abrirPdf(String(lector.result).split(",")[1], localizador);
+      lector.readAsDataURL(ficha.pdfBlob);
+      return;
+    }
+    const url = URL.createObjectURL(ficha.pdfBlob);
+    const ventana = window.open(url, "_blank", "noopener");
+    if (!ventana) {   // ventana bloqueada: se descarga
+      const a = Object.assign(document.createElement("a"), {href: url, download: `Entrada ${localizador}.pdf`});
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  });
+}
+
+const ESTADOS_ENTRADA = {
+  comprada: ["comprada", "#i-ok", "Comprada"],
+  pendiente_pago: ["pendiente", "#i-reloj", "Falta pagar"],
+  sin_pagar: ["caducada", "#i-aviso", "No se pagó a tiempo"],
+};
+
+function botonEntrada(texto, icono, accion, principal = false) {
+  const b = document.createElement("button");
+  b.type = "button";
+  if (principal) b.className = "principal";
+  b.innerHTML = `<svg class="icono" aria-hidden="true"><use href="${icono}"/></svg><span></span>`;
+  b.querySelector("span").textContent = texto;
+  b.addEventListener("click", accion);
+  return b;
+}
+
+async function pintarEntradas() {
+  const lista = (await todasLasEntradas().catch(() => [])).filter(f => !caduca(f))
+    .sort((a, b) => `${a.fecha} ${a.hora}`.localeCompare(`${b.fecha} ${b.hora}`));
+  const ul = $("lista-entradas");
+  ul.replaceChildren();
+  for (const ficha of lista) {
+    const li = document.createElement("li");
+    const titulo = document.createElement("h3");
+    titulo.textContent = ficha.nombre;
+    li.appendChild(titulo);
+    for (const linea of [fechaEnTexto(ficha), ficha.sede && `En ${ficha.sede}`, ficha.entradas,
+                         `Localizador: ${ficha.localizador}`]) {
+      if (!linea) continue;
+      const p = document.createElement("p");
+      p.textContent = linea;
+      li.appendChild(p);
+    }
+    const [clase, icono, texto] = ESTADOS_ENTRADA[ficha.estado] || ESTADOS_ENTRADA.comprada;
+    const marca = document.createElement("p");
+    marca.className = `estado-entrada ${clase}`;
+    marca.innerHTML = `<svg aria-hidden="true"><use href="${icono}"/></svg><span></span>`;
+    marca.querySelector("span").textContent = texto;
+    li.appendChild(marca);
+    const botones = document.createElement("div");
+    botones.className = "botones-entrada";
+    if (ficha.pdfBlob) botones.appendChild(botonEntrada("Abrir la entrada", "#i-entrada", () => abrirEntrada(ficha.localizador), true));
+    if (ficha.estado === "pendiente_pago" && ficha.pasarela && /^\/clon-museos\/[\w-]+$/.test(ficha.pasarela)) {
+      const pagar = Object.assign(document.createElement("a"), {href: ficha.pasarela, className: "principal",
+                                                                 textContent: "Ir a pagar"});
+      botones.appendChild(pagar);
+    }
+    botones.appendChild(botonEntrada("Borrar", "#i-cerrar", async () => {
+      if (!confirm(`¿Borrar de este dispositivo la entrada de ${ficha.nombre}? No se anula la compra.`)) return;
+      await borrarFicha(ficha.localizador);
+      await pintarEntradas();
+      $("ver-entradas").focus();
+    }));
+    li.appendChild(botones);
+    ul.appendChild(li);
+  }
+  const hay = lista.length > 0;
+  $("ver-entradas").hidden = !hay;
+  $("ver-entradas").dataset.cuantas = String(lista.length);
+  if (!hay) mostrarEntradas(false);
+  else rotularEntradas();
+}
+
+function rotularEntradas() {
+  const abierto = !$("mis-entradas").hidden;
+  $("ver-entradas-texto").textContent = abierto ? "Volver a la conversación"
+    : `Mis entradas (${$("ver-entradas").dataset.cuantas || 0})`;
+  $("ver-entradas").querySelector("use").setAttribute("href", abierto ? "#i-cerrar" : "#i-entrada");
+}
+
+function mostrarEntradas(abrir) {
+  $("mis-entradas").hidden = !abrir;
+  rotularEntradas();
+  document.body?.classList.toggle("viendo-entradas", abrir);
+  if (!abrir) bajarConversacion();
+  $("ver-entradas").setAttribute("aria-expanded", String(abrir));
+  if (abrir) $("titulo-entradas").focus?.();
+}
+
+function iniciarMisEntradas() {
+  $("titulo-entradas").tabIndex = -1;
+  $("ver-entradas").addEventListener("click", () => mostrarEntradas($("mis-entradas").hidden));
+  $("cerrar-entradas").addEventListener("click", () => { mostrarEntradas(false); $("ver-entradas").focus(); });
+  $("mis-entradas").addEventListener("keydown", e => {
+    if (e.key === "Escape") { mostrarEntradas(false); $("ver-entradas").focus(); }
+  });
+  // Al volver a PuenteVoz (p. ej. desde la pasarela) se mira si ya se ha pagado.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) revisarPendientes(); });
+  globalThis.addEventListener?.("pageshow", () => revisarPendientes());
+  revisarPendientes().then(pintarEntradas).catch(() => {});
+}

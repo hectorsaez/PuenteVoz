@@ -263,6 +263,9 @@ def cargar_piper(permitir_descarga=True):
 
 
 def piper_sintetizar(voice, texto, *, despacio=False):
+    # Con «¡Hola!» Piper sube mucho el tono (unos 235 Hz frente a 130 de una frase normal): suena chillón.
+    # Se leen las exclamaciones como una pausa corta.
+    texto = re.sub(r"!\s*(?=\S)", ", ", texto.replace("¡", "")).replace("!", ".")
     opciones = {}
     if despacio:
         from piper import SynthesisConfig

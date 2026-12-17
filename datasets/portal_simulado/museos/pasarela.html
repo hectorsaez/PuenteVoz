@@ -1,0 +1,20 @@
+<div class="aviso-clon" role="note">
+  <strong>Aquí se detiene PuenteVoz.</strong> El pago lo hace siempre la persona. Esto es un clon: la tarjeta ya
+  está puesta con datos de prueba que no son de nadie y no se envían a ningún sitio. Solo hay que pulsar «Pagar».
+</div>
+<div class="pasarela">
+  <h1 class="bloque-negro">Pasarela de pago</h1>
+  <p>Compra <strong>{{localizador}}</strong> · Importe: <strong>{{importe}} €</strong></p>
+  <h2>Pago con tarjeta</h2>
+  <!-- Los campos no tienen «name»: el formulario solo envía la orden de pagar esta compra, nunca la tarjeta. -->
+  <form class="formulario" method="post" action="/apps/tickets/pago/{{localizador}}/pagar" aria-describedby="prueba">
+    <label for="tarjeta">Número de tarjeta</label>
+    <input id="tarjeta" type="text" value="0000 0000 0000 0000" readonly>
+    <label for="caducidad">Caducidad (mm/aa)</label>
+    <input id="caducidad" type="text" value="12/99" readonly>
+    <label for="cvv">CVV</label>
+    <input id="cvv" type="text" value="000" readonly>
+    <p id="prueba" class="legal">Datos de prueba ya puestos: no son una tarjeta real y no se cobra nada.</p>
+    <button type="submit" class="boton">Pagar {{importe}} €</button>
+  </form>
+</div>

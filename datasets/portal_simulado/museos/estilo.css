@@ -1,0 +1,64 @@
+/* Clon de pruebas: imita la disposición de la web real (amarillo y negro), sin fotos ni escudos. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font-family: Montserrat, Roboto, Arial, sans-serif; color: #222; background: #fff; padding-bottom: 70px; }
+a { color: #0a58ca; }
+.franja-clon { background: #b00020; color: #fff; text-align: center; font-weight: 700; padding: 6px 12px; font-size: 14px; }
+.cabecera { display: flex; justify-content: space-between; align-items: center; background: #ffc83d; padding: 12px 24px; }
+.logo { font-weight: 700; color: #000; text-decoration: none; }
+.menu a { margin-left: 16px; color: #000; }
+.idiomas { background: #ffc83d; text-align: right; padding: 4px 24px 10px; color: #0a58ca; }
+.contenido { max-width: 1280px; margin: 0 auto; padding: 24px; }
+.seccion { text-align: center; margin-bottom: 0; }
+.subtitulo { text-align: center; color: #555; margin-top: 4px; }
+.rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; margin-top: 24px; }
+.tarjeta { display: flex; align-items: center; justify-content: center; min-height: 150px; padding: 16px; text-align: center;
+  background: #6d5a45; color: #fff; font-size: 20px; font-weight: 700; text-decoration: none; border-radius: 4px;
+  text-shadow: 0 1px 3px #000; }
+.tarjeta:hover, .tarjeta:focus { background: #4a3c2d; }
+.tienda { text-align: center; margin-top: 40px; }
+.tienda p { color: #888; letter-spacing: 1px; }
+.aviso-clon { background: #fff3cd; border: 1px solid #ffc83d; padding: 12px; }
+.compra { display: grid; grid-template-columns: 400px 1fr; gap: 24px; align-items: start; }
+.bloque-negro { background: #000; color: #fff; padding: 12px 16px; margin: 0 0 16px; font-size: 22px; }
+.tabla-amarilla { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+.tabla-amarilla th, .tabla-amarilla tfoot td { background: #ffc83d; text-align: left; padding: 8px; font-weight: 400; }
+.tabla-amarilla td { padding: 6px 8px; border-bottom: 1px solid #eee; }
+.etiqueta { display: block; font-weight: 700; margin-bottom: 8px; }
+#fecha, #fecha-fija { width: 100%; padding: 12px; font-size: 16px; border: 1px solid #999; margin-bottom: 16px; }
+#fecha-fija { background: #e9ecef; }
+.vaciar { background: #e8a5a0; border: 0; padding: 8px 12px; margin-bottom: 8px; cursor: pointer; }
+.tabla-tipos { width: 100%; border-collapse: collapse; }
+.tabla-tipos th, .tabla-tipos tfoot td { background: #ffc83d; text-align: left; padding: 10px 6px; font-weight: 400; }
+.tabla-tipos td { padding: 8px 6px; border-bottom: 1px solid #eee; vertical-align: top; }
+.tabla-tipos select { width: 80px; padding: 8px; }
+.nota { padding-left: 30px; margin-top: 6px; }
+.franjas { display: flex; flex-direction: column; gap: 1px; }
+.franja { display: flex; border: 0; padding: 0; text-align: left; font-size: 16px; cursor: pointer; }
+.franja .hora { width: 100px; background: #ffc83d; padding: 12px; text-align: center; }
+.franja .plazas { flex: 1; padding: 12px 4px; }
+.franja.libre .plazas { background: #00c800; }
+.franja.completa { cursor: not-allowed; color: #000; }
+.franja:disabled .hora { color: #000; }
+.franja.completa .plazas { background: #b00000; }
+.franja.elegida .plazas { background: #ffff00; }
+.cargando { padding: 12px; }
+.formulario { display: flex; flex-direction: column; }
+.formulario label { font-weight: 700; font-size: 13px; margin: 14px 0 6px; }
+.formulario input[type=text], .formulario input[type=email], .formulario input[type=tel], .formulario select { padding: 10px; font-size: 15px; border: 1px solid #999; }
+.doble { display: grid; grid-template-columns: 100px 1fr; }
+.casilla { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
+.casilla label { font-weight: 400; margin: 0; color: #0a58ca; }
+.legal { font-size: 12px; color: #444; }
+.error { color: #b00020; font-weight: 700; }
+.boton { display: inline-block; background: #00c800; color: #000; padding: 10px 16px; text-decoration: none; font-weight: 700; }
+button.boton, .pasarela a.boton { border: 0; font-size: 18px; min-height: 48px; padding: 14px 22px; margin-top: 12px; cursor: pointer; }
+.visor { width: 100%; height: 720px; border: 1px solid #999; margin-top: 12px; }
+.barra-pasos { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; align-items: center;
+  background: #000; color: #fff; font-size: 22px; font-weight: 700; padding: 14px; }
+.barra-pasos button { position: absolute; border: 0; padding: 8px 14px; font-size: 15px; cursor: pointer; }
+.anterior { left: 8px; background: #ffc83d; }
+.siguiente { right: 16px; background: #00c800; }
+@media (max-width: 900px) { .compra { grid-template-columns: 1fr; } }
+.pasarela { max-width: 640px; margin: 24px auto; }
+.pasarela input:disabled { background: #e9ecef; }

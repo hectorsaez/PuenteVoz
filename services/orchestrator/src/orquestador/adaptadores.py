@@ -511,13 +511,27 @@ class RecomendadorE5:
         for mencion in reversed(menciones_idioma_imparticion(frase)):
             frase = frase[:mencion.start()] + " " + frase[mencion.end():]
         dichas = {p[:5] for p in palabras_distintivas(frase)}
-        encontradas = []
+        encontradas: dict[str, set[str]] = {}
         for nombre in self.nombres_actividades():
             propias = {p[:5] for p in palabras_distintivas(nombre)}
             if propias and propias <= dichas and nombre not in encontradas:
-                encontradas.append(nombre)
+                encontradas[nombre] = propias
         # «Pintura al óleo» y «Pintura sobre tela» no son dos peticiones si solo se dijo «pintura».
-        return encontradas
+        # Y gana el nombre más concreto: con «el concierto de Navidad del Almudín» no se pregunta entre
+        # «Almudín» y «Concierto de Navidad en el Almudín».
+        return [n for n, propias in encontradas.items()
+                if not any(propias < otras for otras in encontradas.values())]
+
+    def sede_unica(self, texto: str) -> bool:
+        """La frase nombra un solo museo o evento con entrada y está en un único sitio («Quiero ir al Museo
+        de Ciencias Naturales»): no hace falta preguntar el barrio. Solo para la compra de entradas."""
+        nombres = self.nombra_actividades(texto)
+        if len(nombres) != 1:
+            return False
+        fichas = [a for a in self.motor.actividades if a.get("nombre") == nombres[0]]
+        sedes = {a.get("centro_nombre") for a in fichas}
+        return (bool(fichas) and len(sedes) == 1 and None not in sedes
+                and all(a.get("tipo_tramite") in ("compra_entradas", "informacion_sin_venta_online") for a in fichas))
 
     def nombres_actividades(self) -> list[str]:
         """Nombres distintos del catálogo (los cortos: los títulos largos de eventos no ayudan al intérprete)."""
@@ -708,6 +722,10 @@ class RecomendadorCompuesto:
     def nombra_actividad(self, texto):
         nombra = getattr(self.catalogo, "nombra_actividad", None)
         return nombra(texto) if nombra else None
+
+    def sede_unica(self, texto):
+        sede = getattr(self.catalogo, "sede_unica", None)
+        return bool(sede and sede(texto))
 
     def nombres_actividades(self):
         nombres = getattr(self.catalogo, "nombres_actividades", None)
