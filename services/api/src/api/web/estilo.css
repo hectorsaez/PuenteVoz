@@ -122,23 +122,30 @@ main:focus-visible { outline-offset: -3px; }   /* se enfoca para desplazarse con
                    padding: .35rem 0; border-top: 1px solid var(--tarjeta-borde); }
 .borrador dt { font-weight: 600; }
 .borrador dd { margin: 0; overflow-wrap: anywhere; min-width: 0; color: var(--t-sec); }
-.borrador dd.ok { display: inline-flex; align-items: center; max-width: 100%; gap: .4rem; color: var(--t-asistente); font-weight: 700; }
-.borrador dd.ok span { min-width: 0; }
-.borrador dd.ok svg { flex: none; width: 1.1em; height: 1.1em; color: var(--verde); fill: none; stroke: currentColor; stroke-width: 3;
+.borrador .ok { display: inline-flex; align-items: center; max-width: 100%; gap: .4rem; color: var(--t-asistente); font-weight: 700; }
+.borrador .ok span { min-width: 0; }
+.borrador .ok svg { flex: none; width: 1.1em; height: 1.1em; color: var(--verde); fill: none; stroke: currentColor; stroke-width: 3;
                       stroke-linecap: round; stroke-linejoin: round; }
 .borrador button { min-height: 48px; padding: .35rem .7rem; border: 1px solid var(--borde-campo);
                   border-radius: 10px; background: var(--panel); color: var(--accion-texto); font-weight: 600; }
-.borrador dd.casilla-abierta { flex-basis: 100%; }
-.editor-casilla { display: flex; flex-wrap: wrap; gap: .45rem; }
+.borrador .acciones-casilla { display: flex; flex: 1 0 100%; }
+.editar-casilla { display: flex; width: 100%; align-items: center; justify-content: space-between;
+                   flex-wrap: wrap; gap: .5rem; text-align: left; cursor: pointer; }
+.editar-casilla > span:first-child { color: var(--t-sec); }
+.editar-casilla > span.ok { color: var(--t-asistente); }
+.editor-casilla { display: flex; flex: 1 1 100%; flex-wrap: wrap; min-width: 0; gap: .55rem; }
 .editor-casilla input { flex: 1 0 100%; min-width: 0; min-height: 48px; padding: .35rem .55rem;
                        border: 1px solid var(--borde-campo); border-radius: 10px; background: var(--panel);
                        color: var(--t-asistente); font: inherit; }
 .editor-casilla p { flex: 1 0 100%; margin: 0; color: var(--t-sec); font-size: .85em; }
+.editor-casilla p[role="status"]:empty { flex-basis: 0; }
+.editor-casilla button[type="submit"] { background: var(--accion); color: #fff; padding-inline: 1rem; }
 .editor-casilla p[role="alert"] { color: var(--rojo); font-weight: 600; }
 
 /* --- Pie: estado y botón de hablar ------------------------------------------------------------------ */
 footer { padding: .7rem 1rem calc(.8rem + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--borde); }
 footer > * { max-width: var(--ancho); margin-inline: auto; }
+#zona-entrada[data-modo="teclado"] { background: var(--tarjeta); }
 #estado { margin-bottom: .5rem; min-height: 1.5em; text-align: center; font-size: .9em; color: var(--t-sec); }
 #revisar-portal { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 56px;
                   margin-bottom: .5rem; font-weight: 700; border-radius: 14px; background: transparent;
@@ -155,22 +162,21 @@ footer > * { max-width: var(--ancho); margin-inline: auto; }
 .icono-teclado { width: clamp(36px, 5.5vh, 48px); height: clamp(36px, 5.5vh, 48px); fill: none; stroke: currentColor;
                  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Casilla para escribir: aparece encima de los botones, con su rótulo visible. */
-.escribir { display: flex; flex-direction: column; gap: .4rem; margin-bottom: .75rem; }
-.escribir label { font-weight: 700; }
-.escribir textarea { width: 100%; min-height: 3.2em; max-height: 30vh; padding: .6rem .8rem; resize: none;
+/* El teclado ocupa la misma columna que el botón para hablar. */
+.escribir { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; align-content: center; gap: .55rem;
+            padding: .55rem; border: 1px solid var(--borde-campo); border-radius: 18px; background: var(--panel); }
+.escribir label { flex-basis: 100%; font-weight: 700; }
+.escribir textarea { flex: 1 1 11rem; min-width: 0; min-height: 48px; max-height: 30vh; padding: .6rem .8rem; resize: none;
                      font: inherit; line-height: 1.4; color: var(--t-asistente); background: var(--b-asistente);
                      border: 2px solid var(--borde-campo); border-radius: 14px; }
 .escribir textarea:focus-visible { outline: 3px solid var(--enfoque); outline-offset: 1px; border-color: var(--accion-texto); }
 .escribir textarea::placeholder { color: var(--t-sec); opacity: 1; }
-.escribir .ayuda { margin: 0; font-size: .8em; color: var(--t-sec); }
-.botones-escribir { display: flex; gap: 1rem; justify-content: flex-end; }
-.botones-escribir button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
-                           min-height: 56px; padding: 0 1.2rem; border-radius: 14px; font-weight: 700; cursor: pointer; }
-.botones-escribir .secundario { background: transparent; color: var(--accion-texto); border: 2px solid var(--accion-texto); }
-.botones-escribir .primario { flex: 1; max-width: 16rem; background: var(--accion); color: #fff; border: 0;
-                              box-shadow: 0 3px 0 var(--accion-oscura); }
-.botones-escribir button:disabled { opacity: .5; box-shadow: none; cursor: default; }
+.escribir button { display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap;
+                   gap: .5rem; margin-inline-start: auto; min-width: min(100%, 11rem); max-width: 100%;
+                   min-height: 88px; padding: .65rem clamp(.8rem, 2vw, 1.4rem); border-radius: 14px;
+                   font-size: 1.1em; font-weight: 700; cursor: pointer;
+                   background: var(--accion); color: #fff; border: 0; box-shadow: 0 3px 0 var(--accion-oscura); }
+.escribir button:disabled { opacity: .5; box-shadow: none; cursor: default; }
 
 /* Rectangular y grande: el control principal para personas mayores. */
 #hablar { display: flex; align-items: center; justify-content: center; gap: .75rem; flex: 1; min-width: 0;
@@ -180,7 +186,6 @@ footer > * { max-width: var(--ancho); margin-inline: auto; }
 #hablar:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--accion-oscura); }
 .icono-hablar { width: clamp(44px, 7vh, 64px); height: clamp(44px, 7vh, 64px); fill: none; stroke: currentColor;
                 stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-#hablar:not(.con-texto) #hablar-texto { display: none; }
 #hablar.grabando { background: var(--rojo-boton); box-shadow: 0 4px 0 #8e1c1c; }
 #hablar.grabando .icono-hablar { fill: currentColor; stroke: none; width: clamp(36px, 5.5vh, 50px); }
 #hablar .ondas { display: none; gap: 4px; align-items: center; height: 1.4em; }
@@ -210,7 +215,7 @@ footer > * { max-width: var(--ancho); margin-inline: auto; }
   h1 { font-size: 26px; }
   main { padding-block: 1.5rem; }
   body { font-size: calc(19.5px * var(--escala)); }   /* la tableta se mira desde más lejos */
-  .controles, .escribir { max-width: 680px; }   /* casilla y botones alineados */
+  .controles { max-width: 680px; }
 }
 /* Tableta u ordenador en horizontal. */
 @media (min-width: 1100px) { :root { --ancho: 900px; } }
@@ -220,10 +225,9 @@ footer > * { max-width: var(--ancho); margin-inline: auto; }
   footer { display: flex; align-items: center; gap: 1rem; padding-block: .4rem; }
   footer > * { margin: 0; }
   #estado { flex: 1; margin: 0; text-align: left; }
-  .controles { flex: 0 0 auto; }
-  #hablar { width: auto; min-width: 220px; min-height: 64px; }
-  #teclado { width: 110px; min-height: 64px; flex-direction: row; gap: .4rem; }
-  .escribir { position: fixed; inset: auto .75rem .75rem; z-index: 2; padding: .75rem; background: var(--panel);
-              border: 1px solid var(--borde); border-radius: 16px; box-shadow: 0 6px 18px #0005; }
+  .controles { flex: 1 1 70%; min-width: 0; }
+  #hablar { min-height: 64px; }
+  #teclado { width: 110px; min-height: 64px; }
+  .escribir textarea { max-height: 22vh; }
   .borrador { max-height: 26vh; }
 }

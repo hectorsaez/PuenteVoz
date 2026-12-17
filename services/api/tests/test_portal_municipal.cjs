@@ -14,10 +14,13 @@ function boton(indice, texto) {
   };
 }
 async function abrir(botones, {enviada = false, titulo = "", campos = [], actividad = "", enlace = "", contextoFormulario = "",
-  contextoPanel = "", modales = [], nombre = "Celebración intergeneracional de Navidad: circo Wonderland", centro} = {}) {
+  contextoPanel = "", modales = [], nombre = "Celebración intergeneracional de Navidad: circo Wonderland", centro,
+  respuestaAjax, scriptInicial = ""} = {}) {
   const mensajes = [];
   const visible = {getClientRects: () => [1]};
   const panel = contextoPanel ? {...visible, innerText: contextoPanel, contains: form => form.enPanel === true} : null;
+  const temporizadores = new Map();
+  let revisar, respuesta;
 
   const entorno = {
     URL, location: {origin: "https://www.valencia.es", href: "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4",
@@ -28,6 +31,11 @@ async function abrir(botones, {enviada = false, titulo = "", campos = [], activi
     }}},
     document: {
       body: {},
+      getElementById: id => {
+        if (id === "scriptUrlCurso") return {textContent: respuesta?.script ?? scriptInicial};
+        if (id === respuesta?.errorId) return {...visible, innerText: respuesta.error};
+        return null;
+      },
       querySelectorAll: selector => {
         if (selector.includes("#carruseles")) return botones;
         if (selector.startsWith("[role=dialog]")) return modales;
@@ -42,16 +50,57 @@ async function abrir(botones, {enviada = false, titulo = "", campos = [], activi
         return [];
       }
     },
-    getComputedStyle: () => ({visibility: "visible"}), setTimeout() {}, clearTimeout() {},
-    MutationObserver: class {observe() {} disconnect() {}}
+    getComputedStyle: () => ({visibility: "visible"}),
+    setTimeout(fn, espera) { temporizadores.set(espera, fn); return espera; },
+    clearTimeout(espera) { temporizadores.delete(espera); },
+    MutationObserver: class {
+      constructor(callback) { revisar = callback; }
+      observe() {}
+      disconnect() {}
+    }
   };
   await vm.runInNewContext(codigo, entorno);
+  if (respuestaAjax) {
+    respuesta = respuestaAjax;
+    await revisar();
+    await temporizadores.get(1200)?.();
+  }
   return mensajes;
 }
 test("abre solo la ficha del circo entre varias actividades", async () => {
   const botones = [boton(0, "Celebración de San Donís"), boton(1, "Celebración Intergeneracional Navidad - Circo")];
   await abrir(botones);
   assert.deepEqual(botones.map(b => b.pulsaciones), [0, 1]);
+});
+
+test("continúa en la misma pestaña con el destino nuevo de la ficha seleccionada", async () => {
+  const ficha = boton(0, "Celebración Intergeneracional Navidad - Circo");
+  const destino = "/apuntate-online/solicitud.xhtml?curso=12";
+  const eventos = await abrir([ficha], {
+    scriptInicial: "function openURLCurso() { openURL('', '_parent'); }",
+    respuestaAjax: {script: `function openURLCurso() { openURL('${destino}', '_parent'); }`}
+  });
+  assert.equal(ficha.pulsaciones, 1);
+  assert.deepEqual(eventos.map(m => m.tipo), ["actividad", "entrada", "continuar", "navegacion"]);
+  assert.equal(eventos.at(-1).url, "https://www.valencia.es" + destino);
+});
+
+test("solo admite un destino nuevo, interno y sin avisos de error de esa ficha", async () => {
+  const script = "openURL('/apuntate-online/solicitud.xhtml?curso=12', '_parent');";
+  const supuestos = [
+    {scriptInicial: script, respuestaAjax: {script}},
+    {respuestaAjax: {script: "openURL('https://otro.example/apuntate-online/solicitud.xhtml', '_parent');"}},
+    {respuestaAjax: {script: "openURL('http://[inválido]', '_parent');"}},
+    {respuestaAjax: {script: script + script}},
+    {respuestaAjax: {script, errorId: "dataGridDestacados:0:errorReserva", error: "No se puede reservar"}},
+  ];
+  for (const supuesto of supuestos) {
+    const ficha = boton(0, "Celebración Intergeneracional Navidad - Circo");
+    const eventos = await abrir([ficha], supuesto);
+    assert.equal(ficha.pulsaciones, 1);
+    assert.equal(eventos.some(m => m.tipo === "continuar" || m.tipo === "navegacion"), false);
+    if (supuesto.respuestaAjax.error) assert.equal(eventos.at(-1).fallo, "campos_no_verificados");
+  }
 });
 
 test("lee la ficha pública de Torrent y conserva las marcas de los campos", async () => {

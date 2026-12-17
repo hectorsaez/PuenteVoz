@@ -19,7 +19,8 @@ from .parecido import actividad_parecida
 from .lenguaje_dialogo import (AFIRMACION_AYUDA, CAMPOS_PREFERENCIA, CATEGORIA_ACTIVIDAD, CONDICION_PREFERENCIA, DIAS_SEMANA,
                               DUDA_SOBRE_ACTIVIDAD, INDICIO_REPETICION, PETICION_ABIERTA, PETICION_AYUDA_DATOS,
                               PETICION_FORMULARIO, PREFERENCIA_DIA, PREFERENCIA_LIBRE, PREFIJO_ACTIVIDAD, PREFIJO_PREFERENCIA,
-                              PREGUNTA_CAMPOS, PREGUNTA_HORARIO, PREGUNTA_LUGAR, PREGUNTA_PLAZAS, PREGUNTA_PLAZO, PREGUNTA_PRECIO,
+                              PREGUNTA_CAMPOS, PREGUNTA_DESCRIPCION, PREGUNTA_HORARIO, PREGUNTA_LUGAR,
+                              PREGUNTA_PLAZAS, PREGUNTA_PLAZO, PREGUNTA_PRECIO,
                               REFERENCIA_FORMULARIO, REPETIR_RESPUESTA, SALIDA_SIN_ACTIVIDAD, SEPARADOR_PREFERENCIA,
                               VOLVER_UN_PASO, familia_de_respuesta, para_voz)
 
@@ -77,6 +78,7 @@ class Propuesta:
     fecha_limite_inscripcion: str | None = None
     destino: str | None = None
     tipo_tramite: str | None = None
+    entidad: str | None = None
 
 
 @dataclass(frozen=True)
@@ -378,7 +380,14 @@ NEGATIVAS = {
 }
 CAMBIAR_ACTIVIDAD = re.compile(r"(?:(?:quiero |prefiero |vamos a )?(?:hacer |buscar |probar )?|busca |busquemos )"
                               r"(?:otra actividad|otra cosa|algo distinto)")
-RECHAZO_EXPLICITO = re.compile(r"(?:no (?:quiero|me gusta|me interesa|me apetece) (?:hacer |seguir con )?)(.+)")
+RECHAZO_EXPLICITO = re.compile(
+    r"no (?:quiero|me gusta|me interesa|me apetece) "
+    r"(?:(?:hacer|ver|probar|seguir con|ir a(?:l)?|asistir a(?:l)?|apuntarme a(?:l)?|inscribirme en) )?(.+)"
+)
+CAMBIO_SIN_CONTINUACION = re.compile(
+    r"(?:(?:mira|bueno|oye) )?(?:(?:ya )?(?:cambie|he cambiado) de idea|"
+    r"(?:deja|dejemos|olvida(?:te de)?) (?:eso|esta actividad|esa actividad|la busqueda))"
+)
 AGRADECIMIENTOS = {"gracias", "muchas gracias", "muy amable", "se lo agradezco"}
 CANCELACIONES = {"cancelar", "cancela", "quiero cancelar", "no quiero continuar"}
 CONSULTAR_CAMPOS = "consultar_campos_formulario"
@@ -588,7 +597,8 @@ class Orquestador:
         valores = {etiqueta: valor for etiqueta in confirmados
                    if CampoPortal.leer(etiqueta).obligatorio
                    and (valor := Orquestador._valor_para(s, etiqueta)) is not None}
-        ocultar_url = s.fallo_apertura or (s.listado_municipal and motivo in {"repetir_respuesta", "detalle_actividad"})
+        ocultar_url = siguiente != "mostrar_portal" and (
+            s.fallo_apertura or (s.listado_municipal and motivo in {"repetir_respuesta", "detalle_actividad"}))
         url = None if ocultar_url else s.url_portal
         return Respuesta(s.id, s.estado, s.pregunta, s.propuesta, siguiente, motivo, url,
                          s.campos_formulario, s.apertura_municipal, confirmados, s.bloqueo_municipal,
@@ -637,8 +647,11 @@ class Orquestador:
         return s.olvidar_datos()
 
     def _cancelar(self, s: Sesion, *, nueva_busqueda: bool = False) -> Respuesta:
+        if s.estado == Estado.ESPERA_UBICACION and not s.ubicacion:
+            s.ubicacion_preguntada = False
         s.estado = Estado.INICIO if nueva_busqueda else Estado.CANCELADO
         borrados = self._reiniciar_busqueda(s)
+        s.tema = None
         if nueva_busqueda:
             return self._responder(s, "De acuerdo. ¿En qué más puedo ayudarte?", "busqueda_descartada")
         return self._responder(s, "De acuerdo, he cancelado la búsqueda. No se realizará ninguna inscripción."
@@ -984,14 +997,21 @@ class Orquestador:
         for campo in LUGAR:
             s.filtros.pop(campo, None)
 
-    def _recibir_ubicacion(self, s: Sesion, texto: str) -> Respuesta:
+    def _recibir_ubicacion(self, s: Sesion, texto: str, filtros: dict[str, Any] | None = None) -> Respuesta:
         if ubicacion.sin_preferencia(texto):
             self._omitir_ubicacion(s)
             return self._buscar(s)
         encontrada = ubicacion.solo_lugar(texto)
         if encontrada:
             return self._cambiar_lugar(s, encontrada)
-        if self.interprete is not None and (r := self._con_interprete(s, texto, s.pregunta, None)) is not None:
+        cambio = clausula_nueva(texto)
+        consulta = cambio or texto
+        literal = normalizar_respuesta(consulta)
+        if (cambio or PREFIJO_ACTIVIDAD.search(literal)) and not empieza_por_no(literal):
+            pred = self._intencion_busqueda_neutra(consulta, literal)
+            if pred is not None:
+                return self._iniciar_peticion(s, consulta, pred, filtros)
+        if self.interprete is not None and (r := self._con_interprete(s, texto, s.pregunta, filtros)) is not None:
             return r
         encontrada = ubicacion.interpretar(texto)
         if encontrada:
@@ -1024,34 +1044,29 @@ class Orquestador:
                                texto_usuario=f"¿Te refieres a {candidata.nombre}?")
 
     def _ofrecer_propuesta(self, s: Sesion, p: Propuesta, *, identificada: bool = False) -> Respuesta:
-        """Propuesta en dos versiones.
-
-        Voz: una idea y una pregunta («Tengo Ajedrez en Campanar. Es gratis. ¿Te interesa?»); se
-        escucha una sola vez, a menudo por personas mayores. Pantalla: todos los detalles, con fechas
-        en palabras. La dirección, el horario y el plazo se dicen si los pide (`_responder_detalle`).
-        """
+        """Presenta la actividad, el lugar o la entidad y la fecha, cuando constan."""
         s.propuesta = p
         s.estado = Estado.ESPERA_ACEPTACION
         if p.tramite:
             return self._responder(s, f"He encontrado la página oficial de {p.nombre}. ¿Quieres que te la muestre?")
         pedido = s.ubicacion.get("barrio") or s.filtros.get("centro")
-        aviso = ""
-        if pedido and p.centro and ubicacion.clave(pedido) != ubicacion.clave(p.centro):
+        cambia_centro = pedido and p.centro and ubicacion.clave(pedido) != ubicacion.clave(p.centro)
+        partes = []
+        if cambia_centro:
             # Pidió un barrio concreto y no hay esa actividad allí: decirlo antes de proponer otro centro.
-            aviso = f"En {pedido} no hay {p.nombre}. "
-        pregunta = " ¿Quieres ver cómo apuntarte?" if identificada else " ¿Te interesa?"
-        # En una visita el centro solo la organiza: el lugar ya va en el nombre («Visita a Peñíscola»).
-        donde = None if p.destino else (p.centro or p.municipio)
-        voz = f"Tengo {p.nombre}{f' en {donde}' if donde else ''}."
-        if precio := self._precio_propuesta(p):
-            voz += f" {precio}"
-        lugar = self._lugar_propuesta(p)
-        partes = [f"Te propongo {p.nombre}.", p.descripcion, f"Es en {lugar}." if lugar else "",
-                  f"Lo organiza el centro {p.centro}." if p.destino and p.centro else "",
-                  self._horario_propuesta(p), self._precio_propuesta(p), self._plazo_propuesta(p)]
-        texto = " ".join(parte for parte in partes if parte)
-        return self._responder(s, f"{texto} ¿Te gustaría apuntarte?",
-                               texto_usuario=aviso + texto + pregunta, texto_voz=aviso + voz + pregunta)
+            partes.append(f"En {pedido} no hay {p.nombre}.")
+        sede = p.destino or p.centro or p.entidad
+        tema = p.nombre
+        if sede and not cambia_centro and f" {ubicacion.clave(sede)} " not in f" {ubicacion.clave(tema)} ":
+            tema += f" en {sede}"
+        partes.append(f"Te propongo {tema}.")
+        if cambia_centro:
+            partes.append(f"Lo organiza el centro {p.centro}." if p.destino else f"Es en {p.centro}.")
+        if p.fecha_inicio:
+            partes.append(f"Es el {self._fecha_propuesta(p.fecha_inicio)}.")
+        partes.append("¿Quieres ver cómo apuntarte?" if identificada else "¿Te interesa?")
+        texto = " ".join(partes)
+        return self._responder(s, texto, texto_voz=texto)
 
     def _fecha_propuesta(self, valor: str) -> str:
         """«15 de enero de 2027» (sin el año si es el actual), mejor que «15/01/2027» para oírlo."""
@@ -1084,7 +1099,8 @@ class Orquestador:
         return ""
 
     def _detalle_propuesta(self, s: Sesion, literal: str) -> Respuesta | None:
-        for patron, detalle in ((PREGUNTA_LUGAR, "lugar"), (PREGUNTA_HORARIO, "horario"), (PREGUNTA_PRECIO, "precio"),
+        for patron, detalle in ((PREGUNTA_DESCRIPCION, "descripcion"), (PREGUNTA_LUGAR, "lugar"),
+                                (PREGUNTA_HORARIO, "horario"), (PREGUNTA_PRECIO, "precio"),
                                 (PREGUNTA_PLAZO, "plazo"), (PREGUNTA_PLAZAS, "plazas")):
             if patron.fullmatch(literal):
                 return self._responder_detalle(s, detalle)
@@ -1094,7 +1110,9 @@ class Orquestador:
         p = s.propuesta
         if p is None or p.tramite:
             return None
-        if detalle == "lugar":
+        if detalle == "descripcion":
+            texto = p.descripcion or "La ficha solo indica el nombre de la actividad."
+        elif detalle == "lugar":
             lugar = self._lugar_propuesta(p)
             texto = f"Es en {lugar}." if lugar else "La ficha no dice dónde es."
             if p.destino and p.centro:
@@ -1129,7 +1147,10 @@ class Orquestador:
             return False
         nombre = re.sub(r"^(?:(?:el|la|las|los) |clases? de |taller de )+", "", negacion[1])
         variantes = {normalizar_respuesta(p.tipo), normalizar_respuesta(p.nombre)}
-        return nombre in variantes
+        nombrada = palabras_distintivas_peticion(nombre)
+        return nombre in variantes or any(
+            nombrada and nombrada <= palabras_distintivas_peticion(variante) for variante in variantes
+        )
 
     def _rechazar(self, s: Sesion, literal: str = "") -> Respuesta:
         if s.propuesta and self._rechaza_tipo(s.propuesta, literal):
@@ -1173,6 +1194,10 @@ class Orquestador:
             s.listado_municipal = localizacion.motivo == "listado_municipal"
             if s.listado_municipal:
                 return self._preguntar_apertura(s)
+            elif localizacion.motivo == "fuente_no_verificada":
+                return self._responder(s, "Ahora no he podido comprobar la página de inscripción. "
+                                       "Puedes consultar la ficha oficial desde este enlace.",
+                                       localizacion.motivo, "mostrar_portal")
             elif localizacion.motivo == "requiere_identificacion":
                 texto = "La página del Ayuntamiento pide entrar con usuario y contraseña."
             elif localizacion.motivo == "navegador_no_disponible":
@@ -1315,11 +1340,10 @@ class Orquestador:
                                    s.fallo_apertura)
         if s.fallo_apertura == "portal_sin_respuesta" and s.intentos_apertura < 2:
             s.confirmacion_apertura = True
-            return self._responder(s, "La página del Ayuntamiento tarda en responder. ¿Lo intento otra vez?",
-                                   s.fallo_apertura)
-        texto = ("La página del Ayuntamiento sigue sin responder." if s.fallo_apertura == "portal_sin_respuesta" else
-                 "La página ha cargado, pero no he podido comprobar qué campos pide.")
-        return self._responder(s, texto + " ¿Buscamos otra actividad?", s.fallo_apertura)
+            return self._responder(s, "Aún no he podido abrir el formulario. Puedes consultar la página oficial "
+                                   "desde este enlace. ¿Lo intento otra vez?", s.fallo_apertura, "mostrar_portal")
+        return self._responder(s, "No he podido mostrar el formulario aquí. Puedes consultar la página oficial "
+                               "desde este enlace. ¿Buscamos otra actividad?", s.fallo_apertura, "mostrar_portal")
 
     def _alternativa_al_formulario(self, s: Sesion) -> Respuesta:
         if s.propuesta:
@@ -1722,14 +1746,19 @@ class Orquestador:
         return tuple(etiqueta for etiqueta in s.campos_formulario
                      if CampoPortal.leer(etiqueta).obligatorio and s.mapa_campos.get(etiqueta))
 
+    def leer_casilla(self, s: Sesion, etiqueta: str, texto: str, *, escrito: bool) -> Any:
+        campo = s.mapa_campos[etiqueta]
+        # En una casilla de documento siempre se exige la letra, también al dictarla.
+        valor, motivo = self._extraer_dato_motivo(s, campo, texto, escrito=escrito or campo in {"dni", "documento"})
+        if valor is None:
+            raise ValueError(self._ayuda_dato(s, campo, texto, motivo, escrito=escrito))
+        return valor
+
     def editar_campo(self, s: Sesion, etiqueta: str, texto: str) -> Respuesta:
         """Guarda el dato escrito en memoria y deja pendiente cualquier envío."""
         campo = s.mapa_campos[etiqueta]
         if texto:
-            valor, motivo = self._extraer_dato_motivo(s, campo, texto, escrito=True)
-            if valor is None:
-                raise ValueError(self._ayuda_dato(s, campo, texto, motivo, escrito=True))
-            s.datos[campo] = valor
+            s.datos[campo] = self.leer_casilla(s, etiqueta, texto, escrito=True)
         else:
             s.datos.pop(campo, None)
         s.dato_pendiente = None
@@ -1927,6 +1956,8 @@ class Orquestador:
         anteriores = dict(s.filtros) if pendiente else {}
         omitidas = s.preferencias_omitidas.copy() if pendiente else set()
         categoria = self._interpretar_categoria(s, consulta) if s.estado == Estado.INICIO else None
+        if s.estado == Estado.ESPERA_UBICACION and not s.ubicacion:
+            s.ubicacion_preguntada = False
         self._reiniciar_busqueda(s)
         s.filtros.update(anteriores)
         if zona_libre:
@@ -2348,7 +2379,10 @@ class Orquestador:
             if (lectura.tipo == "ver_formulario" and s.listado_municipal
                     and not NEGACION_VISTA.search(texto) and not OTRA_OPERACION.search(texto)):
                 return self._consultar_campos(s) if s.campos_formulario else self._solicitar_apertura(s)
-        if lectura.tipo == "pedir_actividad" and s.estado != Estado.ESPERA_UBICACION:
+        if (lectura.tipo == "descartar_busqueda" and s.peticion
+                and s.estado in {Estado.ESPERA_UBICACION, Estado.ESPERA_PREFERENCIA, Estado.ESPERA_ACEPTACION}):
+            return self._cancelar(s, nueva_busqueda=True)
+        if lectura.tipo == "pedir_actividad" and not empieza_por_no(literal):
             nombre = self._actividad_valida(lectura.actividad)
             if nombre:
                 return self._iniciar_peticion(s, texto, Prediccion("solicitar_actividad", self.confianza_minima),
@@ -2368,6 +2402,8 @@ class Orquestador:
             extraidos, motivo, _ = self._extraer_filtros(s, texto, pred, filtros)
             if extraidos and motivo is None:
                 return self._aplicar_preferencia(s, extraidos)
+            if s.estado == Estado.ESPERA_UBICACION:
+                return None
             return self._responder(s, "¿Qué condición quieres que tenga en cuenta para esta actividad?",
                                    "aclarar_preferencia")
         if lectura.tipo == "aceptar" and s.estado == Estado.ESPERA_ACEPTACION and s.propuesta:
@@ -2417,6 +2453,23 @@ class Orquestador:
             s.confirmacion_apertura = False
             s.confirmacion_aviso = False
             return self._borrar_datos(s)
+        if s.estado in {Estado.ESPERA_UBICACION, Estado.ESPERA_PREFERENCIA, Estado.ESPERA_ACEPTACION}:
+            if CAMBIO_SIN_CONTINUACION.fullmatch(literal):
+                return self._cancelar(s, nueva_busqueda=True)
+            if s.estado == Estado.ESPERA_UBICACION and CAMBIAR_ACTIVIDAD.fullmatch(literal):
+                return self._cancelar(s, nueva_busqueda=True)
+            if rechazo := RECHAZO_EXPLICITO.fullmatch(literal):
+                nombrada = palabras_distintivas_peticion(rechazo[1])
+                actual = palabras_distintivas_peticion(s.peticion)
+                if s.propuesta:
+                    if self._rechaza_tipo(s.propuesta, literal):
+                        return self._rechazar(s, literal)
+                elif (nombrada and nombrada <= actual) or (s.peticion and REFERENCIA_ACTUAL.fullmatch(rechazo[1])):
+                    return self._cancelar(s, nueva_busqueda=True)
+                if PREFIJO_ACTIVIDAD.search(literal):
+                    if s.estado == Estado.ESPERA_UBICACION:
+                        return self._preguntar_ubicacion(s)
+                    return self._aclarar(s, "respuesta_ambigua")
         if s.estado == Estado.PORTAL_LOCALIZADO and s.fallo_apertura:
             if (not s.listado_municipal and s.confirmacion_apertura and literal in CONFIRMACIONES_APERTURA):
                 if revision_vista is not None and revision_vista != s.revision_dialogo:
@@ -2435,7 +2488,7 @@ class Orquestador:
                 literal in NEGATIVAS or self._rechaza_tipo(s.propuesta, literal)):
             return self._rechazar(s, literal)
         if s.estado == Estado.ESPERA_UBICACION:
-            return self._recibir_ubicacion(s, texto)
+            return self._recibir_ubicacion(s, texto, filtros)
         if (s.estado == Estado.ESPERA_PREFERENCIA and s.peticion
                 and s.motivo_previo in OFERTAS_CAMBIO_ZONA | {"cambiar_zona"}
                 and literal not in NEGATIVAS and ubicacion.sin_preferencia(texto)):

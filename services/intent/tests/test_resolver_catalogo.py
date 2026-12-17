@@ -51,15 +51,21 @@ def test_ficha_publica_torrent_no_se_puede_sustituir_por_otra():
     assert resolver_actividad_catalogo(nombre, url, url, lector=lambda *_: (otro, html))["motivo"] == "portal_no_verificado"
 
 
-def test_solo_prepara_lectura_para_ruta_privada_verificada():
+def test_solo_prepara_lectura_para_ruta_privada_verificada(monkeypatch):
     url = "https://saludaalsol.com/clases/"
     nombre = "Clase de prueba de yoga"
     html = "<h1>Clases de yoga en Manises</h1><h2>¿Quieres probar una clase?</h2><p>Reserva tu clase</p>"
-    lector = lambda destino, _: (destino, html)
-    assert resolver_actividad_catalogo(nombre, url, url, lector=lector)["url"] == url
+    def responder(request):
+        if not request.headers.get("User-Agent", "").startswith("Mozilla/"):
+            return httpx.Response(403)
+        return httpx.Response(200, headers={"Content-Type": "text/html"}, text=html)
+
+    cliente = httpx.Client(transport=httpx.MockTransport(responder), follow_redirects=False)
+    monkeypatch.setattr(web.httpx, "Client", lambda **kwargs: cliente)
+    assert resolver_actividad_catalogo(nombre, url, url)["url"] == url
     assert inspeccionar(nombre, url) == (url, "listado_municipal", ())
     alta = "https://vestpadelclub.com/Signup.aspx"
-    assert resolver_actividad_catalogo(nombre, url, alta, lector=lector)["motivo"] == "tramite_no_autorizado"
+    assert resolver_actividad_catalogo(nombre, url, alta)["motivo"] == "tramite_no_autorizado"
 
 
 @pytest.mark.parametrize("url", ["https://example.org/inscripcion", "http://www.valencia.es/inscripcion",
@@ -82,3 +88,18 @@ def test_lector_no_sigue_redireccion_fuera_del_dominio(monkeypatch):
     monkeypatch.setattr(web.httpx, "Client", lambda **kwargs: cliente)
     assert web.leer_pagina_autorizada(FUENTE, DOMINIOS) is None
     assert llamadas == [FUENTE]
+
+
+def test_lector_conserva_la_peticion_original_si_el_ayuntamiento_responde(monkeypatch):
+    nombre = "Circo Wonderland de Navidad"
+
+    def responder(request):
+        if request.headers["User-Agent"].startswith("Mozilla"):
+            return httpx.Response(503)
+        return httpx.Response(200, headers={"Content-Type": "text/html"},
+                              text=f"<h1>{nombre}</h1><p>Inscripción</p>")
+
+    crear_cliente = httpx.Client
+    monkeypatch.setattr(web.httpx, "Client",
+                        lambda **kwargs: crear_cliente(transport=httpx.MockTransport(responder), **kwargs))
+    assert resolver_actividad_catalogo(nombre, FUENTE, PORTAL)["url"] == PORTAL

@@ -264,7 +264,8 @@ def propuesta_catalogo(a: dict[str, Any], tipo: str, score: float) -> Propuesta:
                      municipio=a.get("municipio"), direccion=a.get("direccion_sede"),
                      horarios=tuple(a.get("horarios") or ()), descripcion=a.get("descripcion") or None,
                      precio_euros=a.get("precio_euros"), fecha_limite_inscripcion=a.get("fecha_limite_inscripcion"),
-                     destino=a.get("destino_actividad"), tipo_tramite=a.get("tipo_tramite"))
+                     destino=a.get("destino_actividad"), tipo_tramite=a.get("tipo_tramite"),
+                     entidad=a.get("entidad"))
 
 
 def coincide_peticion_directa(actividad, frase, *, dentro_de_frase=False):
@@ -609,6 +610,9 @@ class LocalizadorCatalogo:
         resultado = self.resolver(propuesta.nombre, propuesta.url_fuente, propuesta.url_tramite)
         url = resultado.get("url")
         if resultado.get("accion") != "mostrar_portal" or not url or not url_catalogo(url):
+            if resultado.get("motivo") == "fuente_no_verificada" and url_catalogo(propuesta.url_fuente):
+                # La ficha conocida solo se ofrece como enlace para consultar en el navegador.
+                return ResultadoLocalizacion(propuesta.url_fuente, "fuente_no_verificada")
             return ResultadoLocalizacion(None, resultado.get("motivo", "portal_no_verificado"))
         return inspeccionar_propuesta(propuesta, url)
 

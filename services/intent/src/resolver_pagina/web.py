@@ -85,6 +85,8 @@ def es_oficial(url: str, ciudad: str | None = None) -> bool:
 
 PISTAS = re.compile(r"inscri|registr|reserv|cita previa|tr[aá]mite|solicit|entradas?|tickets?|register|sign.?up|book", re.I)
 
+CABECERAS_HTML = {"Accept": "text/html"}
+CABECERAS_NAVEGADOR = {**CABECERAS_HTML, "User-Agent": "Mozilla/5.0"}
 _CACHE: dict[str, str] = {}  # url -> contenido; solo se guardan los éxitos
 
 
@@ -105,7 +107,7 @@ def _extraer(url: str) -> str:
 def contenido_pagina(url: str) -> str:
     """HTML por httpx; si la web lo rechaza (WAF, 4xx/5xx) o falla, markdown por Tavily. '' si nada funciona."""
     try:
-        r = httpx.get(url, timeout=5, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"})
+        r = httpx.get(url, timeout=5, follow_redirects=True, headers=CABECERAS_NAVEGADOR)
         if r.status_code < 400:
             return r.text
     except httpx.HTTPError:
@@ -131,21 +133,24 @@ def leer_pagina_autorizada(url: str, dominios: frozenset[str]) -> tuple[str, str
             for _ in range(4):
                 if not url_autorizada(url, dominios):
                     return None
-                with cliente.stream("GET", url, headers={"Accept": "text/html"}) as r:
-                    if r.status_code in (301, 302, 303, 307, 308):
-                        destino = r.headers.get("location")
-                        if not destino:
+                for cabeceras in (CABECERAS_HTML, CABECERAS_NAVEGADOR):
+                    with cliente.stream("GET", url, headers=cabeceras) as r:
+                        if r.status_code == 403 and cabeceras is CABECERAS_HTML:
+                            continue
+                        if r.status_code in (301, 302, 303, 307, 308):
+                            destino = r.headers.get("location")
+                            if not destino:
+                                return None
+                            url = urljoin(url, destino)
+                            break
+                        if r.status_code != 200 or "html" not in r.headers.get("content-type", "").lower():
                             return None
-                        url = urljoin(url, destino)
-                        continue
-                    if r.status_code != 200 or "html" not in r.headers.get("content-type", "").lower():
-                        return None
-                    contenido = bytearray()
-                    for bloque in r.iter_bytes():
-                        contenido.extend(bloque)
-                        if len(contenido) > 2_000_000:
-                            return None
-                    return url, contenido.decode(r.encoding or "utf-8", errors="replace")
+                        contenido = bytearray()
+                        for bloque in r.iter_bytes():
+                            contenido.extend(bloque)
+                            if len(contenido) > 2_000_000:
+                                return None
+                        return url, contenido.decode(r.encoding or "utf-8", errors="replace")
     except (httpx.HTTPError, ValueError, LookupError):
         return None
     return None

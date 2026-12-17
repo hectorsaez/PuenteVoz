@@ -5,13 +5,16 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const codigo = readFileSync(path.join(__dirname, "../src/api/web/app.js"), "utf8");
 
-test("la app pinta un borrador real desde los campos recibidos y no repite la apertura", async () => {
+test("la app abre el formulario una vez y permite escribir o dictar en cada casilla", async () => {
   function nodo() {
     const clases = new Set();
     const listeners = new Map();
-    return {children: [], atributos: {}, listeners, append(...args) { this.children.push(...args); },
-      appendChild(arg) { this.children.push(arg); }, replaceChildren() { this.children = []; },
+    return {children: [], atributos: {}, listeners, append(...args) { args.forEach(arg => this.appendChild(arg)); },
+      appendChild(arg) { this.children.push(arg); arg.padre = this; }, replaceChildren() { this.children = []; },
+      remove() { this.padre.children = this.padre.children.filter(n => n !== this); },
       classList: {
+        add(nombre) { clases.add(nombre); },
+        remove(nombre) { clases.delete(nombre); },
         toggle(nombre, activada = !clases.has(nombre)) {
           if (activada) clases.add(nombre);
           else clases.delete(nombre);
@@ -22,9 +25,10 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
       setAttribute(nombre, valor) { this.atributos[nombre] = valor; },
       querySelector() { return nodo(); }};
   }
-  const nodos = new Map(), escuchas = new Map(), eventos = [], posts = [], ediciones = [];
+  const nodos = new Map(), escuchas = new Map(), eventos = [], posts = [], ediciones = [], dictados = [];
   const temporizadores = new Map();
   const memoriaSesion = new Map();
+  let cierresMicrofono = 0;
   let secuencia = 0;
   const doc = {
     documentElement: {dataset: {puentevozMunicipal: "8"}, style: {setProperty() {}}},
@@ -37,8 +41,20 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
   const ctx = vm.createContext({
     document: doc, location: {hash: ""}, localStorage: {getItem: () => "0"},
     sessionStorage: {getItem: k => memoriaSesion.get(k), setItem: (k, v) => memoriaSesion.set(k, v),
-      removeItem: k => memoriaSesion.delete(k)}, navigator: {},
-    Audio: class {pause() {}}, CustomEvent: class {constructor(type, x) {this.type = type; this.detail = x.detail;}},
+      removeItem: k => memoriaSesion.delete(k)}, navigator: {
+        mediaDevices: {getUserMedia: async () => ({getTracks: () => [{stop: () => cierresMicrofono++}]})}
+      },
+    Blob, URLSearchParams,
+    MediaRecorder: class {
+      state = "inactive";
+      start() { this.state = "recording"; }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable({data: new Blob(["audio de prueba"])});
+        this.onstop?.();
+      }
+    },
+    Audio: class {pause() {} async play() {}}, CustomEvent: class {constructor(type, x) {this.type = type; this.detail = x.detail;}},
     setTimeout: fn => { temporizadores.set(++secuencia, fn); return secuencia; },
     clearTimeout: id => temporizadores.delete(id),
     setInterval: () => 1, matchMedia: () => ({matches: false}),
@@ -46,6 +62,12 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
     fetch: async (url, opts) => ({ok: true, json: async () => {
       if (url === "/api/salud") return {voz: false};
       if (url === "/api/sesiones") return {sesion_id: "sesion-test", pregunta: "¿En qué puedo ayudarte?"};
+      if (url.startsWith("/api/sesiones/sesion-test/borrador/dictado?")) {
+        assert.equal(opts.method, "POST");
+        assert.equal(opts.headers["Content-Type"], "audio/wav");
+        dictados.push(Object.fromEntries(new URLSearchParams(url.split("?")[1])));
+        return {valor: "Calle de la Reina"};
+      }
       if (url === "/api/sesiones/sesion-test/borrador/campo") {
         assert.equal(opts.method, "PUT");
         const edicion = JSON.parse(opts.body);
@@ -67,13 +89,30 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
       posts.push(JSON.parse(opts.body));
       if (!posts.at(-1).campos.length) {
         const motivo = posts.at(-1).fallo;
-        return {motivo, texto: motivo === "extension_no_disponible" ? "Revisa su permiso en el navegador." : "El portal no ha respondido."};
+        if (motivo === "extension_no_disponible") return {motivo, texto: "Revisa su permiso en el navegador."};
+        return {motivo, texto: "Puedes consultar la página oficial.", siguiente_modulo: "mostrar_portal",
+          url_portal: "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4"};
       }
       return {motivo: "formulario_verificado", texto: "Ya tienes el formulario del circo.",
         campos_formulario: posts.at(-1).campos, campos_confirmados: [], apertura_municipal: null};
     }})
   });
   await vm.runInContext(codigo, ctx);
+  const tecla = doc.getElementById("teclado");
+  const escribir = doc.getElementById("escribir");
+  const hablar = doc.getElementById("hablar");
+  escribir.hidden = true;
+  tecla.listeners.get("click")();
+  assert.equal(escribir.hidden, false);
+  assert.equal(hablar.hidden, true);
+  assert.equal(nodos.get("zona-entrada").dataset.modo, "teclado");
+  assert.equal(nodos.get("teclado-texto").textContent, "Voz");
+  assert.equal(nodos.get("teclado-icono").atributos.href, "#i-micro");
+  tecla.listeners.get("click")();
+  assert.equal(escribir.hidden, true);
+  assert.equal(hablar.hidden, false);
+  assert.equal(nodos.get("zona-entrada").dataset.modo, "voz");
+  assert.equal(nodos.get("teclado-texto").textContent, "Escribir");
   const r = {texto: "Buscando", siguiente_modulo: "abrir_formulario_municipal", motivo: "listado_municipal",
     url_portal: "https://www.valencia.es/apuntate-online/actividades.xhtml?programa=4",
     propuesta: {nombre: "Circo"}, apertura_municipal: "solicitud-uno", campos_formulario: []};
@@ -114,16 +153,20 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
   vm.runInContext('mostrarVigente({revision: 5, texto: "Borrador", ' +
     'campos_formulario: ["Domicilio*"], campos_editables: ["Domicilio*"]})', ctx);
   let fila = nodos.get("campos").children[0];
-  assert.equal(fila.children[2].children[0].textContent, "Escribir");
-  fila.children[2].children[0].listeners.get("click")();
-  let editor = fila.children[2].children[1];
+  assert.equal(fila.children[1].children.length, 1);
+  let casilla = fila.children[1].children[0];
+  assert.equal(casilla.className, "editar-casilla");
+  assert.equal(casilla.children[1].textContent, "Escribir");
+  casilla.listeners.get("click")();
+  let editor = fila.children[1].children[1];
   assert.equal(editor.children[0].value, "");
   editor.children[0].value = "Calle de la Pau";
   await editor.listeners.get("submit")({preventDefault() {}});
   fila = nodos.get("campos").children[0];
-  assert.equal(fila.children[2].children[0].textContent, "Editar");
-  fila.children[2].children[0].listeners.get("click")();
-  editor = fila.children[2].children[1];
+  casilla = fila.children[1].children[0];
+  assert.equal(casilla.children[1].textContent, "Editar");
+  casilla.listeners.get("click")();
+  editor = fila.children[1].children[1];
   assert.equal(editor.children[0].value, "Calle de la Pau");
   editor.children[0].value = "Avenida del Port";
   await editor.listeners.get("submit")({preventDefault() {}});
@@ -131,7 +174,28 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
     {etiqueta: "Domicilio*", valor: "Calle de la Pau", revision: 5},
     {etiqueta: "Domicilio*", valor: "Avenida del Port", revision: 6}
   ]);
-  assert.equal(nodos.get("campos").children[0].children[1].children[0].textContent, "Avenida del Port");
+  vm.runInContext("aWav = async audio => audio", ctx);
+  fila = nodos.get("campos").children[0];
+  casilla = fila.children[1].children[0];
+  const valorGuardado = casilla.children[0].children[0];
+  assert.equal(valorGuardado.textContent, "Avenida del Port");
+  casilla.listeners.get("click")();
+  editor = fila.children[1].children[1];
+  const entrada = editor.children[0], cancelar = editor.children[2];
+  await hablar.listeners.get("click")();
+  assert.equal(nodos.get("hablar-texto").textContent, "Terminar");
+  assert.equal(tecla.disabled, true);
+  assert.equal(entrada.disabled, true);
+  await hablar.listeners.get("click")();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(cierresMicrofono, 1);
+  assert.deepEqual(dictados, [{etiqueta: "Domicilio*", revision: "7"}]);
+  assert.equal(entrada.value, "Calle de la Reina");
+  assert.equal(valorGuardado.textContent, "Avenida del Port");
+  assert.equal(ediciones.length, 2);
+  cancelar.listeners.get("click")();
+  assert.equal(casilla.hidden, false);
+  assert.equal(valorGuardado.textContent, "Avenida del Port");
 
   // Una revisión de formulario anterior al cambio de tema no vuelve al chat.
   vm.runInContext('mostrarVigente({revision: 9, motivo: "sin_oferta_disponible", texto: "Otra búsqueda"})', ctx);
@@ -168,6 +232,9 @@ test("la app pinta un borrador real desde los campos recibidos y no repite la ap
   vm.runInContext('mostrarRespuesta({...r, apertura_municipal: "portal-lento"})', ctx);
   await temporizadores.get(vm.runInContext("aperturaMunicipal.limite", ctx))();
   assert.equal(posts.at(-1).fallo, "portal_sin_respuesta");
+  const enlace = nodos.get("chat").children.at(-1).children.at(-1);
+  assert.equal(enlace.href, r.url_portal);
+  assert.equal(enlace.textContent, "Consultar la página oficial");
   vm.runInContext('mostrarRespuesta({...r, apertura_municipal: "ficha-ilegible"})', ctx);
   doc.dispatchEvent({type: "puentevoz-formulario", detail: {
     apertura: "ficha-ilegible", campos: [], fallo: "campos_no_verificados"

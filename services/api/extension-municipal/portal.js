@@ -151,6 +151,18 @@ function enlaceDeSolicitud(nombre, centro) {
   return opciones.length === 1 ? opciones[0].href : null;
 }
 
+function destinoDeInscripcion(script) {
+  // PrimeFaces publica el destino de la ficha en scriptUrlCurso al responder al clic.
+  const llamadas = [...script.matchAll(/\bopenURL\(\s*(['"])([^'"\\\s]+)\1\s*,\s*(['"])_parent\3\s*\)/g)];
+  if (llamadas.length !== 1) return null;
+  const actual = new URL(location.href);
+  if (!URL.canParse(llamadas[0][2], actual)) return null;
+  const destino = new URL(llamadas[0][2], actual);
+  return destino.origin === actual.origin && !destino.username && !destino.password && !destino.hash &&
+    /^\/apuntate-online\/[a-z0-9_-]+\.xhtml$/i.test(destino.pathname) && destino.pathname !== actual.pathname
+    ? destino.href : null;
+}
+
 const limpiarAviso = texto => (texto || "").replace(/\s+/g, " ").trim();
 
 function avisoInformativoDeRequisitos(texto) {
@@ -230,6 +242,7 @@ async function abrirActividad() {
   let enviada = trabajo.enviada, continuada = trabajo.continuada, categoriaPulsada = false;
   let terminada = false, avisoEnviado = null, temporizador;
   let ofrecido = null, aplicado = false;
+  let entrada, esperaNavegacion, navegacionEsperada = false;
   extensionMunicipal.runtime.onMessage?.addListener((msg, _emisor, responder) => {
     if (msg.tipo !== "aplicar-aviso") return;
     if (terminada || aplicado || !ofrecido || msg.avisoId !== ofrecido.id) {
@@ -252,6 +265,7 @@ async function abrirActividad() {
     terminada = true;
     observador.disconnect();
     clearTimeout(temporizador);
+    clearTimeout(esperaNavegacion);
     return extensionMunicipal.runtime.sendMessage({tipo: "resultado", campos, fallo});
   }
   async function revisar() {
@@ -281,14 +295,28 @@ async function abrirActividad() {
       }
       ofrecido = null;
       avisoEnviado = null;
+      const error = entrada && document.getElementById(entrada.errorId);
+      const errorVisible = error && esVisible(error) && limpiarAviso(error.innerText);
+      if (errorVisible && errorVisible !== entrada.errorAnterior) {
+        await terminar([]);
+        return;
+      }
       const campos = camposDeSolicitud(nombre, centro);
       if (campos.length) {
         await terminar(campos);
       } else if (!continuada) {
-        const enlace = enlaceDeSolicitud(nombre, centro);
+        const script = entrada && document.getElementById("scriptUrlCurso")?.textContent;
+        const destino = script && script !== entrada.scriptAnterior ? destinoDeInscripcion(script) : null;
+        const enlace = enlaceDeSolicitud(nombre, centro) || (navegacionEsperada ? destino : null);
         if (enlace) {
           continuada = true;
           if (await extensionMunicipal.runtime.sendMessage({tipo: "continuar"}) && !terminada) location.assign(enlace);
+        } else if (destino && !esperaNavegacion) {
+          // Deja tiempo a la navegación iniciada por el portal antes de usar el destino.
+          esperaNavegacion = setTimeout(() => {
+            navegacionEsperada = true;
+            return revisar();
+          }, 1200);
         }
       }
       return;
@@ -299,8 +327,13 @@ async function abrirActividad() {
       (!b.href || b.getAttribute("href") === "#" || new URL(b.href).origin === location.origin));
     if (fichas.length === 1) {
       enviada = true;
-      if (await extensionMunicipal.runtime.sendMessage({tipo: "entrada"}) && !terminada) fichas[0].click();
-      else await terminar([]);
+      if (await extensionMunicipal.runtime.sendMessage({tipo: "entrada"}) && !terminada) {
+        const boton = fichas[0];
+        const errorId = boton.id.replace(/:[^:]+$/, ":errorReserva");
+        entrada = {scriptAnterior: document.getElementById("scriptUrlCurso")?.textContent, errorId,
+          errorAnterior: limpiarAviso(document.getElementById(errorId)?.innerText)};
+        boton.click();
+      } else await terminar([]);
     } else if (!categoriaPulsada && fichas.length === 0) {
       const categorias = [...document.querySelectorAll("#zonaActividades .ui-selectbooleanbutton")]
         .filter(el => esVisible(el) && coincide(nombre, el.innerText));

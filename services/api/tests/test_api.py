@@ -1,6 +1,7 @@
 """API de entrada con STT y orquestador sustituidos: sin modelos, sin red."""
 
 from dataclasses import replace
+from datetime import date
 
 from fastapi.testclient import TestClient
 
@@ -195,7 +196,7 @@ def test_adaptador_convierte_audio_ilegible_en_valueerror():
 
 def test_guardar_audio_deja_wav_y_transcripcion(tmp_path):
     import json
-    from api.audio import transcriptor_de_stt
+    from api.audio import guardar_audio_pruebas, transcriptor_de_stt
 
     class Modelo:
         ultimo_crudo = "Það er gott."
@@ -207,7 +208,14 @@ def test_guardar_audio_deja_wav_y_transcripcion(tmp_path):
             return ""
 
     carpeta = tmp_path / "audio"
-    assert transcriptor_de_stt(Stt(), lambda b: ([0.0] * 3, 16000), guardar=carpeta)(b"RIFF") == ""
+    transcribir = transcriptor_de_stt(Stt(), lambda b: ([0.0] * 3, 16000), guardar=carpeta)
+    marca = guardar_audio_pruebas.set(False)
+    try:
+        assert transcribir(b"RIFF") == ""
+        assert not list(carpeta.iterdir())
+    finally:
+        guardar_audio_pruebas.reset(marca)
+    assert transcribir(b"RIFF") == ""
     turno = json.loads((carpeta / "turnos.jsonl").read_text(encoding="utf-8"))
     assert turno["texto"] == "" and turno["whisper_crudo"] == "Það er gott." and turno["stt"] == "turbo"
     assert (carpeta / turno["audio"]).read_bytes() == b"RIFF"
@@ -243,29 +251,30 @@ def test_voz_sintetiza_la_ultima_respuesta_de_la_sesion():
     assert pedidos == ["¿En qué puedo ayudarte?"]
     texto = c.post(f"/api/sesiones/{sid}/audio", content=WAV, headers=auth()).json()["respuesta"]["texto"]
     c.get(f"/api/sesiones/{sid}/voz", headers=auth())
-    # La voz es la versión corta de la propuesta (una idea y una pregunta); la pantalla, la completa.
-    assert texto.startswith("Te propongo Taller de pintura.")
-    assert pedidos[-1] == "Tengo Taller de pintura en Centro Norte. ¿Te interesa?"
+    assert texto == pedidos[-1] == "Te propongo Taller de pintura en Centro Norte. ¿Te interesa?"
 
 
-def test_lee_una_propuesta_mas_breve_y_conserva_los_detalles_en_pantalla():
+def test_propuesta_breve_en_voz_y_pantalla_con_detalles_a_peticion():
     class Catalogo(Recomendador):
         def buscar(self, *args):
             encontrada = super().buscar(*args)
-            p = replace(encontrada.propuesta, descripcion="Pintura con materiales de distintas técnicas.",
+            p = replace(encontrada.propuesta, fecha_inicio="2026-12-17",
+                        descripcion="Pintura con materiales de distintas técnicas.",
                         horarios=("Lunes a las 10:30", "Jueves a las 17:00"), precio_euros=0)
             return replace(encontrada, propuesta=p)
 
-    gestor = Orquestador(Beto(), Catalogo(), localizador=Localizador())
+    gestor = Orquestador(Beto(), Catalogo(), localizador=Localizador(), reloj=lambda: date(2026, 12, 16))
     with TestClient(crear_app(bytes.decode, gestor, token=TOKEN, sintetizador=str.encode)) as c:
         ruta = f"/api/sesiones/{sesion(c)}"
         propuesta = c.post(ruta + "/audio", content=b"Quiero pintar.", headers=auth()).json()["respuesta"]["texto"]
         voz = c.get(ruta + "/voz", headers=auth()).content.decode()
-        assert "Pintura con materiales" in propuesta and "Jueves a las 17:00" in propuesta
-        assert voz == "Tengo Taller de pintura en Centro Norte. Es gratis. ¿Te interesa?"
-        assert len(voz.split()) < len(propuesta.split())
+        assert voz == propuesta == "Te propongo Taller de pintura en Centro Norte. Es el 17 de diciembre. ¿Te interesa?"
         c.post(ruta + "/audio", content="¿Puedes repetirlo?".encode(), headers=auth()).raise_for_status()
         assert c.get(ruta + "/voz", headers=auth()).content.decode() == voz
+        detalle = c.post(ruta + "/audio", content="¿En qué consiste?".encode(), headers=auth()).json()["respuesta"]
+        assert detalle["motivo"] == "detalle_actividad" and "Pintura con materiales" in detalle["texto"]
+        hora = c.post(ruta + "/audio", content="¿A qué hora es?".encode(), headers=auth()).json()["respuesta"]
+        assert hora["motivo"] == "detalle_actividad" and "Jueves a las 17:00" in hora["texto"]
 
 
 def test_repetir_mas_despacio_se_aplica_al_audio_de_esa_respuesta():
@@ -281,7 +290,7 @@ def test_repetir_mas_despacio_se_aplica_al_audio_de_esa_respuesta():
             repetir = c.post(ruta + "/audio", content=frase.encode(), headers=auth()).json()["respuesta"]
             assert repetir["texto"] == primera["texto"] and repetir["motivo"] == "repetir_respuesta"
             assert c.get(ruta + "/voz", headers=auth()).content == b"lento"
-        corta = "Tengo Taller de pintura en Centro Norte. ¿Te interesa?"
+        corta = "Te propongo Taller de pintura en Centro Norte. ¿Te interesa?"
         assert pedidos == [corta, corta]
         c.post(ruta + "/audio", content="¿Y dónde es?".encode(), headers=auth()).raise_for_status()
         assert c.get(ruta + "/voz", headers=auth()).content == b"normal"
