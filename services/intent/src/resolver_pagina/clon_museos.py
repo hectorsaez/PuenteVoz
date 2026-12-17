@@ -3,11 +3,16 @@
 Sirve para probar y entrenar a PuenteVoz sin tocar la web real ni gastar aforo de verdad:
 
 - Si la entrada cuesta dinero (`--precio`), tras los datos personales se llega a una pasarela de pago
-  simulada: ahí se detiene PuenteVoz. Sus campos de tarjeta están desactivados, no tienen nombre y no hay
-  ninguna ruta que reciba datos de tarjeta. El pago, en la web real, lo hace siempre la persona.
+  simulada: ahí se detiene PuenteVoz. La tarjeta viene puesta con datos de prueba, de solo lectura y sin
+  nombre: «Pagar» (que pulsa la persona) solo manda la orden de pagar esa compra y da el PDF. Ninguna ruta
+  recibe datos de tarjeta. El pago, en la web real, lo hace siempre la persona.
 - Las mismas rutas que la web real (`/apps/tickets/index.php`, `tickets.php?c=N`, `static.php?c=N`), con los
-  25 museos del listado. Solo el Museo de la Semana Santa Marinera (`tickets.php?c=12`) tiene la compra
-  completa: número de entradas → horario → datos personales → PDF «Versión para imprimir».
+  25 museos del listado. La compra del Museo de la Semana Santa Marinera (`tickets.php?c=12`) copia la real:
+  número de entradas → horario → datos personales → PDF «Versión para imprimir». Los demás museos con venta
+  en línea usan esa misma compra con su nombre; los de `static.php` no venden en línea.
+- Tres eventos INVENTADOS con entradas de pago (`tickets.php?c=90..92`, «evento de prueba»), que no existen
+  en la web real: con importe, la compra acaba en la pasarela simulada, donde PuenteVoz deja a la persona.
+  Si todas las entradas elegidas son gratuitas, no hay pasarela y sale el PDF.
 - Todo queda en memoria del proceso: no hay base de datos, no se escribe nada en disco y no sale ninguna
   petición a internet.
 - El PDF copia la estructura del justificante real, pero sin el escudo del Ayuntamiento, con la marca
@@ -21,11 +26,11 @@ import itertools
 import json
 import re
 import threading
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Callable
 from urllib.parse import parse_qs, quote, urlparse
 
 RAIZ = Path(__file__).resolve().parents[4]
@@ -39,6 +44,28 @@ def cargar_datos(carpeta: Path = CARPETA) -> dict:
     return json.loads((carpeta / "datos.json").read_text(encoding="utf-8"))
 
 
+def fichas_eventos_prueba(hoy: date | None = None) -> list[dict]:
+    """Los eventos inventados del clon como fichas de catálogo de prueba (solo pruebas: nunca en modo privado)."""
+    hoy = hoy or date.today()
+    fichas = []
+    for e in cargar_datos()["eventos"]:
+        fichas.append({
+            "_comentario": "#evento de prueba del clon de museos: inventado, no existe en la web real",
+            "prueba": True, "origen": "web", "entidad": "Ajuntament de València", "municipio": "València",
+            "zona": None, "modalidad": "presencial", "horarios": e["franjas"], "edad_minima": None,
+            "edad_maxima": None, "precio_euros": min(t["precio"] for t in e["tipos"]), "accesibilidad": [],
+            "fuente_validada": True, "tipo_tramite": "compra_entradas",
+            "url_fuente": "https://museosvalencia.omesa.es/apps/tickets/index.php",
+            "url_tramite": f"https://museosvalencia.omesa.es/apps/tickets/tickets.php?c={e['c']}",
+            "fecha_verificacion": f"{hoy:%Y-%m-%d}", "estado_inscripcion": "abierta", "requisitos": ["Correo electrónico"],
+            "observaciones": e["aviso"], "id": f"evento_prueba_museos_{e['c']}", "actividad_tipo_id": "evento_museo",
+            "nombre": e["nombre"].replace(" (evento de prueba)", ""), "categoria": "Museos y monumentos",
+            "descripcion": e["nombre"], "tipo_oferta": "entrada_evento", "direccion_sede": e["direccion"][0],
+            "centro_nombre": e["sede"],  # el sitio: «el concierto del Almudín» lo encuentra
+        })
+    return fichas
+
+
 # --- Compras ------------------------------------------------------------------------------------
 
 @dataclass
@@ -49,6 +76,8 @@ class Compra:
     hora: str
     entradas: list[tuple[str, int, float]]  # (tipo, cantidad, precio unitario)
     datos: dict[str, str] = field(default_factory=dict)
+    c: int = 12  # página de compra (tickets.php?c=N)
+    pagada: bool = False  # solo la persona, pulsando «Pagar» en la pasarela simulada
 
     @property
     def importe(self) -> float:
@@ -56,24 +85,34 @@ class Compra:
 
 
 class Taquilla:
-    """Aforo por franja y compras, solo en memoria."""
+    """Aforo por franja y compras de una página de compra, solo en memoria."""
 
-    def __init__(self, datos: dict, reloj: Callable[[], datetime] = datetime.now, precio: float | None = None):
-        self.museo = datos["semana_santa"]
+    def __init__(self, museo: dict, reloj: Callable[[], datetime] = datetime.now, precio: float | None = None,
+                 numeros: Iterator[int] | None = None):
+        self.museo = museo
         if precio is not None:  # para probar la pasarela: la entrada real es gratuita
             self.museo = {**self.museo, "tipos": [{**t, "precio": precio} for t in self.museo["tipos"]]}
         self.reloj = reloj
+        # Eventos con sesión solo ciertos días («dias» desde hoy). La página los recibe como «fechas».
+        hoy = reloj().date()
+        self.dias = {hoy + timedelta(days=n) for n in museo["dias"]} if "dias" in museo else None
+        if self.dias is not None:
+            self.museo = {**self.museo, "fechas": [f"{d:%d/%m/%Y}" for d in sorted(self.dias)]}
         self.vendidas: dict[tuple[date, str], int] = {}
         self.compras: dict[str, Compra] = {}
-        self._numeros = itertools.count(1)
+        self._numeros = numeros or itertools.count(1)  # compartido: localizadores únicos entre páginas
         self._cerrojo = threading.Lock()
+
+    def hay_sesion(self, dia: date) -> bool:
+        return self.dias is None or dia in self.dias
 
     def franjas(self, dia: date) -> list[dict]:
         """Plazas libres de cada franja. Las ya pasadas de hoy salen a 0, como en la web real."""
         ahora = self.reloj()
         libres = []
         for hora in self.museo["franjas"]:
-            pasada = dia < ahora.date() or (dia == ahora.date() and hora <= ahora.strftime("%H:%M"))
+            pasada = (dia < ahora.date() or (dia == ahora.date() and hora <= ahora.strftime("%H:%M"))
+                      or not self.hay_sesion(dia))
             quedan = 0 if pasada else self.museo["aforo_franja"] - self.vendidas.get((dia, hora), 0)
             libres.append({"hora": hora, "libres": max(quedan, 0)})
         return libres
@@ -84,6 +123,8 @@ class Taquilla:
             dia = datetime.strptime(pedido.get("fecha", ""), "%d/%m/%Y").date()
         except ValueError:
             return None, "La fecha no es válida."
+        if not self.hay_sesion(dia):
+            return None, "Ese día no hay sesión."
         tipos = {t["id"]: t for t in self.museo["tipos"]}
         entradas = []
         for clave, cantidad in (pedido.get("entradas") or {}).items():
@@ -110,7 +151,8 @@ class Taquilla:
             if franja["libres"] < total:
                 return None, "No quedan plazas suficientes en ese horario."
             self.vendidas[(dia, hora)] = self.vendidas.get((dia, hora), 0) + total
-            compra = Compra(f"SIM{next(self._numeros):09d}", self.reloj(), dia, hora, entradas, datos)
+            compra = Compra(f"SIM{next(self._numeros):09d}", self.reloj(), dia, hora, entradas, datos,
+                            self.museo["c"])
             self.compras[compra.localizador] = compra
         return compra, None
 
@@ -272,9 +314,14 @@ def pagina_listado(datos: dict) -> str:
     for m in datos["museos"]:
         destino = f"{m['pagina']}.php?c={m['c']}"
         tarjetas.append(f'<a class="tarjeta" href="{destino}"><span>{html.escape(m["nombre"])}</span></a>')
+    eventos = [f'<a class="tarjeta" href="tickets.php?c={e["c"]}"><span>{html.escape(e["nombre"])}</span></a>'
+               for e in datos.get("eventos", [])]
     return _pagina("Museos y monumentos", '<h1 class="seccion">Museos y monumentos</h1>'
                    '<p class="subtitulo">Venta de entradas</p>'
                    f'<div class="rejilla">{"".join(tarjetas)}</div>'
+                   '<h2 class="seccion">Eventos de prueba</h2>'
+                   '<p class="aviso-clon">Inventados para probar las entradas de pago: no existen en la web real.</p>'
+                   f'<div class="rejilla">{"".join(eventos)}</div>'
                    '<section class="tienda"><h2>NUESTRA TIENDA</h2><p>ACCEDA A VER NUESTROS PRODUCTOS</p></section>')
 
 
@@ -282,20 +329,20 @@ def pagina_no_disponible(datos: dict, pagina: str, c: int) -> str:
     nombres = [m["nombre"] for m in datos["museos"] if m["pagina"] == pagina and m["c"] == c]
     titulo = " / ".join(nombres) or "Página no encontrada"
     return _pagina(titulo, f'<h1 class="seccion">{html.escape(titulo)}</h1>'
-                   '<p class="aviso-clon">En este clon de pruebas solo está completa la compra del '
-                   '<a href="tickets.php?c=12">Museo de la Semana Santa Marinera - Salvador Caurín</a>.</p>'
-                   '<p><a href="index.php">Volver al listado</a></p>')
+                   '<p class="aviso-clon">Este museo no vende entradas en línea: la entrada se saca en la taquilla '
+                   'del propio museo.</p><p><a href="index.php">Volver al listado</a></p>')
 
 
 def pagina_compra(museo: dict) -> str:
     cuerpo = (CARPETA / "compra.html").read_text(encoding="utf-8")
-    return _pagina("Museo de la Semana Santa Marinera - Salvador Caurín", cuerpo).replace(
+    titulo = museo.get("nombre", "Museo de la Semana Santa Marinera - Salvador Caurín")
+    return _pagina(titulo, cuerpo).replace(
         "{{datos}}", json.dumps(museo, ensure_ascii=False).replace("</", "<\\/"))
 
 
-def pagina_pasarela(compra: Compra) -> str:
-    cuerpo = (CARPETA / "pasarela.html").read_text(encoding="utf-8")
-    return _pagina("Pasarela de pago", cuerpo.replace("{{localizador}}", compra.localizador).replace(
+def pagina_pasarela(compra: Compra, plantilla: str = "pasarela.html", titulo: str = "Pasarela de pago") -> str:
+    cuerpo = (CARPETA / plantilla).read_text(encoding="utf-8")
+    return _pagina(titulo, cuerpo.replace("{{localizador}}", compra.localizador).replace(
         "{{importe}}", f"{compra.importe:.2f}"))
 
 
@@ -304,7 +351,29 @@ def pagina_pasarela(compra: Compra) -> str:
 def crear_servidor(puerto: int = 8765, *, host: str = "127.0.0.1", reloj: Callable[[], datetime] = datetime.now,
                    precio: float | None = None) -> ThreadingHTTPServer:
     datos = cargar_datos()
-    taquilla = Taquilla(datos, reloj, precio)
+    numeros = itertools.count(1)
+    comunes = {k: datos["semana_santa"][k] for k in ("tipos_documento", "tipos_via", "paises")}
+    taquillas = {datos["semana_santa"]["c"]: Taquilla(datos["semana_santa"], reloj, precio, numeros)}
+    # Los demás museos con venta en línea: la misma compra que la Semana Santa (gratis, individual o grupo),
+    # con su nombre. En la web real cada uno tiene la suya; así PuenteVoz puede probarlos todos.
+    paginas: dict[int, list[str]] = {}
+    for m in datos["museos"]:
+        if m["pagina"] == "tickets" and m["c"] not in taquillas:
+            paginas.setdefault(m["c"], []).append(m["nombre"])
+    for c, nombres in paginas.items():
+        nombre = " / ".join(nombres)  # c=16: Almudín y Museo de la Mar comparten página en la web real
+        museo = {**datos["semana_santa"], "c": c, "nombre": nombre, "nombre_entrada": nombre,
+                 "cabecera_tipos": f"***TipoEntrada{c}***", "direccion": [nombre, "València"],
+                 "aviso": "Compra de prueba del clon: copia la del Museo de la Semana Santa Marinera."}
+        taquillas[c] = Taquilla(museo, reloj, precio, numeros)
+    for evento in datos.get("eventos", []):
+        taquillas[evento["c"]] = Taquilla({**comunes, **evento}, reloj, None, numeros)
+
+    def buscar_compra(localizador: str) -> tuple[Compra, Taquilla] | tuple[None, None]:
+        for t in taquillas.values():
+            if localizador in t.compras:
+                return t.compras[localizador], t
+        return None, None
 
     class Manejador(BaseHTTPRequestHandler):
         def log_message(self, *args):  # sin registro: las peticiones llevan datos personales
@@ -334,8 +403,8 @@ def crear_servidor(puerto: int = 8765, *, host: str = "127.0.0.1", reloj: Callab
             c = int(consulta.get("c", ["-1"])[0]) if consulta.get("c", [""])[0].lstrip("-").isdigit() else -1
             if ruta in ("/", "/apps/tickets/", "/apps/tickets/index.php"):
                 return self._html(pagina_listado(datos))
-            if ruta == "/apps/tickets/tickets.php" and c == datos["semana_santa"]["c"]:
-                return self._html(pagina_compra(taquilla.museo))
+            if ruta == "/apps/tickets/tickets.php" and c in taquillas:
+                return self._html(pagina_compra(taquillas[c].museo))
             if ruta in ("/apps/tickets/tickets.php", "/apps/tickets/static.php"):
                 return self._html(pagina_no_disponible(datos, ruta.rsplit("/", 1)[1][:-4], c))
             if ruta in ("/apps/tickets/estilo.css", "/apps/tickets/compra.js"):
@@ -347,28 +416,47 @@ def crear_servidor(puerto: int = 8765, *, host: str = "127.0.0.1", reloj: Callab
                     dia = datetime.strptime(consulta.get("fecha", [""])[0], "%d/%m/%Y").date()
                 except ValueError:
                     return self._json({"error": "La fecha no es válida."}, 400)
+                taquilla = taquillas.get(c if c >= 0 else datos["semana_santa"]["c"])
+                if taquilla is None:
+                    return self._json({"error": "No encontrado"}, 404)
                 return self._json({"franjas": taquilla.franjas(dia)})
             m = re.fullmatch(r"/apps/tickets/pago/(SIM\d{9})", ruta)
-            if m and m[1] in taquilla.compras and taquilla.compras[m[1]].importe:
-                return self._html(pagina_pasarela(taquilla.compras[m[1]]))
+            compra, taquilla = buscar_compra(m[1]) if m else (None, None)
+            if compra and compra.importe:
+                if compra.pagada:
+                    return self._html(pagina_pasarela(compra, "pagado.html", "Pago completado"))
+                return self._html(pagina_pasarela(compra))
             m = re.fullmatch(r"/apps/tickets/(?:imprimir|descargar)/(SIM\d{9})\.pdf", ruta)
-            # Con importe, el justificante solo saldría tras pagar, y el clon nunca cobra.
-            if m and m[1] in taquilla.compras and not taquilla.compras[m[1]].importe:
-                cuerpo = pdf_version_para_imprimir(taquilla.compras[m[1]], datos["semana_santa"])
+            compra, taquilla = buscar_compra(m[1]) if m else (None, None)
+            # Con importe, el justificante solo sale tras el pago simulado (que hace la persona).
+            if compra and (not compra.importe or compra.pagada):
+                cuerpo = pdf_version_para_imprimir(compra, taquilla.museo)
                 modo = "attachment" if "/descargar/" in ruta else "inline"
                 disposicion = f"{modo}; filename=\"Version para imprimir.pdf\"; filename*=UTF-8''{quote(NOMBRE_PDF)}"
                 return self._responder(200, cuerpo, "application/pdf", {"Content-Disposition": disposicion})
             self._html("<h1>No encontrado</h1>", 404)
 
         def do_POST(self):
-            if re.sub(r"/+", "/", urlparse(self.path).path) != "/apps/tickets/api/comprar.php":
+            ruta = re.sub(r"/+", "/", urlparse(self.path).path)
+            # Pago simulado: el formulario de la pasarela no envía la tarjeta, solo la orden de pagar.
+            if m := re.fullmatch(r"/apps/tickets/pago/(SIM\d{9})/pagar", ruta):
+                compra, _ = buscar_compra(m[1])
+                if not compra or not compra.importe:
+                    return self._html("<h1>No encontrado</h1>", 404)
+                compra.pagada = True
+                return self._html(pagina_pasarela(compra, "pagado.html", "Pago completado"))
+            if ruta != "/apps/tickets/api/comprar.php":
                 return self._json({"error": "No encontrado"}, 404)
             try:
                 largo = min(int(self.headers.get("Content-Length", "0")), 20_000)
                 pedido = json.loads(self.rfile.read(largo) or b"{}")
             except (ValueError, json.JSONDecodeError):
                 return self._json({"error": "Petición no válida."}, 400)
-            compra, error = taquilla.comprar(pedido if isinstance(pedido, dict) else {})
+            pedido = pedido if isinstance(pedido, dict) else {}
+            taquilla = taquillas.get(pedido.get("c", datos["semana_santa"]["c"]))
+            if taquilla is None:
+                return self._json({"error": "No encontrado"}, 404)
+            compra, error = taquilla.comprar(pedido)
             if error:
                 return self._json({"error": error}, 422)
             if compra.importe:
@@ -378,5 +466,6 @@ def crear_servidor(puerto: int = 8765, *, host: str = "127.0.0.1", reloj: Callab
                         "descarga": f"descargar/{compra.localizador}.pdf"})
 
     servidor = ThreadingHTTPServer((host, puerto), Manejador)
-    servidor.taquilla = taquilla
+    servidor.taquilla = taquillas[datos["semana_santa"]["c"]]  # la del Museo de la Semana Santa Marinera
+    servidor.taquillas = taquillas
     return servidor

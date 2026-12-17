@@ -45,5 +45,42 @@
     "tipos_documento": ["Dni", "Nie", "Pasaporte"],
     "tipos_via": ["CALLE", "AVENIDA", "PLAZA", "PASEO", "CAMINO", "CARRETERA", "PASAJE", "OTROS"],
     "paises": ["ESPAÑA", "OTRO PAÍS"]
-  }
+  },
+  "nota_eventos": "Eventos INVENTADOS para probar las entradas de pago: no existen en la web real. «dias» son los días desde hoy con sesión; sin «dias», cualquier día a partir de hoy.",
+  "eventos": [
+    {"c": 90, "sede": "Torres de Serranos", "nombre": "Visita guiada nocturna a las Torres de Serranos (evento de prueba)",
+     "nombre_entrada": "Visita Nocturna Serranos (prueba)",
+     "aviso": "Evento de prueba del clon. La visita dura una hora y sale desde la puerta de las Torres.",
+     "cabecera_tipos": "***TipoEntrada90***",
+     "tipos": [
+       {"id": "general", "nombre": "General", "detalle": "(Se elegirá hora en el paso siguiente)",
+        "precio": 6.0, "minimo": 1, "maximo": 10},
+       {"id": "reducida", "nombre": "Reducida", "detalle": "(Mayores de 65 y pensionistas)",
+        "precio": 3.0, "minimo": 1, "maximo": 10}
+     ],
+     "franjas": ["20:00", "21:00"], "aforo_franja": 20,
+     "direccion": ["Plaza de los Fueros, s/n", "46003 València (València)"]},
+    {"c": 91, "sede": "Almudín", "nombre": "Concierto de Navidad en el Almudín (evento de prueba)",
+     "nombre_entrada": "Concierto Almudín (prueba)",
+     "aviso": "Evento de prueba del clon. Solo hay concierto los días señalados.",
+     "cabecera_tipos": "***TipoEntrada91***",
+     "tipos": [
+       {"id": "general", "nombre": "General", "detalle": "(Butaca no numerada)",
+        "precio": 10.0, "minimo": 1, "maximo": 6}
+     ],
+     "franjas": ["19:00"], "aforo_franja": 30, "dias": [3, 10],
+     "direccion": ["C/ Almudín, 1", "46001 València (València)"]},
+    {"c": 92, "sede": "Museo de Ciencias Naturales", "nombre": "Taller familiar en el Museo de Ciencias Naturales (evento de prueba)",
+     "nombre_entrada": "Taller familiar (prueba)",
+     "aviso": "Evento de prueba del clon. Los mayores de 65 entran gratis: si todas las entradas son gratuitas no hay que pagar.",
+     "cabecera_tipos": "***TipoEntrada92***",
+     "tipos": [
+       {"id": "adulto", "nombre": "Adulto", "detalle": "(Se elegirá hora en el paso siguiente)",
+        "precio": 4.0, "minimo": 1, "maximo": 6},
+       {"id": "mayores", "nombre": "Mayores de 65", "detalle": "(Gratuita)",
+        "precio": 0.0, "minimo": 1, "maximo": 6}
+     ],
+     "franjas": ["11:00", "17:00"], "aforo_franja": 15,
+     "direccion": ["Jardines del Real (Viveros)", "46010 València (València)"]}
+  ]
 }

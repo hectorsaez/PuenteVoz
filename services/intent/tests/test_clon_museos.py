@@ -9,7 +9,7 @@ import threading
 import urllib.error
 import urllib.request
 import zlib
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -55,17 +55,23 @@ def test_el_listado_tiene_los_25_museos_con_las_rutas_reales(clon):
     estado, _, cuerpo = leer(url + "/apps/tickets//index.php?idioma=castellano")
     pagina = cuerpo.decode()
     assert estado == 200 and "CLON DE PRUEBAS" in pagina
-    assert len(re.findall(r'class="tarjeta"', pagina)) == 25
+    # 25 museos y, aparte, los 3 eventos de prueba.
+    assert len(re.findall(r'class="tarjeta"', pagina)) == 28 and "Eventos de prueba" in pagina
     assert 'href="tickets.php?c=12"' in pagina and "Semana Santa Marinera" in pagina
     assert len(cargar_datos()["museos"]) == 25
 
 
-def test_solo_la_semana_santa_tiene_la_compra_completa(clon):
-    url, _ = clon
+def test_todos_los_museos_con_venta_tienen_compra(clon):
+    url, servidor = clon
     _, _, compra = leer(url + "/apps/tickets//tickets.php?c=12")
     assert "Paso 1: Elija el número de entradas" in compra.decode() and "***TipoEntrada12***" in compra.decode()
-    _, _, otro = leer(url + "/apps/tickets/tickets.php?c=9")
-    assert "Torres de Serranos" in otro.decode() and "solo está completa la compra" in otro.decode()
+    _, _, otro = leer(url + "/apps/tickets/tickets.php?c=10")  # Ciencias Naturales: falló en la tablet el 17/12
+    assert "Museo de Ciencias Naturales" in otro.decode() and "***TipoEntrada10***" in otro.decode()
+    _, _, cuerpo = leer(url + "/apps/tickets/api/comprar.php", pedido(c=10))
+    assert "pdf" in json.loads(cuerpo) and servidor.taquillas[10].compras
+    assert "Almudín / Museo de la Mar" in leer(url + "/apps/tickets/tickets.php?c=16")[2].decode()
+    _, _, estatica = leer(url + "/apps/tickets/static.php?c=18")  # sin venta en línea
+    assert "Museo Fallero" in estatica.decode() and "Paso 1" not in estatica.decode()
 
 
 def test_las_franjas_pasadas_de_hoy_salen_sin_plazas(clon):
@@ -160,12 +166,20 @@ def test_con_importe_los_datos_llevan_a_la_pasarela_y_no_hay_pdf(clon_de_pago):
     estado, _, pagina = leer(f"{url}/apps/tickets//{respuesta['pago']}")
     pagina = pagina.decode()
     assert estado == 200 and "Pasarela de pago" in pagina and "2.00 €" in pagina
-    # Los campos de tarjeta están desactivados, sin nombre y sin botón: nada puede enviarse.
+    # La tarjeta viene puesta con datos de prueba, de solo lectura y sin nombre: el formulario solo manda la
+    # orden de pagar esa compra. Lo pulsa la persona; el clon no cobra nada.
     campos = re.findall(r"<input[^>]*>", pagina)
-    assert len(campos) == 3 and all("disabled" in c and "name=" not in c for c in campos)
-    assert "<button" not in pagina and 'type="submit"' not in pagina
-    assert leer(f"{url}/apps/tickets/imprimir/{respuesta['localizador']}.pdf")[0] == 404
+    assert len(campos) == 3 and all("readonly" in c and "name=" not in c for c in campos)
+    assert 'value="0000 0000 0000 0000"' in pagina and "Volver al listado" not in pagina
+    localizador = respuesta["localizador"]
+    assert leer(f"{url}/apps/tickets/imprimir/{localizador}.pdf")[0] == 404  # sin pagar, no hay entrada
     assert leer(f"{url}/apps/tickets/{respuesta['pago']}", {"tarjeta": "4111"})[0] == 404
+    estado, _, pagado = leer(f"{url}/apps/tickets/pago/{localizador}/pagar", {})
+    assert estado == 200 and "Pago completado" in pagado.decode()
+    assert f"/apps/tickets/descargar/{localizador}.pdf" in pagado.decode()
+    estado, cabeceras, pdf = leer(f"{url}/apps/tickets/descargar/{localizador}.pdf")
+    assert estado == 200 and pdf.startswith(b"%PDF") and "attachment" in cabeceras["Content-Disposition"]
+    assert "Pago completado" in leer(f"{url}/apps/tickets/{respuesta['pago']}")[2].decode()
 
 
 NAVEGADORES = Path(__file__).resolve().parents[3] / "models/playwright"
@@ -175,7 +189,6 @@ NAVEGADORES = Path(__file__).resolve().parents[3] / "models/playwright"
                     reason="Playwright no instalado")
 def test_el_lector_del_portal_reconoce_la_pasarela_y_no_lee_la_tarjeta(clon_de_pago, monkeypatch):
     from playwright.sync_api import sync_playwright
-
     from resolver_pagina.inscripcion import _script
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(NAVEGADORES))
     url, _ = clon_de_pago
@@ -191,3 +204,88 @@ def test_el_lector_del_portal_reconoce_la_pasarela_y_no_lee_la_tarjeta(clon_de_p
         assert estado["pago"] is True and estado["campos"] == []
         assert pagina.evaluate(script, {**args, "accion": "resultado"})["pago"] is True
         nav.close()
+
+
+# --- Eventos de prueba con entradas de pago (inventados) ----------------------------------------
+
+def test_los_eventos_de_prueba_estan_marcados_y_tienen_su_compra(clon):
+    url, _ = clon
+    for evento in cargar_datos()["eventos"]:
+        assert "evento de prueba" in evento["nombre"]
+        _, _, pagina = leer(f"{url}/apps/tickets/tickets.php?c={evento['c']}")
+        assert "Paso 1: Elija el número de entradas" in pagina.decode() and evento["cabecera_tipos"] in pagina.decode()
+
+
+def test_evento_de_pago_lleva_a_la_pasarela_con_su_importe(clon):
+    url, servidor = clon
+    _, _, cuerpo = leer(url + "/apps/tickets/api/comprar.php",
+                        pedido(c=90, hora="20:00", entradas={"general": 2, "reducida": 1}))
+    respuesta = json.loads(cuerpo)
+    assert "pago" in respuesta and "pdf" not in respuesta
+    _, _, pagina = leer(f"{url}/apps/tickets/{respuesta['pago']}")
+    assert "Pasarela de pago" in pagina.decode() and "15.00 €" in pagina.decode()
+    assert servidor.taquillas[90].compras[respuesta["localizador"]].c == 90
+    assert not servidor.taquilla.compras  # la del museo no se toca
+
+
+def test_si_todas_las_entradas_son_gratis_no_hay_pasarela(clon):
+    url, _ = clon
+    _, _, gratis = leer(url + "/apps/tickets/api/comprar.php", pedido(c=92, hora="17:00", entradas={"mayores": 2}))
+    gratis = json.loads(gratis)
+    assert "pago" not in gratis and leer(f"{url}/apps/tickets/{gratis['pdf']}")[0] == 200
+    _, _, mixta = leer(url + "/apps/tickets/api/comprar.php",
+                       pedido(c=92, hora="17:00", entradas={"mayores": 1, "adulto": 1}))
+    assert "pago" in json.loads(mixta)
+
+
+def test_evento_con_dias_fijos(clon):
+    url, servidor = clon
+    con_sesion = f"{date(2026, 12, 19):%d/%m/%Y}"  # AHORA + 3 días
+    _, _, cuerpo = leer(f"{url}/apps/tickets/api/franjas.php?c=91&fecha=17/12/2026")
+    assert all(f["libres"] == 0 for f in json.loads(cuerpo)["franjas"])
+    estado, _, cuerpo = leer(url + "/apps/tickets/api/comprar.php",
+                             pedido(c=91, fecha="17/12/2026", hora="19:00", entradas={"general": 1}))
+    assert estado == 422 and json.loads(cuerpo)["error"] == "Ese día no hay sesión."
+    _, _, cuerpo = leer(f"{url}/apps/tickets/api/franjas.php?c=91&fecha={con_sesion}")
+    assert json.loads(cuerpo)["franjas"] == [{"hora": "19:00", "libres": 30}]
+    assert con_sesion in servidor.taquillas[91].museo["fechas"]
+
+
+def test_los_localizadores_no_se_repiten_entre_paginas(clon):
+    url, _ = clon
+    a = json.loads(leer(url + "/apps/tickets/api/comprar.php", pedido())[2])["localizador"]
+    b = json.loads(leer(url + "/apps/tickets/api/comprar.php", pedido(c=90, hora="20:00",
+                                                                      entradas={"general": 1}))[2])["localizador"]
+    assert a != b
+
+
+@pytest.mark.skipif(importlib.util.find_spec("playwright") is None or not NAVEGADORES.exists(),
+                    reason="Playwright no instalado")
+def test_en_el_navegador_la_compra_del_evento_acaba_en_la_pasarela(monkeypatch):
+    """La página real del clon, pulsada como lo haría una persona (el reloj del navegador es el de hoy)."""
+    from playwright.sync_api import sync_playwright
+
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(NAVEGADORES))
+    servidor = crear_servidor(0)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{servidor.server_address[1]}"
+    manana = f"{date.today() + timedelta(days=1):%d/%m/%Y}"
+    try:
+        with sync_playwright() as p:
+            nav = p.chromium.launch()
+            pagina = nav.new_page()
+            pagina.goto(url + "/apps/tickets/tickets.php?c=90")
+            pagina.fill("#fecha", manana)
+            pagina.select_option("#cantidad-general", "2")
+            pagina.click("#siguiente")
+            pagina.click('.franja[data-hora="21:00"]')
+            pagina.click("#siguiente")
+            pagina.fill("#email", "maria.prueba@example.invalid")
+            pagina.check("#proteccion")
+            pagina.click("#siguiente")
+            pagina.wait_for_url("**/apps/tickets/pago/SIM*")
+            assert "12.00 €" in pagina.content()
+            nav.close()
+    finally:
+        servidor.shutdown()
+        servidor.server_close()

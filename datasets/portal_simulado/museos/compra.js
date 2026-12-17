@@ -1,4 +1,4 @@
-// Clon de pruebas: compra de entradas del Museo de la Semana Santa Marinera en cuatro pasos.
+// Clon de pruebas: compra de entradas en cuatro pasos (Museo de la Semana Santa Marinera y eventos de prueba).
 (function () {
   "use strict";
   const M = window.MUSEO;
@@ -22,7 +22,8 @@
     if (!m) return false;
     const d = new Date(+m[3], +m[2] - 1, +m[1]);
     const cero = new Date(); cero.setHours(0, 0, 0, 0);
-    return d.getDate() === +m[1] && d.getMonth() === +m[2] - 1 && d >= cero;
+    const enSesion = !M.fechas || M.fechas.includes(texto.trim());  // eventos con días fijos
+    return d.getDate() === +m[1] && d.getMonth() === +m[2] - 1 && d >= cero && enSesion;
   }
 
   function opciones(select, valores) {
@@ -97,7 +98,7 @@
   async function pintarFranjas() {
     $("fecha-fija").value = $("fecha").value;
     $("franjas").innerHTML = '<p class="cargando">Cargando resultados, espere unos instantes por favor...</p>';
-    const r = await fetch(`api/franjas.php?fecha=${encodeURIComponent($("fecha").value)}`);
+    const r = await fetch(`api/franjas.php?c=${M.c}&fecha=${encodeURIComponent($("fecha").value)}`);
     const { franjas } = await r.json();
     const necesarias = totalEntradas();
     $("franjas").innerHTML = franjas.map((f) => {
@@ -130,7 +131,7 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        fecha: $("fecha").value, hora: estado.hora, entradas: estado.cantidades,
+        c: M.c, fecha: $("fecha").value, hora: estado.hora, entradas: estado.cantidades,
         datos: datosFormulario(), proteccion_datos: $("proteccion").checked,
       }),
     });
@@ -151,15 +152,16 @@
     pintarBarra();
   }
 
-  $("aviso").textContent = M.aviso;
-  $("fecha").value = hoy();
+  $("aviso").textContent = M.aviso + (M.fechas ? ` Días con sesión: ${M.fechas.join(", ")}.` : "");
+  $("fecha").value = M.fechas ? M.fechas[0] : hoy();
   opciones($("tipo-documento"), M.tipos_documento);
   opciones($("tipo-via"), M.tipos_via);
   opciones($("pais"), M.paises);
   pintarTipos();
   $("fecha").addEventListener("input", () => {
     $("error-fecha").hidden = fechaValida($("fecha").value);
-    $("error-fecha").textContent = "Escriba una fecha válida a partir de hoy (dd/mm/aaaa).";
+    $("error-fecha").textContent = M.fechas ? `Elija uno de los días con sesión: ${M.fechas.join(", ")}.`
+      : "Escriba una fecha válida a partir de hoy (dd/mm/aaaa).";
     pintarBarra();
   });
   $("vaciar").addEventListener("click", () => {
