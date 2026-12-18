@@ -1422,7 +1422,7 @@ class Orquestador:
                 return self._preparar_envio(s)
             s.estado = Estado.ESPERA_AUTORIZACION_DATOS
             if s.compra is not None:
-                return self._responder(s, s.compra.prefijo + "Para la compra, la página pide tu correo. "
+                return self._responder(s, s.compra.prefijo + f"Para la compra, la página pide {self._datos_en_voz(s)}. "
                                        "¿Me das permiso para usar tus datos solo en esta compra? "
                                        "Los borraré al terminar.", "formulario_verificado", "mostrar_formulario")
             return self._responder(s, "Ya está aquí el formulario. Aún no he enviado nada. "
@@ -2057,6 +2057,11 @@ class Orquestador:
         etiquetas = (e for e in s.campos_formulario if CampoPortal.leer(e).obligatorio)
         return list(dict.fromkeys(campo for etiqueta in etiquetas
                                   if (campo := self._codigo_campo(s, etiqueta)) is not None and campo not in s.datos))
+
+    def _datos_en_voz(self, s: Sesion) -> str:
+        """«tu correo»; «tu nombre, tus apellidos, tu DNI, tu teléfono y tu correo»: todo lo que se va a pedir."""
+        nombres = [self._campo(s, c)[3] for c in self._campos_por_preparar(s)] or ["correo"]
+        return lista_en_texto([("tus " if n.endswith("s") else "tu ") + n for n in dict.fromkeys(nombres)])
 
     def _puede_recoger_datos(self, s: Sesion) -> bool:
         return (self.recoger_datos and s.estado in (Estado.PORTAL_LOCALIZADO, Estado.BORRADOR_INCOMPLETO)

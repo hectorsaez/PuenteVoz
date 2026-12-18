@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import threading
 from datetime import date, timedelta
 from pathlib import Path
@@ -302,3 +303,26 @@ def test_ya_a_secas_no_compra(clon):
     r = turno("Ya.")
     assert r.motivo == "confirmar_envio" and not servidor.taquilla.compras  # «ya» puede ser «ya veo»
     assert turno("Ya, vale.").motivo == "entradas_compradas"
+
+
+@pytest.mark.parametrize(("c", "nombre", "pedidos"), [
+    (93, "Ruta teatralizada por la muralla islámica (evento de prueba)",
+     "tu correo, tu nombre, tus apellidos, tu DNI y tu teléfono"),
+    (94, "Visita al taller de restauración del Museo de Bellas Artes (evento de prueba)",
+     "tu correo, tu nombre, tu código postal, tu localidad y tu teléfono"),
+    (12, "Museo de la Semana Santa Marinera", "tu correo"),
+])
+def test_el_permiso_nombra_todos_los_datos_que_se_piden(clon, c, nombre, pedidos):
+    """18/12: el permiso decía «la página pide tu correo» aunque luego pedía nombre, DNI y móvil."""
+    _, navegador = clon
+    _, turno = dialogo(navegador, Recomendador(c, nombre))
+    turno("quiero entradas", "solicitar_actividad")
+    turno("sí", "aceptar_actividad")
+    turno("sí")
+    turno("una entrada")
+    r = turno("mañana")
+    if r.motivo == "pedir_hora_entradas":
+        hora = re.search(r"\d{1,2}:\d{2}", r.texto)[0]
+        r = turno(f"a las {hora}")
+    assert r.estado.value == "espera_autorizacion_datos", r.texto
+    assert f"la página pide {pedidos}." in r.texto

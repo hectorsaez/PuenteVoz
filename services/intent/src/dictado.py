@@ -208,6 +208,9 @@ def _fichas_documento(texto: str) -> list[str] | None:
             i = j
         elif p in RELLENO_DOCUMENTO:
             i += 1
+        elif p in ("uve", "ve") and siguiente == ["doble"]:
+            fichas.append("w")  # «uve doble», como se dice en España (también «doble uve», arriba)
+            i += 2
         elif p in NOMBRES_LETRA or (len(p) == 1 and p.isalpha()):
             letra = NOMBRES_LETRA.get(p, p)
             fichas.append(letra)
@@ -301,8 +304,33 @@ def telefono(texto: str) -> tuple[str | None, str | None]:
     return cifras, None
 
 
+def _grupo_entero(fichas: list[str]) -> int | None:
+    """Un solo grupo hablado que ocupa todas las fichas («cuarenta y seis», «ciento veinte»), o None."""
+    if not fichas:
+        return None
+    cifras, j = numero_en_cifras(fichas, 0)
+    return int(cifras) if cifras is not None and j == len(fichas) else None
+
+
+def numero_con_mil(texto: str, *, relleno: frozenset[str] = frozenset()) -> int | None:
+    """«cuarenta y seis mil diez» → 46010; «mil doscientos» → 1200. None si no lleva «mil» o no es un número."""
+    fichas = [f for f in re.findall(r"[a-zñ]+|\d+", normalizar(texto)) if f not in relleno]
+    if fichas.count("mil") != 1:
+        return None
+    k = fichas.index("mil")
+    miles = _grupo_entero(fichas[:k]) if k else 1
+    resto = _grupo_entero(fichas[k + 1:]) if k + 1 < len(fichas) else 0
+    if miles is None or resto is None or not 1 <= miles <= 999 or resto > 999:
+        return None
+    return miles * 1000 + resto
+
+
 def codigo_postal(texto: str) -> tuple[str | None, str | None]:
-    cifras = cifras_habladas(texto, relleno=frozenset({"codigo", "postal", "cp", "c", "p", "mi", "es", "el"}))
+    relleno = frozenset({"codigo", "postal", "cp", "c", "p", "mi", "es", "el"})
+    if (entero := numero_con_mil(texto, relleno=relleno)) is not None:
+        cifras = str(entero).zfill(5)  # «tres mil uno» → 03001 (Alicante)
+    else:
+        cifras = cifras_habladas(texto, relleno=relleno)
     if cifras is None:
         return None, "codigo_postal_formato"
     if len(cifras) != 5:
