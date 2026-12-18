@@ -153,6 +153,8 @@ class SesionEntradas(SesionPortal):
         self.info: dict | None = None
         self._entradas: dict[str, str] = {}  # id del tipo → id de su casilla de cantidad (s1, s2…)
         self._salida: str | None = None  # a dónde quiso ir la página fuera de su web (la pasarela de pago)
+        self._usada = False  # ya se pasó del paso 1 alguna vez: para otro día se recarga la página
+        self._eleccion: tuple[dict[str, int], date] | None = None  # lo último elegido en el paso 1
 
     # --- en el hilo del navegador ---------------------------------------------------------
     def _filtrar(self, ruta):
@@ -213,6 +215,19 @@ class SesionEntradas(SesionPortal):
                 self._quieta()
             self._cerrar_cookies()
 
+    def _preparar(self) -> bool:
+        """Cookies fuera, en castellano y con la tabla de entradas a la vista."""
+        self._quieta()
+        self._cerrar_cookies()
+        self._en_castellano()
+        return self._esperar("() => document.querySelectorAll('#tablaprecios input.numero').length > 0")
+
+    def _recargar(self) -> bool:
+        """Como una persona que vuelve a empezar: la web real, al volver del paso 2 y pedir otro día, deja la
+        tabla de horas vacía (visto el 18/12/2026). En el paso 2 no hay nada apartado: recargar no cuesta nada."""
+        self._pagina.goto(self._pagina.url, wait_until="domcontentloaded", timeout=20000)
+        return self._preparar()
+
     def _abrir(self) -> EstadoPortal:
         nav = self.navegador._arrancar()
         self._contexto = nav.new_context(service_workers="block", accept_downloads=False, locale="es-ES",
@@ -222,10 +237,7 @@ class SesionEntradas(SesionPortal):
         self._contexto.on("page", lambda p: p.close() if p is not self._pagina else None)
         self._pagina.set_default_timeout(8000)
         self._pagina.goto(self.url, wait_until="domcontentloaded", timeout=20000)
-        self._quieta()
-        self._cerrar_cookies()
-        self._en_castellano()
-        if not self._esperar("() => document.querySelectorAll('#tablaprecios input.numero').length > 0"):
+        if not self._preparar():
             return EstadoPortal("ficha_no_encontrada")
         tipos = tipos_de_la_tabla(self._pagina.evaluate(_LEER_TIPOS))
         if not tipos:
@@ -315,15 +327,6 @@ class SesionEntradas(SesionPortal):
             "() => document.querySelectorAll('#tablaprecios input.numero').length > 0")
 
     # --- pasos ----------------------------------------------------------------------------------
-    def _volver_al_paso_1(self):
-        for _ in range(3):
-            if self._visible("#desfecha"):
-                return
-            if not self._visible("#iant button"):
-                return
-            self._pagina.click("#iant button")
-            self._quieta()
-
     def _poner_cantidad(self, tipo: str, n: int) -> bool:
         entrada_id = self._entradas.get(tipo)
         if entrada_id is None:
@@ -352,8 +355,10 @@ class SesionEntradas(SesionPortal):
     def _elegir(self, cantidades: dict[str, int], fecha: date) -> EstadoPortal:
         """Paso 1 (fecha y entradas) → paso 2. Devuelve las plazas libres de cada hora."""
         p = self._pagina
-        self._volver_al_paso_1()
-        self._cerrar_cookies()
+        if self._usada and not self._recargar():
+            return EstadoPortal("error", errores=("La página no ha vuelto a cargar.",))
+        self._usada = True
+        self._eleccion = (dict(cantidades), fecha)
         if not self._poner_fecha(fecha):
             return EstadoPortal("rechazada", errores=("La página no admite esa fecha.",))
         for tipo in self._entradas:  # primero a cero lo que no se pide
@@ -377,9 +382,9 @@ class SesionEntradas(SesionPortal):
         """Paso 2 → paso 3 (datos personales), que se entrega como formulario. En la web real, tocar la hora
         aparta las plazas un rato."""
         p = self._pagina
-        if self._visible("#email"):
-            p.click("#iant button")
-            self._quieta()
+        if self._visible("#email"):  # cambiar la hora desde los datos: se vuelve a empezar con lo mismo
+            if self._eleccion is None or self._elegir(*self._eleccion).fase != "franjas":
+                return EstadoPortal("error")
         if not self._leer_franjas():
             return EstadoPortal("error")
         fila = p.locator("#tcontenido tr").filter(has=p.locator("th", has_text=re.compile(rf"^\s*{hora}\s*$")))

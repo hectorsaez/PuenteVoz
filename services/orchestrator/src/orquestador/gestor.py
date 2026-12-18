@@ -1307,8 +1307,10 @@ class Orquestador:
                                        "pedir_dia_entradas")
             estado = s.portal_servidor.elegir(c.cantidades, dia)
             if estado.fase != "franjas":
-                return self._responder(s, entradas.pregunta_dia(c, "La página no admite ese día. "),
-                                       "pedir_dia_entradas")
+                sin_visitas = any("no hay horarios" in e.casefold() for e in estado.errores or ())
+                return self._responder(s, entradas.pregunta_dia(
+                    c, "Ese día no hay visitas. " if sin_visitas else "La página no admite ese día. "),
+                    "pedir_dia_entradas")
             c.fecha, c.libres = dia, dict(estado.libres)
             # Las horas salen en el paso 2 (en la web real dependen del día): se toman de la página.
             c.franjas = [h for h, _ in estado.libres] or c.franjas
