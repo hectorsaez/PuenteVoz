@@ -1310,6 +1310,8 @@ class Orquestador:
                 return self._responder(s, entradas.pregunta_dia(c, "La página no admite ese día. "),
                                        "pedir_dia_entradas")
             c.fecha, c.libres = dia, dict(estado.libres)
+            # Las horas salen en el paso 2 (en la web real dependen del día): se toman de la página.
+            c.franjas = [h for h, _ in estado.libres] or c.franjas
             libres = [h for h in c.franjas if c.libres.get(h, 0) >= c.total]
             if not libres:
                 return self._responder(s, "Ese día ya no quedan plazas. ¿Qué otro día quieres ir?", "pedir_dia_entradas")

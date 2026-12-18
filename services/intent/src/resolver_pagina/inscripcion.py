@@ -29,6 +29,7 @@ SERVIDOR_JS = Path(__file__).with_name("portal_servidor.js")
 NAVEGADORES = RAIZ / "models/playwright"
 ORIGEN_PORTAL = "https://www.valencia.es"
 LISTADO = ORIGEN_PORTAL + "/apuntate-online/actividades.xhtml"
+ORIGEN_MUSEOS = "https://museosvalencia.omesa.es"  # venta de entradas de museos (solo con museos_real)
 
 
 @dataclass(frozen=True)
@@ -82,15 +83,21 @@ class NavegadorMunicipal:
     """Dueño del navegador. Todas las llamadas a Playwright pasan por un único hilo."""
 
     def __init__(self, *, portal_simulado: Path | None = None, espera: float = 15.0,
-                 cualquier_actividad: bool = False, clon_museos: str | None = None):
+                 cualquier_actividad: bool = False, clon_museos: str | None = None, museos_real: bool = False):
         self.portal_simulado = Path(portal_simulado) if portal_simulado else None
-        # Compra de entradas: solo contra el clon local (scripts/clon_museos.py), nunca la web real.
+        # Compra de entradas: contra el clon local (scripts/clon_museos.py) o, solo si se pide a propósito
+        # (`museos_real`), contra la web real de entradas de museos. Nunca las dos a la vez.
         self.origen_clon = None
+        self.origen_museos_real = None
+        if clon_museos and museos_real:
+            raise ValueError("O el clon de museos o la web real, no las dos.")
         if clon_museos:
             u = urlparse(clon_museos)
             if u.hostname not in ("127.0.0.1", "localhost"):
                 raise ValueError("El clon de museos tiene que estar en este equipo (127.0.0.1).")
             self.origen_clon = f"{u.scheme}://{u.netloc}"
+        if museos_real:
+            self.origen_museos_real = ORIGEN_MUSEOS
         # Solo con el portal simulado: añade la actividad pedida al listado de pruebas, para
         # recorrer la inscripción por voz en la tablet con cualquier actividad del catálogo.
         self.cualquier_actividad = cualquier_actividad
@@ -135,16 +142,22 @@ class NavegadorMunicipal:
     # --- sesiones ------------------------------------------------------------------------
     @property
     def compra_entradas(self) -> bool:
-        """Solo se compran entradas contra el clon local."""
-        return self.origen_clon is not None
+        """Se compran entradas contra el clon local o, si se arrancó así a propósito, contra la web real."""
+        return self.origen_clon is not None or self.origen_museos_real is not None
 
     def abrir_entradas(self, url_tramite: str, nombre: str):
-        """Abre la página de compra en el clon (misma ruta que en la web real). No compra nada."""
+        """Abre la página de compra (en el clon, la misma ruta que en la web real). No compra nada."""
         if not self.compra_entradas:
-            raise RuntimeError("Sin clon de museos no se abre ninguna compra.")
+            raise RuntimeError("Sin clon de museos ni web real activada no se abre ninguna compra.")
         from .entradas import SesionEntradas
         u = urlparse(url_tramite)
-        sesion = SesionEntradas(self, nombre, self.origen_clon + u.path + (f"?{u.query}" if u.query else ""))
+        ruta = u.path + (f"?{u.query}" if u.query else "")
+        if self.origen_clon is not None:
+            sesion = SesionEntradas(self, nombre, self.origen_clon + ruta, self.origen_clon)
+        else:
+            if f"{u.scheme}://{u.netloc}" != ORIGEN_MUSEOS or not u.path.startswith("/apps/tickets/"):
+                raise ValueError("Esa dirección no es una compra de la web de entradas de museos.")
+            sesion = SesionEntradas(self, nombre, ORIGEN_MUSEOS + ruta, ORIGEN_MUSEOS)
         sesion._ejecutar(sesion._abrir)
         return sesion
 
@@ -278,7 +291,10 @@ class SesionPortal:
         for c in actual.controles:
             loc = self._pagina.locator(f'[data-pv-control="{c.indice}"]')
             if c.tipo == "casilla":
-                loc.set_checked(c.indice in casillas)
+                try:
+                    loc.set_checked(c.indice in casillas, timeout=2000)
+                except Exception:  # casilla tapada por su cuadro (iCheck, en la web de museos): el clic va al cuadro
+                    loc.set_checked(c.indice in casillas, force=True)
                 continue
             formatos = valores.get(c.indice)
             if not formatos:

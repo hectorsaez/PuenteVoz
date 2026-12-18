@@ -124,6 +124,20 @@ if [[ "${PUENTEVOZ_CLON_MUSEOS:-0}" == "1" && "${PUENTEVOZ_MODO_PRIVADO:-0}" != 
   echo "Modo pruebas: compra de entradas contra el clon de museos (http://127.0.0.1:8765)."
 fi
 
+# Compra de entradas en la web REAL de museos: PUENTEVOZ_MUSEOS_REAL=1 (nunca con el clon a la vez). Solo para una
+# persona que quiere esas entradas y da sus propios datos: al elegir hora ya se apartan plazas de verdad.
+if [[ "${PUENTEVOZ_MUSEOS_REAL:-0}" == "1" ]]; then
+  if [[ "${PUENTEVOZ_CLON_MUSEOS:-0}" == "1" ]]; then
+    echo "PUENTEVOZ_MUSEOS_REAL y PUENTEVOZ_CLON_MUSEOS no se pueden usar a la vez." >&2
+    exit 1
+  fi
+  mkdir -p data
+  PYTHONPATH=services/intent/src uv run --offline --no-sync python scripts/catalogo_eventos_museos.py "${catalogo[1]}" data/catalogo_con_museos_reales.json --sin-eventos
+  catalogo=(--catalogo data/catalogo_con_museos_reales.json)
+  extras_museos=(--museos-real)
+  echo "ATENCIÓN: compra de entradas en la WEB REAL de museos (museosvalencia.omesa.es)."
+fi
+
 # Audio de las pruebas (con permiso de quien habla): PUENTEVOZ_GUARDAR_AUDIO=1. Nunca en modo privado.
 extras_audio=()
 if [[ "${PUENTEVOZ_GUARDAR_AUDIO:-0}" == "1" ]]; then
