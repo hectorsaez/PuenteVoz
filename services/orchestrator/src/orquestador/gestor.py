@@ -16,6 +16,7 @@ import unicodedata
 
 from . import ubicacion
 from .parecido import actividad_parecida
+from .muletillas import es_si_hablado, quitar_muletillas
 from .lenguaje_dialogo import (AFIRMACION_AYUDA, CAMPOS_PREFERENCIA, CATEGORIA_ACTIVIDAD, CONDICION_PREFERENCIA, DIAS_SEMANA,
                               DUDA_SOBRE_ACTIVIDAD, INDICIO_REPETICION, PETICION_ABIERTA, PETICION_AYUDA_DATOS,
                               PETICION_FORMULARIO, PREFERENCIA_DIA, PREFERENCIA_LIBRE, PREFIJO_ACTIVIDAD, PREFIJO_PREFERENCIA,
@@ -1376,14 +1377,19 @@ class Orquestador:
         c.hora = hora
         return self._pedir_confirmacion_envio(s)
 
-    def _preguntar_apertura(self, s: Sesion) -> Respuesta:
+    def _preguntar_apertura(self, s: Sesion, prefijo: str = "") -> Respuesta:
         s.confirmacion_apertura = True
         if s.propuesta and s.propuesta.tipo_tramite == "compra_entradas":
-            return self._responder(s, "¿Quieres que abra la página de compra de entradas? "
-                                   "Aún no se comprará nada.", "confirmar_apertura")
+            return self._responder(s, prefijo + "¿Quieres que abra la página de compra de entradas? "
+                                   "Aún no se comprará nada." + (" Dime sí o no." if prefijo else ""),
+                                   "confirmar_apertura")
         if s.propuesta and s.propuesta.tipo_tramite == "solicitud_clase_prueba":
-            return self._responder(s, "¿Quieres que abra el formulario de la clase de prueba? "
-                                   "La solicitud se envía desde la web del centro.", "confirmar_apertura")
+            return self._responder(s, prefijo + "¿Quieres que abra el formulario de la clase de prueba? "
+                                   "La solicitud se envía desde la web del centro." + (" Dime sí o no." if prefijo else ""),
+                                   "confirmar_apertura")
+        if prefijo:
+            return self._responder(s, prefijo + "¿Quieres que abra el formulario de esta actividad? "
+                                   "Aún no se enviará la inscripción. Dime sí o no.", "confirmar_apertura")
         return self._responder(s, "Abrir el formulario puede guardarte la plaza un rato. "
                                "Aún no se enviará la inscripción. "
                                "¿Quieres que abra el formulario de esta actividad?", "confirmar_apertura")
@@ -2499,6 +2505,26 @@ class Orquestador:
                  filtros: dict[str, Any] | None = None, *, revision_vista: int | None = None,
                  escrito: bool = False) -> Respuesta:
         """Procesa una intervención; si no se entiende y hay intérprete, le pide una segunda lectura."""
+        # «Eh, sí, sí, ¿eh?» se entiende como «Sí.». «…, creo» ante un permiso es una duda y se deja.
+        permiso = self._permiso_pendiente(s)
+        texto = quitar_muletillas(texto, permiso_pendiente=permiso, dictando=s.estado == Estado.ESPERA_DATO)
+        if s.estado != Estado.ESPERA_DATO and es_si_hablado(texto, permiso_pendiente=permiso):
+            texto = "Sí."  # «Vale...», «Ok», «Okey, vale», «Sí, claro»: valen lo mismo que «Sí.» en cualquier pregunta
+        apertura_pendiente = s.confirmacion_apertura and s.estado == Estado.PORTAL_LOCALIZADO
+        r = self._procesar_turno(s, texto, filtros, revision_vista=revision_vista, escrito=escrito)
+        if (apertura_pendiente and r.motivo in MOTIVOS_INTERPRETE | {"texto_vacio"}
+                and s.estado == Estado.PORTAL_LOCALIZADO and not s.confirmacion_apertura
+                and not (s.apertura_municipal or s.bloqueo_municipal or s.fallo_apertura)
+                and self._intento_de_respuesta(texto)):
+            # No se ha entendido la respuesta a «¿Abro la página?»: se vuelve a preguntar lo mismo, en vez de
+            # cambiar de pregunta y dejar que el «sí» siguiente ya no abra nada. Si pide otra cosa
+            # («¿Puedes mostrar otra actividad?»), se atiende como antes.
+            return self._preguntar_apertura(
+                s, "No te he oído bien. " if r.motivo == "texto_vacio" else "No te he entendido bien. ")
+        return r
+
+    def _procesar_turno(self, s: Sesion, texto: str, filtros: dict[str, Any] | None, *,
+                        revision_vista: int | None, escrito: bool) -> Respuesta:
         estado_previo = s.estado
         pregunta_previa = s.pregunta
         turno_contextual = ((s.listado_municipal and s.confirmacion_apertura)
@@ -2522,6 +2548,20 @@ class Orquestador:
         if self.interprete is not None and not turno_contextual and estado_previo != Estado.ESPERA_ACEPTACION:
             return self._con_interprete(s, texto, pregunta_previa, filtros, revision_vista=revision_vista) or r
         return r
+
+    @staticmethod
+    def _intento_de_respuesta(texto: str) -> bool:
+        """Corto, sin preguntar y sin pedir otra cosa: «Sí, creo», «Patata frita azul». Nunca concede nada."""
+        literal = normalizar_respuesta(texto)
+        return (len(literal.split()) <= 4 and not re.search(r"[¿?]", texto)
+                and not re.search(r"\botr[oa]s?\b", literal) and not OTRA_OPERACION.search(texto))
+
+    @staticmethod
+    def _permiso_pendiente(s: Sesion) -> bool:
+        """Hay una pregunta cuyo «sí» autoriza algo: abrir, aceptar un aviso, usar datos, confirmar o comprar."""
+        return (s.confirmacion_apertura or s.confirmacion_aviso or s.confirmacion_envio
+                or s.confirmacion_declaracion or s.oferta_datos_pendiente
+                or s.estado in (Estado.ESPERA_AUTORIZACION_DATOS, Estado.ESPERA_CONFIRMACION_DATO))
 
     def _anunciar(self, s: Sesion, nombre: str, r: Respuesta) -> Respuesta:
         """Decir lo que se ha entendido, para que el usuario pueda corregirlo."""
@@ -2876,7 +2916,10 @@ class Orquestador:
         if esperaba_apertura:
             # La confirmación solo vale en el turno inmediatamente posterior a la pregunta.
             s.confirmacion_apertura = False
-            permiso = literal in CONFIRMACIONES_APERTURA or AFIRMACION_AYUDA.fullmatch(literal) or referencia_formulario
+            # «Sí, quiero ir», «Vale, quiero sacar la entrada»: un sí compuesto por regla fija, sin modelo y
+            # sin negaciones (es_afirmacion); «Sí, creo» no lo es y se vuelve a preguntar.
+            permiso = (literal in CONFIRMACIONES_APERTURA or es_afirmacion(literal)
+                       or AFIRMACION_AYUDA.fullmatch(literal) or referencia_formulario)
             if municipal and not s.apertura_municipal and permiso:
                 return self._confirmar_apertura(s, revision_vista)
             if municipal and rechaza_el_paso(literal):
