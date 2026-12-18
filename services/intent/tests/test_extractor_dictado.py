@@ -72,6 +72,10 @@ def test_email_no_inventa_lo_que_no_se_dijo(dicho):
     ("maria punto garcia, eh, arroba, eh, jota mail punto com", "maria.garcia@hotmail.com"),
     ("bueno, mmm, jose sesenta y dos arroba yahoo punto es, creo", "jose62@yahoo.es"),
     ("hache e ce te o erre arroba gmail punto com", "hector@gmail.com"),
+    # Validador de museos (18/12): «…punto com, o sea» se quedaba como «…hotmail.comosea».
+    ("bueno, pues elisa punto mir arroba hotmail punto com, o sea", "elisa.mir@hotmail.com"),
+    ("o sea, elisa punto mir arroba hotmail punto com, ¿sabes?", "elisa.mir@hotmail.com"),
+    ("maria punto garcia, o sea, arroba gmail punto com", "maria.garcia@gmail.com"),
 ])
 def test_email_sin_las_muletillas_de_quien_dicta(dicho, esperado):
     assert valor("email", dicho) == esperado

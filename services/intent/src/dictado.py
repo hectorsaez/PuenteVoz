@@ -355,13 +355,13 @@ COLA_EMAIL = re.compile(r"(?:^|[\s,.;:]+)(?:por favor|muchas gracias|gracias)$")
 MODIFICADORES_EMAIL = re.compile(r"\b(?:todo junto|todo seguido|sin espacios|en minusculas?|minusculas?|"
                                  r"en mayusculas?|mayusculas?|con mayusculas?)\b")
 # Muletillas de quien dicta: no son parte del correo. Solo las claras, y solo donde no pueden ser un dato
-# («pues» al principio, «que es» justo antes de la arroba, «eso» al final).
+# («pues» al principio, «que es» u «o sea» junto a la arroba, «eso», «o sea» o «¿sabes?» al final).
 MULETILLAS = re.compile(r"\b(?:e+h+|e+m+|e+h+m+|m{2,}|u+h+|u+m+|hum+)\b")
 INICIO_RELLENO = re.compile(r"^(?:(?:pues|bueno|vale|mira|a ver|o sea|vamos a ver|es|son|"
                             r"el de|la de|el mio es|el mio|que es)\s+)+")
-CIERRE_LOCAL = re.compile(r"(?:\s+(?:que es|y es|y luego|y despues|luego|despues|pues))+$")
-INICIO_DOMINIO = re.compile(r"^(?:(?:y luego|y despues|luego|despues|que es|es|pues|y)\s+)+")
-CIERRE_RELLENO = re.compile(r"(?:\s+(?:eso es|eso|ya esta|y ya|nada mas|ya|vale|creo))+$")
+CIERRE_LOCAL = re.compile(r"(?:\s+(?:que es|y es|y luego|y despues|luego|despues|pues|o sea))+$")
+INICIO_DOMINIO = re.compile(r"^(?:(?:y luego|y despues|luego|despues|que es|es|pues|o sea|y)\s+)+")
+CIERRE_RELLENO = re.compile(r"(?:\s+(?:eso es|eso|ya esta|y ya|nada mas|ya|vale|creo|o sea|sabes))+$")
 LOCAL_VALIDO = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+")
 DOMINIO_VALIDO = re.compile(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}")
 
@@ -395,6 +395,7 @@ def _deletreo(fichas: list[str]) -> list[str]:
 
 def _quitar_muletillas(n: str) -> str:
     """«pues es pepe … arroba y luego jemail punto com, eso» → «pepe … @ jemail punto com»."""
+    n = re.sub(r"[¿?¡!]", " ", n)  # «…, ¿sabes?»: un correo dictado no lleva estos signos
     local, _, dominio = MULETILLAS.sub(" ", n).partition("@")
     local = CIERRE_LOCAL.sub("", INICIO_RELLENO.sub("", " ".join(local.split())))
     dominio = CIERRE_RELLENO.sub("", INICIO_DOMINIO.sub("", " ".join(dominio.split())))
