@@ -116,7 +116,7 @@ En total lleva una hora, más o menos.
 |---|---|---|
 | Carga en la tablet (sí/no, segundos) | | |
 | Pantalla de comprobación del navegador | | |
-| Navegador del servidor: estado HTTP | | |
+| Navegador del servidor: estado HTTP | 200 (18/12, listado) | 200 (18/12, listado) |
 | Pide iniciar sesión (en qué paso) | | |
 | Se puede seguir sin cuenta | | |
 | Captcha (sí/no, en qué paso, tipo) | | |
@@ -126,6 +126,25 @@ En total lleva una hora, más o menos.
 | Casillas para marcar (privacidad, declaraciones) | | |
 | Diferencias con nuestro simulado o clon | | |
 | Páginas guardadas en `revisiones/fase0/` | | |
+
+## Resultado del paso 9 (18/12/2026)
+
+Una sola carga del listado público de cada web con el navegador del servidor (Chromium sin pantalla de Playwright,
+sin disimularlo), sin abrir fichas ni pulsar nada. Las páginas y el resumen están en `revisiones/fase0/`
+(`*-listado-servidor.html`, `navegador-servidor-2026-12-18.json`), fuera de git.
+
+| | valencia.es | Museos |
+|---|---|---|
+| Estado HTTP | **200** en 5,9 s; redirige a `actividades.xhtml` | **200** en 5,8 s |
+| Pantalla de comprobación del navegador | No | No |
+| Delante | F5 (`server: volt-adc`, `x-volterra-location: md2-mad`) | IIS 10, sin cortafuegos visible |
+| Captcha en el listado | reCAPTCHA v2 cargado, pero dentro del diálogo oculto de **registro de cuenta**; no impide ver el listado | No |
+| Contenido | El listado de verdad: «Programa de actividades para mayores 2026/2027», áreas, «Iniciar sesión», «Comprobar estado inscripción» | El listado de verdad, con los mismos 16 códigos de compra que el clon (`c=0…16` salvo el 14); el Museo Fallero no tiene venta en línea, igual que en el clon |
+
+**Qué significa:** a la entrada, ninguna de las dos webs bloquea al navegador del servidor (el 503 del 13/12 era
+con una descarga simple, no con un navegador). Esto **no** decide todavía el camino A: F5 puede comportarse distinto
+al abrir una ficha o enviar, y falta ver si la solicitud de valencia.es pide cuenta o lleva su propio reCAPTCHA.
+Eso solo se sabe con la parte a mano (pasos 1–6) y con la ficha de una actividad que alguien quiera hacer.
 
 ## Cómo se decide
 
