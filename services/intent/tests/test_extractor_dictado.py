@@ -65,6 +65,23 @@ def test_email_no_inventa_lo_que_no_se_dijo(dicho):
     assert valor("email", dicho) is None
 
 
+@pytest.mark.parametrize(("dicho", "esperado"), [
+    # Antes: «puesespepe_lopez@hotmail.es», «eldemaria.garciaquees@yluegogmail.comeso»…
+    ("pues es pepe, guion bajo, lopez, arroba, hotmail, punto es", "pepe_lopez@hotmail.es"),
+    ("el de maria punto garcia, que es arroba y luego jemail punto com, eso", "maria.garcia@gmail.com"),
+    ("maria punto garcia, eh, arroba, eh, jota mail punto com", "maria.garcia@hotmail.com"),
+    ("bueno, mmm, jose sesenta y dos arroba yahoo punto es, creo", "jose62@yahoo.es"),
+    ("hache e ce te o erre arroba gmail punto com", "hector@gmail.com"),
+])
+def test_email_sin_las_muletillas_de_quien_dicta(dicho, esperado):
+    assert valor("email", dicho) == esperado
+
+
+def test_email_con_una_frase_tras_la_arroba_no_adivina_el_dominio():
+    r = E.extraer("maria punto garcia arroba lo de google punto com", "proporcionar_dato", campo_esperado="email")
+    assert not r.datos and "email_en_frase" in r.motivos
+
+
 @pytest.mark.parametrize("dicho", [
     "612345678", "6 1 2, 3 4 5, 6 7 8", "612 34 56 78", "seis uno dos tres cuatro cinco seis siete ocho",
 ])

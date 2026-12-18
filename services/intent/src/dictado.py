@@ -339,7 +339,7 @@ SIMBOLOS_DICTADOS = (
 )
 DOMINIOS_DICTADOS = (  # cómo suele escribir Whisper estos nombres al oírlos, y erratas comunes
     (r"\b(?:g\s?mail|gemail|ge mail|g\s?meil|gimeil|gmeil|yimeil|jimeil|gmal|gmial|gamil|gmai|gemeil|jemail)\b", "gmail"),
-    (r"\b(?:jot\s?meil|hot\s?mail|jotmail|hotmeil|hotmal|hotmial|hotmai|otmail)\b", "hotmail"),
+    (r"\b(?:jota?\s?meil|jota\s?mail|hot\s?mail|jotmail|hotmeil|hotmal|hotmial|hotmai|otmail)\b", "hotmail"),
     (r"\b(?:aut\s?luk|out\s?look|outluk|outlok|autlook)\b", "outlook"),
     (r"\b(?:yahoo|yajú|yaju|yaho|yajoo)\b", "yahoo"),
     (r"\b(?:i\s?cloud|aicloud|icloud)\b", "icloud"),
@@ -354,6 +354,14 @@ INTRO_EMAIL = re.compile(r"^(?:para (?:el formulario|la ficha)[\s,.:]+)?(?:(?:el
 COLA_EMAIL = re.compile(r"(?:^|[\s,.;:]+)(?:por favor|muchas gracias|gracias)$")
 MODIFICADORES_EMAIL = re.compile(r"\b(?:todo junto|todo seguido|sin espacios|en minusculas?|minusculas?|"
                                  r"en mayusculas?|mayusculas?|con mayusculas?)\b")
+# Muletillas de quien dicta: no son parte del correo. Solo las claras, y solo donde no pueden ser un dato
+# («pues» al principio, «que es» justo antes de la arroba, «eso» al final).
+MULETILLAS = re.compile(r"\b(?:e+h+|e+m+|e+h+m+|m{2,}|u+h+|u+m+|hum+)\b")
+INICIO_RELLENO = re.compile(r"^(?:(?:pues|bueno|vale|mira|a ver|o sea|vamos a ver|es|son|"
+                            r"el de|la de|el mio es|el mio|que es)\s+)+")
+CIERRE_LOCAL = re.compile(r"(?:\s+(?:que es|y es|y luego|y despues|luego|despues|pues))+$")
+INICIO_DOMINIO = re.compile(r"^(?:(?:y luego|y despues|luego|despues|que es|es|pues|y)\s+)+")
+CIERRE_RELLENO = re.compile(r"(?:\s+(?:eso es|eso|ya esta|y ya|nada mas|ya|vale|creo))+$")
 LOCAL_VALIDO = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+")
 DOMINIO_VALIDO = re.compile(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}")
 
@@ -385,6 +393,14 @@ def _deletreo(fichas: list[str]) -> list[str]:
     return salida
 
 
+def _quitar_muletillas(n: str) -> str:
+    """«pues es pepe … arroba y luego jemail punto com, eso» → «pepe … @ jemail punto com»."""
+    local, _, dominio = MULETILLAS.sub(" ", n).partition("@")
+    local = CIERRE_LOCAL.sub("", INICIO_RELLENO.sub("", " ".join(local.split())))
+    dominio = CIERRE_RELLENO.sub("", INICIO_DOMINIO.sub("", " ".join(dominio.split())))
+    return f"{local} @ {dominio}"
+
+
 def email(texto: str) -> tuple[str | None, str | None]:
     """Correo escrito o dictado. Las palabras de símbolo solo se convierten si aparece «arroba»."""
     bruto = texto.strip().strip(" .,;:")
@@ -409,11 +425,19 @@ def email(texto: str) -> tuple[str | None, str | None]:
             return None, "email_sin_arroba"
         if n.count("@") > 1:
             return None, "email_varias_arrobas"
+        n = _quitar_muletillas(n)
         for patron, simbolo in SIMBOLOS_DICTADOS:
             n = re.sub(r"\b(?:" + patron + r")\b", f" {simbolo} ", n)
         for patron, dominio in DOMINIOS_DICTADOS:
             n = re.sub(patron, dominio, n)
         fichas = _deletreo(n.split())
+        if "@" in fichas:
+            # Lo que va entre la arroba y el primer punto es un solo nombre («gmail») o letras sueltas.
+            # Varias palabras («lo de google») son una frase: no se adivina el dominio.
+            tras_arroba = fichas[fichas.index("@") + 1:]
+            nombre = tras_arroba[:tras_arroba.index(".")] if "." in tras_arroba else tras_arroba
+            if len(nombre) > 1 and not all(len(f) == 1 or f in NOMBRES_LETRA for f in nombre):
+                return None, "email_en_frase"
         if "@" in fichas:  # «hache e ce te o erre»: si casi todo son letras sueltas, se leen como letras
             arroba = fichas.index("@")
             local = fichas[:arroba]
