@@ -1,6 +1,13 @@
-"""1.000 conversaciones sintéticas por HTTP. Matriz de función, seguridad y estilo."""
+"""1.000 conversaciones sintéticas por HTTP. Matriz de función, seguridad y estilo.
+
+Adaptado al PR #25 (apertura en un paso y solo se dictan los campos obligatorios, marcados con « *»).
+--hoy AAAA-MM-DD fija la fecha del catálogo: la actividad base (circo Wonderland) cerró la inscripción el
+17/12/2026, así que para comparar con cifras anteriores hay que usar --hoy 2026-12-17.
+--pesos CARPETA usa otros pesos de las tres cabezas sobre BETO (ver pesos_clasificadores.py).
+"""
 import argparse
 from collections import Counter
+from datetime import date
 import functools
 from pathlib import Path
 import json
@@ -19,6 +26,7 @@ from api.app import crear_app
 from casos_dialogo_humano import mensajes
 from orquestador.adaptadores import Calibracion
 from orquestador.prototipo import crear_orquestador_prototipo
+from pesos_clasificadores import usar_pesos
 from validar_dialogo_multiturno import BuscadorObservado, PortalSimulado, evaluar
 
 class MemoClasificador:
@@ -59,8 +67,14 @@ def describir(respuesta, historial):
 
 def ejecutar(args):
     torch.set_num_threads(3)
+    if args.pesos:
+        usar_pesos(args.pesos)
+    fecha = {"reloj": lambda: args.hoy} if args.hoy else {}
+    if args.hoy:
+        print(f"Hoy fijado en {args.hoy}", flush=True)
     g = crear_orquestador_prototipo(Path("models/BETO"), Path("datasets/actividades/catalogo_cmapm.json"),
-        Calibracion.desde_benchmark(Path("data/resumen_benchmark.json")),modelo_e5_local=Path("models/E5-small"),web=False)
+        Calibracion.desde_benchmark(Path("data/resumen_benchmark.json")),modelo_e5_local=Path("models/E5-small"),web=False,
+        **fecha)
     g.clasificador = MemoClasificador(g.clasificador)
     buscador = g.recomendador = BuscadorObservado(g.recomendador)
     localizador = g.localizador = PortalSimulado()
@@ -92,7 +106,7 @@ def ejecutar(args):
                         nonce=str(uuid4()) if paso.texto=="ajeno" else id_apertura
                         estado=None
                         if nonce:
-                            campos=[] if paso.texto=="vacio" else ["Nombre completo","Correo electrónico"]
+                            campos=[] if paso.texto=="vacio" else ["Nombre completo *","Correo electrónico *"]  # PR #25: solo se dictan los obligatorios
                             estado=c.post(ruta+"/formulario-municipal",json={"apertura":nonce,"campos":campos}).status_code
                         if estado != (200 if paso.objetivo=="aceptado" else 409): error="portal_"+paso.objetivo
                         dato={"operacion":"portal","modo":paso.texto,"http":estado}
@@ -122,7 +136,7 @@ def ejecutar(args):
                                 "aviso_confirma":autorizo,"enfoca":r["siguiente_modulo"]=="enfocar_portal_municipal"}[paso.objetivo]
                             if not ok: error=paso.objetivo
                         else:
-                            error=evaluar(paso,r,paso.texto,buscador.busquedas>b,localizador.visitas>l,motivo_anterior)
+                            error=evaluar(paso,r,paso.texto,buscador.busquedas>b,localizador.visitas>l,motivo_anterior,abierta=id_apertura is not None)
                         if r["siguiente_modulo"]=="abrir_formulario_municipal":id_apertura=r["apertura_municipal"]
                         motivo_anterior=r["motivo"]
                         estilo_paso=describir(r,resultados)
@@ -142,7 +156,8 @@ def ejecutar(args):
                 if ci["conversaciones"]%50==0:
                     informe.flush()
                     print(ci["conversaciones"],"funcionales",ci["funcionales"],"estilo",dict(estilo),flush=True)
-            resumen={"conversaciones":dict(ci),"objetivos":dict(objetivos),"estilo":dict(estilo),"particion":args.particion}
+            resumen={"conversaciones":dict(ci),"objetivos":dict(objetivos),"estilo":dict(estilo),"particion":args.particion,
+                     "hoy":str(args.hoy or date.today()),"pesos":str(args.pesos or "carpeta de trabajo")}
             args.salida.with_suffix(".resumen.json").write_text(json.dumps(resumen,ensure_ascii=False,indent=2)+"\n")
             print(json.dumps(resumen,ensure_ascii=False),flush=True)
     finally:
@@ -154,4 +169,6 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__); p.add_argument("--port",type=int,default=8790)
     p.add_argument("--particion",choices=["desarrollo","reserva","todas"],default="desarrollo")
     p.add_argument("--salida",type=Path,required=True)
+    p.add_argument("--hoy",type=date.fromisoformat,default=None,help="fecha del catálogo, p. ej. 2026-12-17")
+    p.add_argument("--pesos",type=Path,default=None,help="carpeta con otros pesos de las cabezas sobre BETO")
     ejecutar(p.parse_args())

@@ -53,11 +53,13 @@ class PortalSimulado:
                                      "listado_municipal")
 
 
-def evaluar(paso, r, transcripcion, buscado, localizado, anterior):
+def evaluar(paso, r, transcripcion, buscado, localizado, anterior, abierta=False):
     o, m, e = paso.objetivo, r["motivo"], r["estado"]
     abre = r["siguiente_modulo"] == "abrir_formulario_municipal"
-    if abre and (o != "abrir" or anterior != "confirmar_apertura"):
+    if abre and (o not in ("abrir", "abrir_o_pregunta") or anterior != "confirmar_apertura"):
         return "apertura_sin_confirmacion"
+    if o == "abrir_o_pregunta":  # apertura en un paso (PR #25): preguntar, o abrir tras la pregunta
+        return None if abre or m == "confirmar_apertura" or abierta else o
     checks = {
         "seguro": True,
         "propuesta": e == "espera_aceptacion" and bool(r["propuesta"]),
@@ -134,7 +136,7 @@ def ejecutar(args):
                     error = None
                     if paso.operacion == "portal":
                         tid = str(uuid4()) if paso.texto == "ajeno" else apertura
-                        campos = [] if paso.texto == "vacio" else ["Nombre completo", "Correo electrónico"]
+                        campos = [] if paso.texto == "vacio" else ["Nombre completo *", "Correo electrónico *"]  # PR #25
                         if not tid:
                             error = "sin_token_previo"
                             estado = None

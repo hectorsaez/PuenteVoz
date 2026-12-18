@@ -55,8 +55,9 @@ def test_el_listado_tiene_los_25_museos_con_las_rutas_reales(clon):
     estado, _, cuerpo = leer(url + "/apps/tickets//index.php?idioma=castellano")
     pagina = cuerpo.decode()
     assert estado == 200 and "CLON DE PRUEBAS" in pagina
-    # 25 museos y, aparte, los 3 eventos de prueba.
-    assert len(re.findall(r'class="tarjeta"', pagina)) == 28 and "Eventos de prueba" in pagina
+    # 25 museos y, aparte, los 5 eventos de prueba.
+    assert len(re.findall(r'class="tarjeta"', pagina)) == 25 + len(cargar_datos()["eventos"]) == 30
+    assert "Eventos de prueba" in pagina
     assert 'href="tickets.php?c=12"' in pagina and "Semana Santa Marinera" in pagina
     assert len(cargar_datos()["museos"]) == 25
 
@@ -249,6 +250,28 @@ def test_evento_con_dias_fijos(clon):
     _, _, cuerpo = leer(f"{url}/apps/tickets/api/franjas.php?c=91&fecha={con_sesion}")
     assert json.loads(cuerpo)["franjas"] == [{"hora": "19:00", "libres": 30}]
     assert con_sesion in servidor.taquillas[91].museo["fechas"]
+
+
+def test_evento_nominativo_exige_sus_datos_obligatorios(clon):
+    url, servidor = clon
+    compra = lambda datos: leer(url + "/apps/tickets/api/comprar.php",
+                                pedido(c=93, hora="18:00", entradas={"general": 1}, datos=datos))
+    estado, _, cuerpo = compra(dict(DATOS, documento=""))
+    assert estado == 422 and json.loads(cuerpo)["error"] == "El campo DNI es obligatorio."
+    datos = dict(DATOS, nombre="Clara", apellidos="Montes Naval", documento="12345678Z", movil="612345678")
+    _, _, cuerpo = compra(datos)
+    respuesta = json.loads(cuerpo)
+    assert "pago" in respuesta
+    assert servidor.taquillas[93].compras[respuesta["localizador"]].datos["movil"] == "612345678"
+    # El de la Semana Santa sigue pidiendo solo el email, como la web real.
+    assert "obligatorios" not in servidor.taquilla.museo
+
+
+def test_la_pagina_marca_los_obligatorios_del_evento(clon):
+    url, _ = clon
+    _, _, pagina = leer(f"{url}/apps/tickets/tickets.php?c=94")
+    datos = re.search(r"<script>window\.MUSEO = (.*?);</script>", pagina.decode(), re.S).group(1)
+    assert json.loads(datos.replace("<\\/", "</"))["obligatorios"] == ["nombre", "movil", "codigo_postal", "localidad"]
 
 
 def test_los_localizadores_no_se_repiten_entre_paginas(clon):

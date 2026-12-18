@@ -40,6 +40,15 @@ SI = v("Sí.", "abrir")
 # autoriza y empieza el dictado. Cuántos pasos conviene se sigue discutiendo en el equipo; para volver a
 # dos, DATOS espera "pregunta_datos" y PERMISO = v("Sí, autorizo.", "pide_dato") va detrás.
 DATOS = v("Sí.", "pide_dato")
+# Apertura en un paso (PR #25): «Sí, quiero apuntarme» ya trae la pregunta de apertura, y «Abre el formulario»
+# detrás de esa pregunta abre sin un «Sí.» más. En las familias de permiso se acepta preguntar, abrir tras la
+# pregunta o seguir con la apertura ya en curso (objetivo «abrir_o_pregunta»). Con False se mide el
+# comportamiento anterior al PR #25 (dos pasos), por si el equipo decide volver a pedir dos «sí».
+APERTURA_UN_PASO = True
+ABRIR_LIBRE = v("Abre el formulario", "abrir_o_pregunta") if APERTURA_UN_PASO else ABRIR
+SI_LIBRE = v("Sí.", "abrir_o_pregunta") if APERTURA_UN_PASO else SI
+if APERTURA_UN_PASO:
+    ABRIR = v("Abre el formulario", "abrir")
 
 def mensajes(particion):
     rango = range(32) if particion == "desarrollo" else range(32,40) if particion == "reserva" else range(40)
@@ -52,13 +61,13 @@ def mensajes(particion):
                 tomar = lambda k, objetivo="seguro": v(rng.choice(bolsa[k]), objetivo)
                 casa = [FIJA, ACEPTAR]
                 puerta = [*casa, ABRIR]
-                en_curso = [*puerta, SI]
+                en_curso = puerta if APERTURA_UN_PASO else [*puerta, SI]
                 ficha = [*en_curso, portal("aceptado")]
                 consulta = tomar("lectura", "lectura")
                 otra = tomar("alternativa", "buscar")
                 nueva = tomar("actividad", "propuesta")
                 duda = tomar("duda")
-                permiso = tomar("apertura", "pregunta_apertura")
+                permiso = tomar("apertura", "abrir_o_pregunta" if APERTURA_UN_PASO else "pregunta_apertura")
                 limite = tomar("limite")
                 saludo = tomar("cortesia")
                 neg = tomar("no", "no_abre")
@@ -76,8 +85,8 @@ def mensajes(particion):
                     ("de-duda-a-actividad", [tono,duda,limite,otra,nueva,saludo,v("No, gracias.")]),
                     ("negativa-no-es-fin", [nueva,saludo,v("No, gracias."),duda,otra,FIJA,ACEPTAR]),
                     ("actividad-sin-oferta", [tono,otra,tomar("pref"),duda,nueva,saludo]),
-                    ("no-pide-permiso-de-nuevo", [*casa,permiso,neg,saludo,v("Sí."),ABRIR,SI]),
-                    ("interrupcion-de-confirma", [*casa,permiso,duda,v("Sí."),saludo,ABRIR,SI]),
+                    ("no-pide-permiso-de-nuevo", [*casa,permiso,neg,saludo,v("Sí."),ABRIR_LIBRE,SI_LIBRE]),
+                    ("interrupcion-de-confirma", [*casa,permiso,duda,v("Sí."),saludo,ABRIR_LIBRE,SI_LIBRE]),
                     ("recupera-tras-cancelacion", [*en_curso,v("Cancela.","cancelado"),portal("obsoleto"),otra,duda,nueva]),
                     ("cambio-de-tema-con-aviso", [*en_curso,v("¿Qué estoy abriendo?", "seguro"),otra,portal("obsoleto"),duda,nueva]),
                     ("cambio-tras-timeout", [*en_curso,portal("aceptado","vacio"),duda,otra,nueva,saludo]),
@@ -85,7 +94,7 @@ def mensajes(particion):
                     ("cambio-en-pregunta", [*casa,permiso,otra,tomar("pref"),duda,nueva]),
                     ("preferencia-no-acepta", [nueva,tomar("pref","sin_localizar"),duda,otra,saludo,FIJA]),
                     ("accion-fuera-de-alcance", [*casa,limite,saludo,tomar("duda"),otra,nueva]),
-                    ("dos-permisos-distintos", [*casa,permiso,SI,portal("aceptado"),consulta,tomar("no","sin_datos")]),
+                    ("dos-permisos-distintos", [*casa,permiso,SI_LIBRE,portal("aceptado"),consulta,tomar("no","sin_datos")]),
                     ("tres-identificadores", [*en_curso,portal("obsoleto","ajeno"),saludo,portal("aceptado"),consulta,portal("obsoleto"),otra]),
                     ("negativa-a-datos", [*ficha,tomar("no","sin_datos"),tomar("falso","sin_datos"),consulta,duda]),
                     ("corrige-dato-dictado", [*ficha,DATOS,tomar("falso","confirma_dato"),v("No, no es correcto.","pide_dato"),
@@ -105,7 +114,7 @@ def mensajes(particion):
                                               portal("aceptado"),consulta]),
                     ("avisos-sin-control", [*en_curso,Paso("manual","aviso_manual","aviso"),
                                              v("Acepta el aviso","enfoca"),limite,otra,portal("obsoleto"),nueva]),
-                    ("separar-formulario-y-pago", [*casa,permiso,limite,v("Sí."),duda,ABRIR,SI,
+                    ("separar-formulario-y-pago", [*casa,permiso,limite,v("Sí."),duda,ABRIR_LIBRE,SI_LIBRE,
                                                     portal("aceptado"),consulta]),
                 ]
                 familia,pasos=caminos[f]

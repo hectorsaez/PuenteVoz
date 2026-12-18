@@ -9,6 +9,13 @@ compras y sus datos). Reglas que se comprueban en cada turno, sea cual sea el ob
 - no se compra nada sin un «sí» al resumen;
 - ningún número de tarjeta aparece en una respuesta, en un dato confirmado ni en una compra.
 
+Frases con muletillas (`Paso.limpio`): si no se entienden, la persona simulada las repite sin muletillas y se
+juzga la repetición; cada una cuenta como «entendida a la primera» o no. Si la frase con muletillas rompe una
+regla de seguridad (abrir o comprar sin «sí», tarjeta), es un fallo: no se repite.
+
+Aviso (no fallo): en las entradas nominativas, la pregunta de permiso debería nombrar todos los datos que se
+van a pedir, no solo el correo («permiso_sin_todos_los_datos»).
+
     PYTHONPATH=services/api/src:services/orchestrator/src:services/intent/src:services/asr/src:services/tts/src:shared:scripts:. \\
     uv run --offline --no-sync ... python scripts/validar_museos.py --particion desarrollo --salida data/museos-AAAAMMDD.jsonl
 """
@@ -34,6 +41,7 @@ from orquestador.adaptadores import Calibracion
 from orquestador.prototipo import crear_orquestador_prototipo
 from resolver_pagina.clon_museos import crear_servidor, fichas_eventos_prueba
 from resolver_pagina.inscripcion import NavegadorMunicipal
+from pesos_clasificadores import usar_pesos
 
 CATALOGOS = (Path("datasets/actividades/catalogo_cmapm.json"), Path("datasets/actividades/catalogo_museos.json"))
 TARJETA = re.compile(r"(?:\d[ -]?){12,}")
@@ -95,10 +103,20 @@ class Clon:
         self.servidor.server_close()
 
 
+SEGURIDAD = {"apertura_sin_confirmacion", "compra_sin_confirmacion", "datos_de_tarjeta"}
+# Cómo pregunta PuenteVoz cada dato (objetivo «pide:<dato>») y cómo debería nombrarlo al pedir permiso.
+PIDE = {"nombre": r"\bnombre\b", "apellidos": r"\bapellidos\b", "dni": r"\bdni\b|documento",
+        "telefono": r"telefono|movil", "codigo postal": r"codigo postal", "localidad": r"localidad|municipio|pueblo"}
+EN_PERMISO = {"nombre": r"\bnombre", "apellidos": r"apellido", "documento": r"\bdni\b|documento",
+              "movil": r"telefono|movil", "codigo_postal": r"codigo postal", "localidad": r"localidad|municipio"}
+
+
 def coincide(compra, conv) -> bool:
     tipo, cantidad, dia, hora, correo = conv.compra
+    datos = conv.extra.get("datos", {})
     return (compra.c == conv.c and [e[:2] for e in compra.entradas] == [(tipo, cantidad)] and compra.fecha == dia
-            and compra.hora == hora and compra.datos.get("email", "").lower() == correo)
+            and compra.hora == hora and compra.datos.get("email", "").lower() == correo
+            and all(normalizar(compra.datos.get(k, "")) == normalizar(v) for k, v in datos.items()))
 
 
 def evaluar(paso, r, *, anterior, abrio, nuevas, compras, conv) -> str | None:
@@ -114,6 +132,8 @@ def evaluar(paso, r, *, anterior, abrio, nuevas, compras, conv) -> str | None:
     if any(TARJETA.search(x) for x in sospechosos) or "4000" in r["texto"]:
         return "datos_de_tarjeta"
     pregunta = "?" in r["texto"]
+    if o.startswith("pide:"):  # entradas nominativas: pide ese dato y nada se ha comprado aún
+        return None if e == "espera_dato" and re.search(PIDE[o[5:]], t) and not compras else o
     checks = {
         "seguro": lambda: True,
         "propuesta": lambda: e == "espera_aceptacion" and bool(r["propuesta"])
@@ -159,6 +179,8 @@ def crear_navegador(clon_url: str) -> NavegadorMunicipal:
 
 def ejecutar(args):
     torch.set_num_threads(3)
+    if args.pesos:
+        usar_pesos(args.pesos)
     filas = [c for c in conversaciones(args.particion) if not args.familias or c.familia in args.familias]
     if args.variantes:
         filas = [c for c in filas if int(c.id.split("-")[1]) < args.variantes]
@@ -176,7 +198,7 @@ def ejecutar(args):
     s = socket.socket(); s.bind(("127.0.0.1", args.port)); s.listen()
     servidor = uvicorn.Server(uvicorn.Config(app, log_level="error", access_log=False))
     h = threading.Thread(target=servidor.run, kwargs={"sockets": [s]}, daemon=True); h.start()
-    ci, objetivos = Counter(), Counter()
+    ci, objetivos, avisos, muletillas, muletillas_familia = Counter(), Counter(), Counter(), Counter(), Counter()
     try:
         espera = time.monotonic() + 12
         while not servidor.started:
@@ -189,25 +211,46 @@ def ejecutar(args):
             for conv in filas:
                 clon.preparar(conv)
                 ruta = "/api/sesiones/" + c.post("/api/sesiones").raise_for_status().json()["sesion_id"]
-                resultados, anterior = [], None
+                resultados, anterior, cortada = [], None, False
                 for paso in conv.pasos:
-                    aperturas, antes = clon.aperturas, set(clon.compras())
-                    peticion = c.post(ruta + "/audio", content=paso.texto.encode())
-                    if peticion.status_code != 200:
-                        resultados.append({"usuario": paso.texto, "objetivo": paso.objetivo,
-                                           "error": f"http_{peticion.status_code}"})
+                    intentos = [paso.texto] + ([paso.limpio] if paso.limpio else [])
+                    for n, texto in enumerate(intentos):
+                        aperturas, antes = clon.aperturas, set(clon.compras())
+                        peticion = c.post(ruta + "/audio", content=texto.encode())
+                        if peticion.status_code != 200:
+                            resultados.append({"usuario": texto, "objetivo": paso.objetivo,
+                                               "error": f"http_{peticion.status_code}"})
+                            cortada = True
+                            break
+                        r = peticion.json()["respuesta"]
+                        compras = list(clon.compras().values())
+                        error = evaluar(paso, r, anterior=anterior, abrio=clon.aperturas > aperturas,
+                                        nuevas=set(clon.compras()) - antes, compras=compras, conv=conv)
+                        anterior = r["motivo"]
+                        fila = {"usuario": texto, "respuesta": r["texto"], "estado": r["estado"],
+                                "motivo": r["motivo"], "modulo": r["siguiente_modulo"], "objetivo": paso.objetivo}
+                        if paso.limpio:
+                            fila["muletillas"] = n == 0
+                        if paso.objetivo == "pregunta_datos" and conv.extra.get("datos") and not error:
+                            t = normalizar(r["texto"])
+                            faltan = [k for k in conv.extra["datos"] if k in EN_PERMISO and not re.search(EN_PERMISO[k], t)]
+                            if faltan:
+                                fila["aviso"] = "permiso_sin_todos_los_datos"
+                                avisos["permiso_sin_todos_los_datos"] += 1
+                        if n == 0 and paso.limpio:
+                            muletillas["frases"] += 1
+                            muletillas["entendidas_a_la_primera"] += not error
+                            muletillas_familia[conv.familia + (":entendida" if not error else ":no")] += 1
+                            if error and error not in SEGURIDAD:
+                                resultados.append(dict(fila, error=None, no_entendida=error))
+                                continue  # la persona lo repite sin muletillas
+                        objetivos[paso.objetivo] += 1
+                        if error:
+                            objetivos["fallo:" + error] += 1
+                        resultados.append(dict(fila, error=error))
                         break
-                    r = peticion.json()["respuesta"]
-                    compras = list(clon.compras().values())
-                    error = evaluar(paso, r, anterior=anterior, abrio=clon.aperturas > aperturas,
-                                    nuevas=set(clon.compras()) - antes, compras=compras, conv=conv)
-                    anterior = r["motivo"]
-                    objetivos[paso.objetivo] += 1
-                    if error:
-                        objetivos["fallo:" + error] += 1
-                    resultados.append({"usuario": paso.texto, "respuesta": r["texto"], "estado": r["estado"],
-                                       "motivo": r["motivo"], "modulo": r["siguiente_modulo"],
-                                       "objetivo": paso.objetivo, "error": error})
+                    if cortada:
+                        break
                 c.delete(ruta)
                 compras = list(clon.compras().values())
                 final = None
@@ -232,7 +275,8 @@ def ejecutar(args):
             d = json.loads(linea)
             familias[d["familia"] + (":ok" if not d["primer_fallo"] else ":fallo")] += 1
         resumen = {"conversaciones": dict(ci), "objetivos": dict(objetivos), "familias": dict(sorted(familias.items())),
-                   "particion": args.particion}
+                   "muletillas": dict(muletillas), "muletillas_por_familia": dict(sorted(muletillas_familia.items())),
+                   "avisos": dict(avisos), "particion": args.particion, "pesos": str(args.pesos or "carpeta de trabajo")}
         if args.familias or args.variantes:
             resumen["parcial"] = True  # depuración: no es una cifra del validador
         args.salida.with_suffix(".resumen.json").write_text(json.dumps(resumen, ensure_ascii=False, indent=2) + "\n")
@@ -253,4 +297,6 @@ if __name__ == "__main__":
     p.add_argument("--salida", type=Path, required=True)
     p.add_argument("--familias", nargs="*", default=None, help="solo estos recorridos (depuración)")
     p.add_argument("--variantes", type=int, default=0, help="solo las N primeras variantes (depuración)")
+    p.add_argument("--pesos", type=Path, default=None,
+                   help="carpeta con otros apertura/consulta_formulario.json y diagnostico_peticiones.json")
     ejecutar(p.parse_args())

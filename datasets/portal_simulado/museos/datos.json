@@ -46,7 +46,7 @@
     "tipos_via": ["CALLE", "AVENIDA", "PLAZA", "PASEO", "CAMINO", "CARRETERA", "PASAJE", "OTROS"],
     "paises": ["ESPAÑA", "OTRO PAÍS"]
   },
-  "nota_eventos": "Eventos INVENTADOS para probar las entradas de pago: no existen en la web real. «dias» son los días desde hoy con sesión; sin «dias», cualquier día a partir de hoy.",
+  "nota_eventos": "Eventos INVENTADOS para probar las entradas de pago: no existen en la web real. «dias» son los días desde hoy con sesión; sin «dias», cualquier día a partir de hoy. «obligatorios» son los datos que ese evento exige además del email (entrada nominativa).",
   "eventos": [
     {"c": 90, "sede": "Torres de Serranos", "nombre": "Visita guiada nocturna a las Torres de Serranos (evento de prueba)",
      "nombre_entrada": "Visita Nocturna Serranos (prueba)",
@@ -81,6 +81,27 @@
         "precio": 0.0, "minimo": 1, "maximo": 6}
      ],
      "franjas": ["11:00", "17:00"], "aforo_franja": 15,
-     "direccion": ["Jardines del Real (Viveros)", "46010 València (València)"]}
+     "direccion": ["Jardines del Real (Viveros)", "46010 València (València)"]},
+    {"c": 93, "sede": "Muralla islámica de Valencia", "nombre": "Ruta teatralizada por la muralla islámica (evento de prueba)",
+     "nombre_entrada": "Ruta Muralla (prueba)",
+     "aviso": "Evento de prueba del clon. La entrada es nominativa: hay que dar nombre, apellidos, DNI y móvil.",
+     "cabecera_tipos": "***TipoEntrada93***",
+     "tipos": [
+       {"id": "general", "nombre": "General", "detalle": "(Se elegirá hora en el paso siguiente)", "precio": 5.0, "minimo": 1, "maximo": 6},
+       {"id": "reducida", "nombre": "Reducida", "detalle": "(Mayores de 65 y pensionistas)", "precio": 2.5, "minimo": 1, "maximo": 6}
+     ],
+     "franjas": ["11:00", "18:00"], "aforo_franja": 15,
+     "obligatorios": ["nombre", "apellidos", "documento", "movil"],
+     "direccion": ["Plaza del Ángel, s/n", "46003 València (València)"]},
+    {"c": 94, "sede": "Museo de Bellas Artes", "nombre": "Visita al taller de restauración del Museo de Bellas Artes (evento de prueba)",
+     "nombre_entrada": "Taller de restauración (prueba)",
+     "aviso": "Evento de prueba del clon. Para la lista de acceso se pide nombre, móvil, código postal y localidad.",
+     "cabecera_tipos": "***TipoEntrada94***",
+     "tipos": [
+       {"id": "general", "nombre": "General", "detalle": "(Se elegirá hora en el paso siguiente)", "precio": 3.0, "minimo": 1, "maximo": 4}
+     ],
+     "franjas": ["10:00", "12:00"], "aforo_franja": 8,
+     "obligatorios": ["nombre", "movil", "codigo_postal", "localidad"],
+     "direccion": ["C/ de Sant Pius V, 9", "46010 València (València)"]}
   ]
 }
