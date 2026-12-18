@@ -152,6 +152,17 @@
     pintarBarra();
   }
 
+  // Eventos de prueba con entrada nominativa: sus datos obligatorios se marcan como el email («*» y required).
+  const CAMPO = { nombre: "nombre", apellidos: "apellidos", documento: "documento", direccion: "direccion",
+    codigo_postal: "codigo-postal", localidad: "localidad", provincia: "provincia", movil: "movil" };
+  for (const clave of M.obligatorios || []) {
+    const campo = $(CAMPO[clave]);
+    const etiqueta = document.querySelector(`label[for="${CAMPO[clave]}"]`);
+    if (!campo || !etiqueta) continue;
+    campo.required = true;
+    if (!etiqueta.textContent.startsWith("*")) etiqueta.textContent = "*" + etiqueta.textContent;
+  }
+
   $("aviso").textContent = M.aviso + (M.fechas ? ` Días con sesión: ${M.fechas.join(", ")}.` : "");
   $("fecha").value = M.fechas ? M.fechas[0] : hoy();
   opciones($("tipo-documento"), M.tipos_documento);

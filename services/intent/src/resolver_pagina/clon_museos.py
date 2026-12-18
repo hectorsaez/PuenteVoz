@@ -38,6 +38,9 @@ CARPETA = RAIZ / "datasets/portal_simulado/museos"
 NOMBRE_PDF = "Versión para imprimir.pdf"
 MARCA = "SIMULACIÓN - NO VÁLIDO COMO ENTRADA"
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+# Rótulos de compra.html para los datos que un evento de prueba puede exigir («obligatorios» en datos.json).
+ETIQUETAS_DATOS = {"nombre": "Nombre", "apellidos": "Apellidos", "documento": "DNI", "direccion": "Dirección",
+                   "codigo_postal": "Cod.Postal", "localidad": "Localidad", "provincia": "Provincia", "movil": "Móvil"}
 
 
 def cargar_datos(carpeta: Path = CARPETA) -> dict:
@@ -57,7 +60,8 @@ def fichas_eventos_prueba(hoy: date | None = None) -> list[dict]:
             "fuente_validada": True, "tipo_tramite": "compra_entradas",
             "url_fuente": "https://museosvalencia.omesa.es/apps/tickets/index.php",
             "url_tramite": f"https://museosvalencia.omesa.es/apps/tickets/tickets.php?c={e['c']}",
-            "fecha_verificacion": f"{hoy:%Y-%m-%d}", "estado_inscripcion": "abierta", "requisitos": ["Correo electrónico"],
+            "fecha_verificacion": f"{hoy:%Y-%m-%d}", "estado_inscripcion": "abierta",
+            "requisitos": ["Correo electrónico", *(ETIQUETAS_DATOS[k] for k in e.get("obligatorios", ()))],
             "observaciones": e["aviso"], "id": f"evento_prueba_museos_{e['c']}", "actividad_tipo_id": "evento_museo",
             "nombre": e["nombre"].replace(" (evento de prueba)", ""), "categoria": "Museos y monumentos",
             "descripcion": e["nombre"], "tipo_oferta": "entrada_evento", "direccion_sede": e["direccion"][0],
@@ -141,6 +145,9 @@ class Taquilla:
         datos = {k: str(v).strip()[:120] for k, v in (pedido.get("datos") or {}).items()}
         if not EMAIL.fullmatch(datos.get("email", "")):
             return None, "El campo Email es obligatorio."
+        for clave in self.museo.get("obligatorios", ()):  # eventos de prueba con entrada nominativa
+            if not datos.get(clave):
+                return None, f"El campo {ETIQUETAS_DATOS.get(clave, clave)} es obligatorio."
         if not pedido.get("proteccion_datos"):
             return None, "Debe aceptar la información sobre protección de datos."
         hora = pedido.get("hora", "")
