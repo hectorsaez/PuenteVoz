@@ -64,7 +64,55 @@
         <svg class="icono" aria-hidden="true"><use href="#i-cerrar"/></svg><span>Cerrar</span></button>
     </div>
     <p class="nota-entradas">Se guardan solo en este dispositivo y se borran solas 3 días después del evento.</p>
+    <p id="aviso-entradas" class="aviso-entradas" role="status"></p>
+    <p id="sin-entradas" class="sin-entradas" hidden>Todavía no tienes entradas guardadas.</p>
     <ul id="lista-entradas"></ul>
+    <button id="anadir-entrada" type="button" aria-expanded="false" aria-controls="form-entrada">
+      <svg class="icono" aria-hidden="true"><use href="#i-entrada"/></svg><span>Añadir una entrada que ya tengo</span></button>
+    <form id="form-entrada" class="form-entrada" aria-labelledby="titulo-form-entrada" novalidate hidden>
+      <h3 id="titulo-form-entrada">Añadir una entrada que ya tengo</h3>
+      <p class="ayuda-entrada">Por ejemplo, la que te llegó por correo. Se guarda solo en este dispositivo.</p>
+      <div class="campo-entrada">
+        <label for="entrada-pdf">1. La entrada en PDF</label>
+        <p id="ayuda-pdf" class="ayuda-entrada">Suele estar en la carpeta Descargas.</p>
+        <input id="entrada-pdf" name="pdf" type="file" accept="application/pdf,.pdf" aria-describedby="ayuda-pdf">
+      </div>
+      <div class="campo-entrada">
+        <label for="entrada-nombre">2. ¿Para qué es?</label>
+        <p id="ayuda-nombre" class="ayuda-entrada">Por ejemplo: Museo de la Semana Santa Marinera.</p>
+        <input id="entrada-nombre" name="nombre" type="text" maxlength="120" autocomplete="off" required
+               aria-describedby="ayuda-nombre">
+      </div>
+      <div class="fila-entrada">
+        <div class="campo-entrada">
+          <label for="entrada-dia">3. Día</label>
+          <input id="entrada-dia" name="fecha" type="date" required>
+        </div>
+        <div class="campo-entrada">
+          <label for="entrada-hora">Hora <span class="opcional">(si la tiene)</span></label>
+          <input id="entrada-hora" name="hora" type="time">
+        </div>
+      </div>
+      <details class="mas-entrada">
+        <summary>Más datos <span class="opcional">(no hace falta)</span></summary>
+        <div class="campo-entrada">
+          <label for="entrada-sede">Lugar</label>
+          <input id="entrada-sede" name="sede" type="text" maxlength="120" autocomplete="off">
+        </div>
+        <div class="campo-entrada">
+          <label for="entrada-localizador">Localizador</label>
+          <input id="entrada-localizador" name="localizador" type="text" maxlength="40" autocomplete="off"
+                 autocapitalize="characters" spellcheck="false">
+        </div>
+      </details>
+      <p id="error-entrada" class="error-entrada" role="alert" hidden></p>
+      <div class="botones-entrada">
+        <button type="submit" class="principal">
+          <svg class="icono" aria-hidden="true"><use href="#i-ok"/></svg><span>Guardar la entrada</span></button>
+        <button type="button" id="cancelar-entrada">
+          <svg class="icono" aria-hidden="true"><use href="#i-cerrar"/></svg><span>Cancelar</span></button>
+      </div>
+    </form>
   </section>
   <section id="borrador" class="borrador" aria-labelledby="titulo-borrador" hidden>
     <h2 id="titulo-borrador">Borrador de inscripción</h2>
@@ -73,7 +121,7 @@
   <footer id="zona-entrada">
     <p id="estado" role="status"></p>
     <button id="revisar-portal" type="button" hidden>Ver la página del Ayuntamiento</button>
-    <button id="ver-entradas" type="button" aria-expanded="false" aria-controls="mis-entradas" hidden>
+    <button id="ver-entradas" type="button" aria-expanded="false" aria-controls="mis-entradas">
       <svg class="icono" aria-hidden="true"><use href="#i-entrada"/></svg><span id="ver-entradas-texto">Mis entradas</span></button>
     <div class="controles">
       <button id="teclado" type="button" aria-expanded="false" aria-controls="escribir"

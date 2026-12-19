@@ -1,3 +1,6 @@
+<!-- Copia la estructura de la web real (museosvalencia.omesa.es, vista el 18/12/2026): mismos identificadores
+     (#desfecha, #tablaprecios, #s1…, .dropdown-ticket, #isig, #tcontenido, #email…, #condiciones) y mismos pasos,
+     para que el adaptador de PuenteVoz sea uno solo para el clon y para la web real. -->
 <p class="aviso" id="aviso"></p>
 <p><a href="#" title="No disponible en el clon">Normativa de precios</a></p>
 
@@ -20,65 +23,69 @@
 
   <section class="pasos">
     <!-- Paso 1: Elija el número de entradas -->
-    <div id="paso-1" class="paso">
-      <label for="fecha" class="etiqueta">Fecha</label>
-      <input id="fecha" name="fecha" type="text" inputmode="numeric" placeholder="dd/mm/aaaa" autocomplete="off">
-      <p class="error" id="error-fecha" role="alert" hidden></p>
+    <div id="c1" class="paso">
+      <div class="form-group">
+        <label for="desfecha" id="labelDesfecha" class="etiqueta">Fecha</label>
+        <input id="desfecha" name="desfecha" type="text" class="form-control" placeholder="Día" maxlength="10"
+               autocomplete="off" aria-label="labelDesfecha">
+      </div>
       <button type="button" id="vaciar" class="vaciar">Vaciar entradas</button>
-      <table class="tabla-tipos">
-        <thead><tr><th id="cabecera-tipos"></th><th>Precio</th><th>Cantidad</th><th>Total</th></tr></thead>
-        <tbody id="tipos"></tbody>
-        <tfoot><tr><td>Total</td><td></td><td id="total-cantidad"></td><td id="total-importe">0.00 €</td></tr></tfoot>
-      </table>
+      <div id="formuprecio"></div>
     </div>
 
     <!-- Paso 2: Elija el horario de visita -->
-    <div id="paso-2" class="paso" hidden>
-      <label for="fecha-fija" class="etiqueta">Fecha</label>
-      <input id="fecha-fija" type="text" disabled>
-      <div id="franjas" class="franjas" role="radiogroup" aria-label="Horario de visita"></div>
+    <div id="c2" class="paso" hidden>
+      <div id="tablero"></div>
     </div>
 
     <!-- Paso 3: Introduzca sus datos personales -->
-    <form id="paso-3" class="paso formulario" hidden novalidate>
-      <h2 class="bloque-negro">Complete la siguiente información</h2>
-      <label for="email">*Email:</label>
-      <input id="email" name="email" type="email" required autocomplete="email">
-      <label for="nombre">Nombre:</label>
-      <input id="nombre" name="nombre" type="text" autocomplete="given-name">
-      <label for="apellidos">Apellidos:</label>
-      <input id="apellidos" name="apellidos" type="text" autocomplete="family-name">
-      <label for="documento">DNI:</label>
-      <div class="doble">
-        <select id="tipo-documento" name="tipo_documento" aria-label="Tipo de documento"></select>
-        <input id="documento" name="documento" type="text" autocomplete="off">
+    <div id="c3" class="paso" hidden>
+      <div class="panel" id="cuerpodatos">
+        <div class="panel-heading info-registro2">Complete la información para formalizar el registro</div>
+        <div class="panel-body formulario">
+          <div class="alert alert-danger" id="usuyaexiste" style="display:none" role="alert">Ya existe otro usuario con la misma combinación de datos. No se puede continuar.</div>
+          <div class="alert alert-danger" id="textoalerta" style="display:none" role="alert">Faltan campos obligatorios, vea el formulario</div>
+          <div class="form-group" id="divemail"><label class="control-label" id="labelemail" for="email">*Email:</label>
+            <input type="email" class="form-control input1" name="email" id="email" maxlength="50" aria-labelledby="labelemail"></div>
+          <div class="form-group" id="divnombre"><label class="control-label" id="labelnombre" for="nombre">Nombre:</label>
+            <input type="text" class="form-control input1" name="nombre" id="nombre" maxlength="20" aria-labelledby="labelnombre"></div>
+          <div class="form-group" id="divapellidos"><label class="control-label" id="labelapellidos" for="apellidos">Apellidos:</label>
+            <input type="text" class="form-control input1" name="apellidos" id="apellidos" maxlength="30" aria-labelledby="labelapellidos"></div>
+          <div class="form-group" id="divdni"><label class="control-label" id="labeldni" for="dni">DNI:</label>
+            <div class="doble"><label for="tipdoc" id="labeltipdoc" class="ocultar">DNI</label>
+              <select id="tipdoc" name="tipdoc" aria-labelledby="labeltipdoc" class="input1 form-control"></select>
+              <input type="text" class="form-control input1" name="dni" id="dni" maxlength="15" aria-labelledby="labeldni"></div></div>
+          <div class="form-group" id="divdireccion"><label class="control-label" id="labeldireccion" for="direccion">Dirección:</label>
+            <div class="doble"><label for="codvia" id="labelcodvia" class="ocultar">Domicilio</label>
+              <select id="codvia" name="codvia" aria-labelledby="labelcodvia" class="form-control"></select>
+              <input type="text" class="form-control input1" name="direccion" id="direccion" maxlength="45" aria-labelledby="labeldireccion"></div></div>
+          <div class="form-group" id="divcp"><label class="control-label" id="labelcp" for="cp">Cod.Postal::</label>
+            <input type="text" class="form-control input1" name="cp" id="cp" maxlength="5" aria-labelledby="labelcp"></div>
+          <div class="form-group" id="divtextolocalidad"><label class="control-label" id="labeltextolocalidad" for="textolocalidad">Localidad:</label>
+            <input type="text" class="form-control input1" name="textolocalidad" id="textolocalidad" maxlength="35" aria-labelledby="labeltextolocalidad"></div>
+          <div class="form-group" id="divtextoprovincia"><label class="control-label" id="labeltextoprovincia" for="textoprovincia">Provincia:</label>
+            <input type="text" class="form-control input1" name="textoprovincia" id="textoprovincia" maxlength="35" aria-labelledby="labeltextoprovincia"></div>
+          <div class="form-group" id="divmovil"><label class="control-label" id="labelmovil" for="movil">Móvil:</label>
+            <input type="tel" class="form-control input1" name="movil" id="movil" maxlength="50" aria-labelledby="labelmovil"></div>
+          <div class="form-group" id="divcodpais"><label class="control-label" id="labelcodpais" for="codpais">País:</label>
+            <select class="input1 form-control" name="codpais" id="codpais" aria-labelledby="labelcodpais"></select></div>
+          <div class="form-check casilla">
+            <!-- Como en la web real (iCheck): la casilla es invisible y la tapa un cuadro que es el que recibe el clic. -->
+            <div class="icheckbox" id="cuadro-condiciones"><input class="form-check-input" type="checkbox" id="condiciones"
+              name="condiciones"><ins class="iCheck-helper"></ins></div>
+            <label class="form-check-label" for="condiciones">He leído la información adicional sobre protección de datos<br><br>
+              <span class="legal"><b>PROTECCIÓN DE DATOS PERSONALES (texto de ejemplo del clon):</b> en este clon de pruebas
+              los datos no se envían a ningún sitio; se usan solo para generar el justificante de prueba y se pierden al
+              cerrar el servidor.</span></label>
+          </div>
+          <div class="alert alert-danger" role="alert" id="textogenerico" style="display:none">Debe aceptar el aviso</div>
+          <div class="alert alert-danger" role="alert" id="error-datos" style="display:none"></div>
+        </div>
       </div>
-      <label for="direccion">Dirección:</label>
-      <div class="doble">
-        <select id="tipo-via" name="tipo_via" aria-label="Tipo de vía"></select>
-        <input id="direccion" name="direccion" type="text" autocomplete="street-address">
-      </div>
-      <label for="codigo-postal">Cod.Postal:</label>
-      <input id="codigo-postal" name="codigo_postal" type="text" inputmode="numeric" autocomplete="postal-code">
-      <label for="localidad">Localidad:</label>
-      <input id="localidad" name="localidad" type="text" autocomplete="address-level2">
-      <label for="provincia">Provincia:</label>
-      <input id="provincia" name="provincia" type="text" autocomplete="address-level1">
-      <label for="movil">Móvil:</label>
-      <input id="movil" name="movil" type="tel" autocomplete="tel">
-      <label for="pais">País:</label>
-      <select id="pais" name="pais"></select>
-      <div class="casilla">
-        <input id="proteccion" name="proteccion_datos" type="checkbox" required>
-        <label for="proteccion">He leído la información adicional sobre protección de datos</label>
-      </div>
-      <p class="legal">PROTECCIÓN DE DATOS PERSONALES (texto de ejemplo del clon): en este clon de pruebas los datos
-        no se envían a ningún sitio; se usan solo para generar el justificante de prueba y se pierden al cerrar el servidor.</p>
-      <p class="error" id="error-datos" role="alert" hidden></p>
-    </form>
+    </div>
 
-    <!-- Final: visor del PDF y descarga -->
-    <div id="paso-4" class="paso" hidden>
+    <!-- Final: visor del PDF y descarga (en la web real, sin ver todavía: no se ha comprado nada de verdad) -->
+    <div id="c4" class="paso" hidden>
       <h2 class="bloque-negro">Compra realizada</h2>
       <p>Localizador: <strong id="localizador"></strong></p>
       <p><a id="descargar" class="boton" download="Versión para imprimir.pdf">Descargar «Versión para imprimir»</a></p>
@@ -87,11 +94,23 @@
   </section>
 </div>
 
-<nav class="barra-pasos" aria-label="Pasos">
-  <button type="button" id="anterior" class="anterior" hidden>Anterior</button>
-  <span id="titulo-paso">Paso 1: Elija el número de entradas</span>
-  <button type="button" id="siguiente" class="siguiente" hidden>Siguiente →</button>
-</nav>
+<div class="panel-heading floatdiv barra-pasos" aria-label="Pasos">
+  <span id="iant" class="anterior" style="visibility: hidden;"><button type="button" class="btn">Anterior</button></span>
+  <span id="icen">Paso 1: Elija el número de entradas</span>
+  <span id="isig" class="siguiente" style="visibility: hidden;"><button type="button" class="btn btnsiguiente">Siguiente →</button></span>
+</div>
+
+<div id="notificacion" class="notificacion" role="alert" hidden></div>
+
+<!-- Aviso de cookies: tapa la página hasta que se elige una opción, como en la web real. -->
+<div id="gdpr-cookie-message" role="dialog" aria-label="Cookies" hidden>
+  <h4>Cookies &amp; Privacidad</h4>
+  <p>Esta web utiliza cookies propias para ofrecerte una mejor experiencia y servicio. Al navegar o utilizar nuestros
+    servicios, aceptas el uso que hacemos de ellas. Puedes cambiar la configuración de cookies en cualquier momento
+    <a href="#">Más información</a></p>
+  <button type="button" id="gdpr-cookie-accept">Aceptar Cookies</button><button type="button"
+    id="gdpr-cookie-advanced">Configurar Cookies</button><button type="button" id="gdpr-cookie-reject">Denegar</button>
+</div>
 
 <script>window.MUSEO = {{datos}};</script>
 <script src="/apps/tickets/compra.js"></script>

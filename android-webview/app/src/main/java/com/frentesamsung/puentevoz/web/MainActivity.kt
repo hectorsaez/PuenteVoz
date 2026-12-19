@@ -30,6 +30,7 @@ import android.widget.Toast
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -73,6 +74,7 @@ class MainActivity : Activity() {
     private var vistaInterna: View? = null
     private var servidor: Uri? = null
     private var peticionMicrofono: PermissionRequest? = null
+    private var eleccionPdf: ValueCallback<Array<Uri>>? = null  // «Añadir una entrada que ya tengo»
     private val hilos = Executors.newCachedThreadPool()
     private val principal = Handler(Looper.getMainLooper())
     private var busqueda = 0              // cada búsqueda nueva invalida los resultados de la anterior
@@ -470,6 +472,38 @@ class MainActivity : Activity() {
         override fun onPermissionRequestCanceled(request: PermissionRequest) {
             if (peticionMicrofono === request) peticionMicrofono = null
         }
+
+        // «Mis entradas» → «Añadir una entrada que ya tengo»: el selector del sistema, solo PDF y solo para la
+        // página de PuenteVoz. El archivo lo lee la web y lo guarda en este dispositivo; no va al servidor.
+        override fun onShowFileChooser(vista: WebView, respuesta: ValueCallback<Array<Uri>>,
+                                       opciones: FileChooserParams): Boolean {
+            if (vista !== web || !esServidor(vista.url?.let(Uri::parse))) return false
+            eleccionPdf?.onReceiveValue(null)
+            eleccionPdf = respuesta
+            val elegir = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/pdf"
+            }
+            return try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(elegir, ELEGIR_PDF)
+                true
+            } catch (_: ActivityNotFoundException) {
+                eleccionPdf = null
+                respuesta.onReceiveValue(null)
+                Toast.makeText(this@MainActivity, "No hay ninguna app para elegir archivos.", Toast.LENGTH_LONG).show()
+                true
+            }
+        }
+    }
+
+    @Deprecated("Solo para el selector de archivos del WebView")
+    override fun onActivityResult(codigo: Int, resultado: Int, datos: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(codigo, resultado, datos)
+        if (codigo != ELEGIR_PDF) return
+        eleccionPdf?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultado, datos))
+        eleccionPdf = null
     }
 
     override fun onRequestPermissionsResult(codigo: Int, permisos: Array<out String>, resultados: IntArray) {
@@ -691,6 +725,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val PERMISO_MICROFONO = 1
+        const val ELEGIR_PDF = 2
         const val SERVICIO = "_puentevoz._tcp"
         const val PUERTO = 8000
         const val ESPERA_MS = 9000L

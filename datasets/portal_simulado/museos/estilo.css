@@ -62,3 +62,45 @@ button.boton, .pasarela a.boton { border: 0; font-size: 18px; min-height: 48px; 
 @media (max-width: 900px) { .compra { grid-template-columns: 1fr; } }
 .pasarela { max-width: 640px; margin: 24px auto; }
 .pasarela input:disabled { background: #e9ecef; }
+/* Desde el 18/12/2026: la estructura de la web real (calendario, lista de cantidades, horas, cookies, casilla). */
+.ocultar { display: none !important; }
+.form-group { position: relative; margin-bottom: 12px; }
+#desfecha { width: 100%; padding: 12px; font-size: 16px; border: 1px solid #999; }
+.relative { position: relative; }
+.numero { width: 80px; padding: 8px; font-size: 16px; text-align: center; }
+.dropdown-ticket { position: absolute; z-index: 20; background: #fff; border: 1px solid #999; max-height: 220px;
+  overflow-y: auto; width: 80px; }
+.dropdown-ticket div { padding: 8px; cursor: pointer; text-align: center; }
+.dropdown-ticket div:hover { background: #ffc83d; }
+.daterangepicker { position: absolute; z-index: 30; top: 100%; left: 0; display: flex; flex-wrap: wrap; gap: 8px;
+  background: #fff; border: 1px solid #999; padding: 8px; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
+.daterangepicker td, .daterangepicker th { width: 36px; height: 32px; text-align: center; }
+.daterangepicker td.available { cursor: pointer; }
+.daterangepicker td.off { color: #999; }
+.daterangepicker td.disabled { color: #ccc; text-decoration: line-through; cursor: not-allowed; }
+.daterangepicker td.active { background: #0a58ca; color: #fff; }
+.daterangepicker th.prev, .daterangepicker th.next { cursor: pointer; font-size: 20px; }
+.drp-buttons { width: 100%; text-align: right; }
+.drp-buttons button { padding: 8px 14px; margin-left: 8px; }
+#tcontenido { width: 100%; border-collapse: separate; border-spacing: 0 1px; }
+#tcontenido th { width: 100px; background: #ffc83d; padding: 12px; font-weight: 400; }
+#tcontenido td { padding: 12px 4px; }
+#tcontenido td.verde { background: #00c800; cursor: pointer; }
+#tcontenido td.amarillo { background: #ffff00; }
+#tcontenido td.rojo { background: #b00000; color: #fff; cursor: not-allowed; }
+.barra-pasos #iant, .barra-pasos #isig { position: absolute; }
+.barra-pasos #iant { left: 8px; }
+.barra-pasos #isig { right: 16px; }
+.barra-pasos .btn { border: 0; padding: 8px 14px; font-size: 15px; cursor: pointer; }
+#iant .btn { background: #ffc83d; }
+#isig .btn { background: #ffff00; }
+#gdpr-cookie-message { position: fixed; z-index: 50; left: 0; right: 0; bottom: 0; top: 30%; background: #222;
+  color: #fff; padding: 24px; font-size: 15px; }
+#gdpr-cookie-message button { margin: 12px 12px 0 0; padding: 10px 16px; font-size: 15px; }
+.icheckbox { position: relative; width: 24px; height: 24px; border: 2px solid #0a58ca; flex: none; }
+.icheckbox.checked { background: #0a58ca; }
+.icheckbox input { position: absolute; opacity: 0; margin: 0; }
+.icheckbox ins { position: absolute; inset: 0; cursor: pointer; }
+.alert-danger { background: #f8d7da; color: #842029; padding: 10px; margin: 8px 0; }
+.input2 { border: 2px solid #b00020 !important; }
+.notificacion { position: fixed; z-index: 40; top: 16px; right: 16px; background: #b00020; color: #fff; padding: 14px; }

@@ -410,12 +410,13 @@ function editarCasilla(etiqueta, valor, botonEditar, acciones) {
     ponerEstado("Guardando…", true);
     entrada.disabled = guardar.disabled = cancelar.disabled = true;
     error.hidden = true;
+    let debeHablar = false;  // lo que conteste PuenteVoz tras guardar la casilla también se lee en voz alta
     try {
       const resultado = await api("/api/sesiones/" + sesionOrigen + "/borrador/campo", {
         method: "PUT", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({etiqueta, valor: entrada.value, revision})
       });
-      if (sesion === sesionOrigen && mostrarVigente(resultado)) $(botonEditar.id)?.focus();
+      if (sesion === sesionOrigen && (debeHablar = mostrarVigente(resultado))) $(botonEditar.id)?.focus();
     } catch (e) {
       if (sesion === sesionOrigen) {
         error.textContent = e.message;
@@ -424,7 +425,7 @@ function editarCasilla(etiqueta, valor, botonEditar, acciones) {
         entrada.focus();
       }
     } finally {
-      cerrarTurno(sesionOrigen, false);
+      cerrarTurno(sesionOrigen, debeHablar);
     }
   });
 }
@@ -854,7 +855,7 @@ async function pintarEntradas() {
     titulo.textContent = ficha.nombre;
     li.appendChild(titulo);
     for (const linea of [fechaEnTexto(ficha), ficha.sede && `En ${ficha.sede}`, ficha.entradas,
-                         `Localizador: ${ficha.localizador}`]) {
+                         !ficha.localizador.startsWith("propia-") && `Localizador: ${ficha.localizador}`]) {
       if (!linea) continue;
       const p = document.createElement("p");
       p.textContent = linea;
@@ -883,21 +884,23 @@ async function pintarEntradas() {
     li.appendChild(botones);
     ul.appendChild(li);
   }
-  const hay = lista.length > 0;
-  $("ver-entradas").hidden = !hay;
+  // El botón se ve siempre: también sirve para añadir una entrada que ya se tiene.
+  $("sin-entradas").hidden = lista.length > 0;
+  $("anadir-entrada").classList.toggle("principal", lista.length === 0);
   $("ver-entradas").dataset.cuantas = String(lista.length);
-  if (!hay) mostrarEntradas(false);
-  else rotularEntradas();
+  rotularEntradas();
 }
 
 function rotularEntradas() {
   const abierto = !$("mis-entradas").hidden;
+  const cuantas = Number($("ver-entradas").dataset.cuantas || 0);
   $("ver-entradas-texto").textContent = abierto ? "Volver a la conversación"
-    : `Mis entradas (${$("ver-entradas").dataset.cuantas || 0})`;
+    : cuantas ? `Mis entradas (${cuantas})` : "Mis entradas";
   $("ver-entradas").querySelector("use").setAttribute("href", abierto ? "#i-cerrar" : "#i-entrada");
 }
 
 function mostrarEntradas(abrir) {
+  if (!abrir) abrirFormularioEntrada(false);
   $("mis-entradas").hidden = !abrir;
   rotularEntradas();
   document.body?.classList.toggle("viendo-entradas", abrir);
@@ -917,4 +920,93 @@ function iniciarMisEntradas() {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) revisarPendientes(); });
   globalThis.addEventListener?.("pageshow", () => revisarPendientes());
   revisarPendientes().then(pintarEntradas).catch(() => {});
+  iniciarAnadirEntrada();
+}
+
+// --- Añadir una entrada que ya tengo -----------------------------------------------------------------
+// Para las que no compró PuenteVoz (o antes de que supiera guardarlas): el PDF se elige en el dispositivo
+// (en la tablet, el selector del sistema; suele estar en Descargas) y se guarda junto a la ficha, como las
+// compradas. Nada va al servidor.
+const PDF_MAXIMO = 5 * 2 ** 20;
+
+function abrirFormularioEntrada(abrir) {
+  const form = $("form-entrada");
+  if (!form) return;
+  form.hidden = !abrir;
+  $("anadir-entrada").hidden = abrir;
+  $("anadir-entrada").setAttribute("aria-expanded", String(abrir));
+  $("error-entrada").hidden = true;
+  if (abrir) {
+    $("aviso-entradas").textContent = "";
+    form.reset();
+    form.scrollIntoView?.({block: "start"});
+    $("entrada-pdf").focus();
+  }
+}
+
+function errorEntrada(texto, campo) {
+  const error = $("error-entrada");
+  error.textContent = texto;
+  error.hidden = false;
+  for (const c of camposEntrada()) c.removeAttribute("aria-invalid");
+  if (campo) { campo.setAttribute("aria-invalid", "true"); campo.focus(); }
+}
+const camposEntrada = () => $("form-entrada").querySelectorAll("input");
+
+async function leerPdf(archivo) {
+  if (!archivo) return null;
+  if (archivo.size === 0 || archivo.size > PDF_MAXIMO) throw new Error("El PDF es demasiado grande (máximo 5 MB).");
+  const cabeza = new Uint8Array(await archivo.slice(0, 5).arrayBuffer());
+  if (String.fromCharCode(...cabeza) !== "%PDF-") throw new Error("Ese archivo no es un PDF. Elige el PDF de la entrada.");
+  return new Blob([await archivo.arrayBuffer()], {type: "application/pdf"});
+}
+
+async function guardarEntradaPropia(e) {
+  e.preventDefault();
+  const valor = id => $(id).value.trim();
+  const nombre = valor("entrada-nombre"), fecha = valor("entrada-dia"), hora = valor("entrada-hora");
+  const localizador = valor("entrada-localizador").toUpperCase();
+  if (!nombre) return errorEntrada("Escribe para qué es la entrada, por ejemplo el nombre del museo.", $("entrada-nombre"));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return errorEntrada("Elige el día de la entrada.", $("entrada-dia"));
+  if (localizador && !LOCALIZADOR.test(localizador)) {
+    $("entrada-localizador").closest("details").open = true;
+    return errorEntrada("El localizador solo puede llevar letras, números y guiones.", $("entrada-localizador"));
+  }
+  const ficha = {localizador: localizador || `propia-${Date.now()}`, propia: true, nombre, fecha,
+                 hora: /^\d{2}:\d{2}$/.test(hora) ? hora : null, sede: valor("entrada-sede") || null,
+                 entradas: null, importe: null, estado: "comprada", creada: Date.now(), pasarela: null, pdfBlob: null};
+  if (caduca(ficha)) {
+    return errorEntrada(`Ese día ya pasó hace más de ${DIAS_TRAS_EVENTO} días: la entrada se borraría sola.`, $("entrada-dia"));
+  }
+  try {
+    ficha.pdfBlob = await leerPdf($("entrada-pdf").files?.[0]);
+  } catch (error) {
+    return errorEntrada(error.message, $("entrada-pdf"));
+  }
+  const existentes = await todasLasEntradas().catch(() => []);
+  if (localizador && existentes.some(f => f.localizador === localizador)) {
+    return errorEntrada("Ya tienes guardada una entrada con ese localizador.", $("entrada-localizador"));
+  }
+  try {
+    await guardarFicha(ficha);
+  } catch (_) {
+    return errorEntrada("No he podido guardarla en este dispositivo.");
+  }
+  abrirFormularioEntrada(false);
+  await pintarEntradas();
+  $("aviso-entradas").textContent = `Guardada la entrada de ${nombre}.`;
+  $("titulo-entradas").focus?.();
+}
+
+function iniciarAnadirEntrada() {
+  if (!$("form-entrada")) return;
+  $("anadir-entrada").addEventListener("click", () => abrirFormularioEntrada(true));
+  $("cancelar-entrada").addEventListener("click", () => { abrirFormularioEntrada(false); $("anadir-entrada").focus(); });
+  $("form-entrada").addEventListener("submit", guardarEntradaPropia);
+  // Al corregir un campo se quita su marca de error y el aviso (no se queda un error que ya no es).
+  $("form-entrada").addEventListener("input", e => {
+    if (e.target.getAttribute("aria-invalid") !== "true") return;
+    e.target.removeAttribute("aria-invalid");
+    $("error-entrada").hidden = true;
+  });
 }

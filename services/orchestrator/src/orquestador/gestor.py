@@ -16,6 +16,7 @@ import unicodedata
 
 from . import ubicacion
 from .parecido import actividad_parecida
+from .afirmaciones import es_si_en
 from .muletillas import es_si_hablado, quitar_muletillas
 from .lenguaje_dialogo import (AFIRMACION_AYUDA, CAMPOS_PREFERENCIA, CATEGORIA_ACTIVIDAD, CONDICION_PREFERENCIA, DIAS_SEMANA,
                               DUDA_SOBRE_ACTIVIDAD, INDICIO_REPETICION, PETICION_ABIERTA, PETICION_AYUDA_DATOS,
@@ -1307,9 +1308,13 @@ class Orquestador:
                                        "pedir_dia_entradas")
             estado = s.portal_servidor.elegir(c.cantidades, dia)
             if estado.fase != "franjas":
-                return self._responder(s, entradas.pregunta_dia(c, "La página no admite ese día. "),
-                                       "pedir_dia_entradas")
+                sin_visitas = any("no hay horarios" in e.casefold() for e in estado.errores or ())
+                return self._responder(s, entradas.pregunta_dia(
+                    c, "Ese día no hay visitas. " if sin_visitas else "La página no admite ese día. "),
+                    "pedir_dia_entradas")
             c.fecha, c.libres = dia, dict(estado.libres)
+            # Las horas salen en el paso 2 (en la web real dependen del día): se toman de la página.
+            c.franjas = [h for h, _ in estado.libres] or c.franjas
             libres = [h for h in c.franjas if c.libres.get(h, 0) >= c.total]
             if not libres:
                 return self._responder(s, "Ese día ya no quedan plazas. ¿Qué otro día quieres ir?", "pedir_dia_entradas")
@@ -1356,6 +1361,10 @@ class Orquestador:
         c = s.compra
         estado = s.portal_servidor.elegir_hora(hora)
         if estado.fase != "formulario":
+            if any("no deja apartar" in e for e in estado.errores or ()):  # la web real dice «Tope alcanzado»
+                return self._responder(s, f"La página del museo no me deja apartar la plaza de las {hora}, "
+                                       "aunque dice que hay sitio. ¿Probamos otra hora u otro día?",
+                                       "hora_sin_plazas")
             c.libres[hora] = 0
             return self._responder(s, entradas.otras_horas(c, hora), "hora_sin_plazas")
         c.hora, c.fase, c.prefijo = hora, "datos", prefijo
@@ -2157,9 +2166,22 @@ class Orquestador:
             return r.datos.get(campo), None
         return None, (r.motivos[1] if len(r.motivos) > 1 else None)
 
-    def _confirmar_dato(self, s: Sesion, campo: str, valor: Any) -> Respuesta:
+    @staticmethod
+    def _gmail_corregido(texto: str, valor: str) -> str | None:
+        try:
+            from dictado import gmail_corregido
+        except ImportError:  # sin el servicio de intención no hay dictado que corrija nada
+            return None
+        return gmail_corregido(texto, valor)
+
+    def _confirmar_dato(self, s: Sesion, campo: str, valor: Any, texto: str = "") -> Respuesta:
         s.dato_pendiente = (campo, valor)
         s.estado = Estado.ESPERA_CONFIRMACION_DATO
+        if campo == "email" and texto and (tld := self._gmail_corregido(texto, valor)):
+            # Nunca cambiar en silencio lo que ha dicho la persona: se dice y se pregunta.
+            aviso = (f"Has dicho gmail punto {tld}, pero los correos de Gmail acaban siempre en punto com. "
+                     f"He puesto «{valor}». ¿Es correcto?")
+            return self._responder(s, aviso, texto_voz=aviso.replace(f"«{valor}»", leer_en_voz(campo, valor)))
         if campo == "nombre" and " " in valor:
             return self._responder(s, f"He entendido «{valor}». ¿Es todo tu nombre de pila? "
                                    "Si incluye un apellido, dime solo tu nombre de pila.", "aclarar_nombre")
@@ -2429,7 +2451,7 @@ class Orquestador:
             dato = re.sub(r"^\s*no\s*[,.:]\s*", "", texto, flags=re.I) if nombre_compuesto else texto
             valor = None if literal in NO_CORRECTO else self._extraer_dato_motivo(s, campo_pendiente, dato, escrito=escrito)[0]
             if valor is not None:
-                return self._confirmar_dato(s, campo_pendiente, valor)
+                return self._confirmar_dato(s, campo_pendiente, valor, dato)
             if literal in NO_CORRECTO or empieza_por_no(literal):
                 s.dato_pendiente = None
                 s.estado, s.intentos_dato = Estado.ESPERA_DATO, 0
@@ -2456,7 +2478,7 @@ class Orquestador:
                 s.datos[campo] = valor
                 s.campos_pendientes.pop(0)
                 return self._siguiente_campo(s)
-            return self._confirmar_dato(s, campo, valor)
+            return self._confirmar_dato(s, campo, valor, texto)
         cambio = self._cambiar_desde_datos(s, texto, literal, campo)
         if cambio is not None:
             return cambio
@@ -2515,6 +2537,8 @@ class Orquestador:
         texto = quitar_muletillas(texto, permiso_pendiente=permiso, dictando=s.estado == Estado.ESPERA_DATO)
         if s.estado != Estado.ESPERA_DATO and es_si_hablado(texto, permiso_pendiente=permiso):
             texto = "Sí."  # «Vale...», «Ok», «Okey, vale», «Sí, claro»: valen lo mismo que «Sí.» en cualquier pregunta
+        elif es_si_en(self._pregunta_si_no(s), texto):
+            texto = "Sí."  # «Sí, ese museo», «Sí, ábrela», «Sí, te los doy», «Vale, lo acepto», «Sí, cómpralas»
         apertura_pendiente = s.confirmacion_apertura and s.estado == Estado.PORTAL_LOCALIZADO
         r = self._procesar_turno(s, texto, filtros, revision_vista=revision_vista, escrito=escrito)
         if (apertura_pendiente and r.motivo in MOTIVOS_INTERPRETE | {"texto_vacio"}
@@ -2567,6 +2591,23 @@ class Orquestador:
         return (s.confirmacion_apertura or s.confirmacion_aviso or s.confirmacion_envio
                 or s.confirmacion_declaracion or s.oferta_datos_pendiente
                 or s.estado in (Estado.ESPERA_AUTORIZACION_DATOS, Estado.ESPERA_CONFIRMACION_DATO))
+
+    @staticmethod
+    def _pregunta_si_no(s: Sesion) -> str | None:
+        """Qué pregunta de sí o no está esperando respuesta (para entender «Sí, ábrela» o «Sí, te los doy»)."""
+        if s.confirmacion_envio:
+            return "compra"
+        if s.confirmacion_declaracion:
+            return "declaracion"
+        if s.estado == Estado.ESPERA_AUTORIZACION_DATOS:
+            return "permiso"
+        if s.estado == Estado.ESPERA_CONFIRMACION_DATO:
+            return "dato"
+        if s.confirmacion_apertura and s.estado == Estado.PORTAL_LOCALIZADO:
+            return "apertura"
+        if s.estado == Estado.ESPERA_ACEPTACION and s.propuesta:
+            return "aceptacion"
+        return None
 
     def _anunciar(self, s: Sesion, nombre: str, r: Respuesta) -> Respuesta:
         """Decir lo que se ha entendido, para que el usuario pueda corregirlo."""

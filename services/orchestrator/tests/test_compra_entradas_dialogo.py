@@ -326,3 +326,36 @@ def test_el_permiso_nombra_todos_los_datos_que_se_piden(clon, c, nombre, pedidos
         r = turno(f"a las {hora}")
     assert r.estado.value == "espera_autorizacion_datos", r.texto
     assert f"la página pide {pedidos}." in r.texto
+
+
+def test_un_dia_sin_visitas_se_dice_asi(clon):
+    """En la web real un día sin visitas (domingo 20/12/2026) sale con la tabla de horas vacía."""
+    from resolver_pagina.inscripcion import EstadoPortal
+
+    _, navegador = clon
+    s, turno = dialogo(navegador)
+    turno("quiero entradas para el museo", "solicitar_actividad")
+    turno("sí", "aceptar_actividad")
+    turno("sí")
+    assert turno("una entrada").motivo == "pedir_dia_entradas"
+    s.portal_servidor.elegir = lambda cantidades, dia: EstadoPortal("rechazada", errores=("Ese día no hay horarios.",))
+    r = turno("mañana")
+    assert r.motivo == "pedir_dia_entradas" and r.texto.startswith("Ese día no hay visitas.")
+
+
+def test_gmail_es_se_avisa_antes_de_confirmar(clon):
+    _, turno = dialogo(clon[1])
+    turno("quiero entradas para el museo", "solicitar_actividad")
+    turno("sí", "aceptar_actividad")
+    turno("sí")
+    turno("para mi mujer y para mí")
+    turno("mañana")
+    turno("a las once")
+    turno("sí")
+    r = turno("juan punto vila arroba gmail punto es")
+    assert r.estado.value == "espera_confirmacion_dato"
+    assert "gmail punto es" in r.texto and "punto com" in r.texto and "«juan.vila@gmail.com»" in r.texto
+    assert "arroba" in r.texto_voz
+    turno("sí")
+    r = turno("sí, lo he leído")
+    assert r.motivo == "confirmar_envio" and "2 entradas" in r.texto

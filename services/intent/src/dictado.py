@@ -397,6 +397,20 @@ def _corregir_dominio(dominio: str) -> str:
     return dominio
 
 
+# Lo que va detrás de «gmail» tal como se dijo («gmail punto es», «gmail.es»).
+_GMAIL_DICHO = re.compile(r"\bgmail\s*(?:\.|\bpunto\b)\s*([a-z]{2,6})\b")
+_TLD_MAL_OIDO = {"com", "con", "cm", "co", "comm", "cmo", "om", "vom", "xom"}
+
+
+def gmail_corregido(texto: str, valor: str) -> str | None:
+    """Terminación que se dijo tras «gmail» si se ha cambiado por «.com» (Gmail solo existe como .com):
+    «pepe arroba gmail punto es» → «es». None si no se cambió nada o era «com» mal oído («con»)."""
+    if not valor.lower().endswith("@gmail.com"):
+        return None
+    m = _GMAIL_DICHO.search(normalizar(texto.lower()))
+    return m[1] if m and m[1] not in _TLD_MAL_OIDO else None
+
+
 def _deletreo(fichas: list[str]) -> list[str]:
     """«be de Barcelona» → «b»; las letras dichas por su nombre solo junto a otras letras sueltas."""
     salida, i = [], 0

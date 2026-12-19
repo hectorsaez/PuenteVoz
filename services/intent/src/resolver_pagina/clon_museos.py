@@ -8,7 +8,10 @@ Sirve para probar y entrenar a PuenteVoz sin tocar la web real ni gastar aforo d
   recibe datos de tarjeta. El pago, en la web real, lo hace siempre la persona.
 - Las mismas rutas que la web real (`/apps/tickets/index.php`, `tickets.php?c=N`, `static.php?c=N`), con los
   25 museos del listado. La compra del Museo de la Semana Santa Marinera (`tickets.php?c=12`) copia la real:
-  número de entradas → horario → datos personales → PDF «Versión para imprimir». Los demás museos con venta
+  número de entradas → horario → datos personales → PDF «Versión para imprimir». Desde el 18/12/2026 la página
+  copia también la estructura de la real (aviso de cookies, calendario, lista de cantidades, tabla de horas,
+  mismos identificadores), para que el adaptador de PuenteVoz sea el mismo para las dos. Como en la real, tocar
+  una hora aparta las plazas un rato (prerreserva) y caducan solas si no se compra. Los demás museos con venta
   en línea usan esa misma compra con su nombre; los de `static.php` no venden en línea.
 - Tres eventos INVENTADOS con entradas de pago (`tickets.php?c=90..92`, «evento de prueba»), que no existen
   en la web real: con importe, la compra acaba en la pasarela simulada, donde PuenteVoz deja a la persona.
@@ -38,6 +41,7 @@ CARPETA = RAIZ / "datasets/portal_simulado/museos"
 NOMBRE_PDF = "Versión para imprimir.pdf"
 MARCA = "SIMULACIÓN - NO VÁLIDO COMO ENTRADA"
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+PRERRESERVA = timedelta(minutes=15)  # lo que dura una hora apartada sin comprar
 # Rótulos de compra.html para los datos que un evento de prueba puede exigir («obligatorios» en datos.json).
 ETIQUETAS_DATOS = {"nombre": "Nombre", "apellidos": "Apellidos", "documento": "DNI", "direccion": "Dirección",
                    "codigo_postal": "Cod.Postal", "localidad": "Localidad", "provincia": "Provincia", "movil": "Móvil"}
@@ -103,6 +107,7 @@ class Taquilla:
         if self.dias is not None:
             self.museo = {**self.museo, "fechas": [f"{d:%d/%m/%Y}" for d in sorted(self.dias)]}
         self.vendidas: dict[tuple[date, str], int] = {}
+        self.apartadas: dict[str, tuple[date, str, int, datetime]] = {}  # token → (día, hora, plazas, caduca)
         self.compras: dict[str, Compra] = {}
         self._numeros = numeros or itertools.count(1)  # compartido: localizadores únicos entre páginas
         self._cerrojo = threading.Lock()
@@ -110,16 +115,35 @@ class Taquilla:
     def hay_sesion(self, dia: date) -> bool:
         return self.dias is None or dia in self.dias
 
-    def franjas(self, dia: date) -> list[dict]:
-        """Plazas libres de cada franja. Las ya pasadas de hoy salen a 0, como en la web real."""
+    def _apartadas(self, dia: date, hora: str, salvo: str | None) -> int:
+        ahora = self.reloj()
+        for token in [t for t, (*_, caduca) in self.apartadas.items() if caduca <= ahora]:
+            del self.apartadas[token]
+        return sum(n for t, (d, h, n, _) in self.apartadas.items() if (d, h) == (dia, hora) and t != salvo)
+
+    def franjas(self, dia: date, token: str | None = None) -> list[dict]:
+        """Plazas libres de cada franja (sin contar las que aparta esta misma página). Las ya pasadas de hoy
+        salen a 0, como en la web real."""
         ahora = self.reloj()
         libres = []
         for hora in self.museo["franjas"]:
             pasada = (dia < ahora.date() or (dia == ahora.date() and hora <= ahora.strftime("%H:%M"))
                       or not self.hay_sesion(dia))
-            quedan = 0 if pasada else self.museo["aforo_franja"] - self.vendidas.get((dia, hora), 0)
+            quedan = 0 if pasada else (self.museo["aforo_franja"] - self.vendidas.get((dia, hora), 0)
+                                       - self._apartadas(dia, hora, token))
             libres.append({"hora": hora, "libres": max(quedan, 0)})
         return libres
+
+    def prerreservar(self, token: str, dia: date, hora: str, total: int) -> bool:
+        """Como la web real al tocar una hora: aparta las plazas para esta página (la hora anterior se suelta)."""
+        if not token or total <= 0:
+            return False
+        with self._cerrojo:
+            franja = next((f for f in self.franjas(dia, token) if f["hora"] == hora), None)
+            if franja is None or franja["libres"] < total:
+                return False
+            self.apartadas[token] = (dia, hora, total, self.reloj() + PRERRESERVA)
+            return True
 
     def comprar(self, pedido: dict) -> tuple[Compra | None, str | None]:
         """Valida el pedido como la web (email obligatorio, protección de datos) y reserva el aforo."""
@@ -151,13 +175,15 @@ class Taquilla:
         if not pedido.get("proteccion_datos"):
             return None, "Debe aceptar la información sobre protección de datos."
         hora = pedido.get("hora", "")
+        token = pedido.get("token") if isinstance(pedido.get("token"), str) else None
         with self._cerrojo:
-            franja = next((f for f in self.franjas(dia) if f["hora"] == hora), None)
+            franja = next((f for f in self.franjas(dia, token) if f["hora"] == hora), None)
             if franja is None:
                 return None, "Elija el horario de visita."
             if franja["libres"] < total:
                 return None, "No quedan plazas suficientes en ese horario."
             self.vendidas[(dia, hora)] = self.vendidas.get((dia, hora), 0) + total
+            self.apartadas.pop(token, None)
             compra = Compra(f"SIM{next(self._numeros):09d}", self.reloj(), dia, hora, entradas, datos,
                             self.museo["c"])
             self.compras[compra.localizador] = compra
@@ -426,7 +452,7 @@ def crear_servidor(puerto: int = 8765, *, host: str = "127.0.0.1", reloj: Callab
                 taquilla = taquillas.get(c if c >= 0 else datos["semana_santa"]["c"])
                 if taquilla is None:
                     return self._json({"error": "No encontrado"}, 404)
-                return self._json({"franjas": taquilla.franjas(dia)})
+                return self._json({"franjas": taquilla.franjas(dia, consulta.get("token", [None])[0])})
             m = re.fullmatch(r"/apps/tickets/pago/(SIM\d{9})", ruta)
             compra, taquilla = buscar_compra(m[1]) if m else (None, None)
             if compra and compra.importe:
@@ -452,7 +478,7 @@ def crear_servidor(puerto: int = 8765, *, host: str = "127.0.0.1", reloj: Callab
                     return self._html("<h1>No encontrado</h1>", 404)
                 compra.pagada = True
                 return self._html(pagina_pasarela(compra, "pagado.html", "Pago completado"))
-            if ruta != "/apps/tickets/api/comprar.php":
+            if ruta not in ("/apps/tickets/api/comprar.php", "/apps/tickets/api/prerreserva.php"):
                 return self._json({"error": "No encontrado"}, 404)
             try:
                 largo = min(int(self.headers.get("Content-Length", "0")), 20_000)
@@ -463,6 +489,14 @@ def crear_servidor(puerto: int = 8765, *, host: str = "127.0.0.1", reloj: Callab
             taquilla = taquillas.get(pedido.get("c", datos["semana_santa"]["c"]))
             if taquilla is None:
                 return self._json({"error": "No encontrado"}, 404)
+            if ruta.endswith("/prerreserva.php"):
+                try:
+                    dia = datetime.strptime(str(pedido.get("fecha", "")), "%d/%m/%Y").date()
+                    total = int(pedido.get("total", 0))
+                except (TypeError, ValueError):
+                    return self._json({"ok": 0}, 400)
+                return self._json({"ok": int(taquilla.prerreservar(str(pedido.get("token") or ""), dia,
+                                                                   str(pedido.get("hora", "")), total))})
             compra, error = taquilla.comprar(pedido)
             if error:
                 return self._json({"error": error}, 422)
