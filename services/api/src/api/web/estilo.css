@@ -229,6 +229,35 @@ body.viendo-entradas .mis-entradas { flex: 1 1 auto; max-height: none; margin-to
   color: var(--accion-texto); }
 .mis-entradas .principal { background: var(--accion); border-color: var(--accion); color: #fff; min-height: 56px; }
 .mis-entradas .icono { width: 22px; height: 22px; }
+/* Añadir una entrada que ya tengo: pasos numerados, rótulos siempre visibles y campos grandes. */
+.sin-entradas { margin: .5rem 0 .75rem; font-weight: 600; }
+.aviso-entradas:empty { display: none; }
+.aviso-entradas { margin: .5rem 0; padding: .5rem .75rem; border-radius: 10px; background: var(--verde-fondo);
+  color: var(--t-asistente); border: 2px solid var(--verde); font-weight: 600; }
+#anadir-entrada { width: 100%; margin-top: .75rem; }
+.form-entrada { margin-top: .75rem; padding: .75rem .9rem; border: 2px solid var(--tarjeta-borde); border-radius: 12px;
+  background: var(--tarjeta); display: grid; gap: .8rem; }
+.form-entrada h3 { font-size: 1.05em; margin: 0; color: var(--accion-texto); }
+.form-entrada p { margin: 0; }
+.ayuda-entrada { color: var(--t-sec); font-size: .9em; }
+.campo-entrada { display: grid; gap: .25rem; min-width: 0; }
+.campo-entrada label, .mas-entrada summary { font-weight: 700; }
+.opcional { font-weight: 400; color: var(--t-sec); }
+.fila-entrada { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .8rem; }
+.form-entrada input { width: 100%; min-height: 52px; padding: .45rem .65rem; border: 2px solid var(--borde-campo);
+  border-radius: 10px; background: var(--panel); color: var(--t-asistente); font: inherit; }
+.form-entrada input[type="file"] { padding: .35rem; }
+.form-entrada input[type="file"]::file-selector-button { min-height: 44px; margin-right: .75rem; padding: .3rem .9rem;
+  border: 2px solid var(--accion-texto); border-radius: 10px; background: var(--panel); color: var(--accion-texto);
+  font: inherit; font-weight: 700; cursor: pointer; }
+.form-entrada input[aria-invalid="true"] { border-color: var(--rojo); border-width: 3px; }
+.mas-entrada { display: grid; gap: .6rem; }
+.mas-entrada summary { min-height: 48px; display: flex; align-items: center; gap: .4rem; cursor: pointer;
+  color: var(--accion-texto); }
+.mas-entrada[open] summary { margin-bottom: .4rem; }
+.mas-entrada .campo-entrada + .campo-entrada { margin-top: .6rem; }
+.error-entrada { padding: .5rem .75rem; border-radius: 10px; background: var(--rojo-fondo); color: var(--rojo);
+  border: 2px solid var(--rojo); font-weight: 700; }
 
 /* --- Distribución por pantalla ------------------------------------------------------------------------ */
 /* Móvil estrecho: la cabecera solo muestra iconos. */

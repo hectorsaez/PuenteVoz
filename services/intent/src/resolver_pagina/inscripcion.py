@@ -15,6 +15,7 @@ sale ninguna petición a internet: así se desarrolla y se prueba sin crear insc
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 import uuid
@@ -291,10 +292,7 @@ class SesionPortal:
         for c in actual.controles:
             loc = self._pagina.locator(f'[data-pv-control="{c.indice}"]')
             if c.tipo == "casilla":
-                try:
-                    loc.set_checked(c.indice in casillas, timeout=2000)
-                except Exception:  # casilla tapada por su cuadro (iCheck, en la web de museos): el clic va al cuadro
-                    loc.set_checked(c.indice in casillas, force=True)
+                self._marcar_casilla(loc, c.indice in casillas)
                 continue
             formatos = valores.get(c.indice)
             if not formatos:
@@ -316,6 +314,12 @@ class SesionPortal:
                 invalidos.append(c.indice)
         return EstadoPortal("formulario", campos=actual.campos, controles=actual.controles,
                             se_puede_enviar=actual.se_puede_enviar, invalidos=tuple(invalidos))
+
+    def _marcar_casilla(self, loc, marcar: bool):
+        try:
+            loc.set_checked(marcar, timeout=2000)
+        except Exception:  # casilla tapada por otro elemento: el clic va a lo que la tapa
+            loc.set_checked(marcar, force=True)
 
     def _enviar(self) -> EstadoPortal:
         boton = self._pagina.locator('[data-pv-control="enviar"]')
@@ -355,7 +359,10 @@ class SesionPortal:
             return EstadoPortal("error", errores=("La sesión del portal está cerrada.",))
         try:
             self.estado = self.navegador._en_hilo(funcion, *args, timeout=self.navegador.espera + 30)
-        except Exception:
+        except Exception as e:  # solo el tipo y la primera línea: sin valores escritos
+            logging.getLogger(__name__).warning("Navegador del servidor: %s falló (%s: %s).",
+                                                getattr(funcion, "__name__", "?"), type(e).__name__,
+                                                str(e).splitlines()[0][:200] if str(e) else "")
             self.estado = EstadoPortal("error")
         return self.estado
 

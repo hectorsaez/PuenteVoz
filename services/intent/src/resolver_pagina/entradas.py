@@ -20,13 +20,62 @@ Reglas:
 """
 from __future__ import annotations
 
+import logging
 import re
 import time
 import unicodedata
 from datetime import date
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from .inscripcion import Control, EstadoPortal, SesionPortal
+
+# Peticiones de la página que se apuntan (cantidades, día, hora y respuesta: nunca llevan datos personales).
+PETICIONES_A_REGISTRAR = ("listatickets.php", "guiasentrada.php", "prereserva2.php", "api/franjas.php",
+                          "api/prerreserva.php")
+# Peticiones del final de la compra: llevan los datos de la persona, así que solo se apunta que han ocurrido.
+PETICIONES_SIN_CONTENIDO = ("formapago.php", "altaticket.php", "q.php")
+
+# Paso 4 de la web real («Elija la forma de pago»): formas de pago, casillas, importe y botones, sin datos
+# personales (solo rótulos y valores de los controles, nunca lo que se ha escrito).
+_LEER_PAGO = """() => {
+  const vis = e => !!e && !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const rotulo = el => {
+    const l = el.id && document.querySelector(`label[for="${el.id}"]`);
+    const t = ((l || el.closest('label') || el.parentElement || {}).innerText || '').trim();
+    return t.split('\\n')[0].slice(0, 80);
+  };
+  const zona = document.getElementById('c4');
+  const pagos = [...document.getElementsByName('pago')].map(r => ({valor: r.value, marcada: r.checked,
+    rotulo: rotulo(r), visible: vis(r) || vis(r.parentElement)}));
+  const casillas = zona ? [...zona.querySelectorAll('input[type=checkbox]')].map(x => ({id: x.id, nombre: x.name,
+    marcada: x.checked, rotulo: rotulo(x)})) : [];
+  const total = ((document.getElementById('importetotalfinal') || {}).innerText || '').trim();
+  return {cargado: vis(zona) && zona.innerText.trim().length > 0, pagos, casillas, total,
+          siguiente: vis(document.querySelector('#isig button'))};
+}"""
+
+# Lo que la web real pone en #c5 tras dar de alta la entrada: títulos y enlaces, sin el resto del texto.
+_LEER_FINAL = """() => {
+  const vis = e => !!e && !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const zona = document.getElementById('c5');
+  if (!vis(zona)) return null;
+  const texto = zona.innerText.trim();
+  const loc = texto.match(/(?:localizador|n[ºo°.]*\\s*(?:de\\s*)?(?:reserva|pedido|operaci[oó]n|entrada)|c[oó]digo)\\s*:?\\s*([A-Z0-9][A-Z0-9-]{3,})/i);
+  return {procesando: /procesa|espere/i.test(texto) && texto.length < 150, largo: texto.length,
+    localizador: loc ? loc[1] : null,
+    botones: [...zona.querySelectorAll('button,input[type=button],input[type=submit],[onclick]')].map(b =>
+      ((b.innerText || b.value || '').trim().slice(0, 40) + ' → ' + (b.getAttribute('onclick') || '').slice(0, 100))).slice(0, 8),
+    marcos: [...zona.querySelectorAll('iframe[src],embed[src],object[data]')].map(e =>
+      (e.getAttribute('src') || e.getAttribute('data')).split('?')[0].slice(0, 120)),
+    titulos: [...zona.querySelectorAll('h1,h2,h3,h4,strong,b')].map(e => e.innerText.trim().slice(0, 60)).slice(0, 8),
+    enlaces: [...zona.querySelectorAll('a[href]')].map(a => ({texto: a.innerText.trim().slice(0, 40),
+      ruta: a.getAttribute('href').split('?')[0].slice(0, 120), completo: a.href})).slice(0, 8),
+    exito: /correctamente|gracias|localizador|confirmad|imprimir|descarg|realizad|enhorabuena|enviad/i.test(texto),
+    fallo: /error|no se ha podido|agotad|caducad|finalizada/i.test(texto)};
+}"""
+
+# Pasos de la compra, sin datos personales (día, número de entradas, horas, fase): para ver dónde falla.
+logger = logging.getLogger(__name__)
 
 MARCA = "data-pv-control"
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
@@ -155,6 +204,8 @@ class SesionEntradas(SesionPortal):
         self._salida: str | None = None  # a dónde quiso ir la página fuera de su web (la pasarela de pago)
         self._usada = False  # ya se pasó del paso 1 alguna vez: para otro día se recarga la página
         self._eleccion: tuple[dict[str, int], date] | None = None  # lo último elegido en el paso 1
+        self._tablas: list[str] = []
+        self._alta: int | None = None  # estado HTTP de altaticket.php (la web real da de alta la entrada)  # días de las tablas de entradas que ha recibido la página (web real)
 
     # --- en el hilo del navegador ---------------------------------------------------------
     def _filtrar(self, ruta):
@@ -176,6 +227,24 @@ class SesionEntradas(SesionPortal):
         except Exception:
             return False
 
+    def _pulsar(self, loc, evento: str = "click", que: str = "") -> None:
+        """Pulsa UNA sola vez, como una persona. Primero se comprueba sin pulsar (trial) que se puede: la web
+        real, al pulsar «Siguiente» o una hora, se queda congelada esperando a su servidor (peticiones
+        síncronas), así que un clic que «tarda» ya se ha hecho y repetirlo avanza dos pasos o deshace la hora
+        (visto el 18/12/2026). Solo si algo lo tapa de verdad se manda el evento que espera la página."""
+        loc = loc.first
+        try:
+            loc.evaluate("e => e.scrollIntoView({block: 'center'})")
+        except Exception:
+            pass
+        try:
+            loc.click(trial=True, timeout=3000)
+        except Exception as e:
+            logger.info("Compra: %s tapado (%s): se manda el evento «%s».", que or "?", type(e).__name__, evento)
+            loc.dispatch_event(evento)
+            return
+        loc.click(timeout=30000, no_wait_after=True)
+
     def _esperar(self, condicion: str, espera: float | None = None) -> bool:
         limite = time.monotonic() + (espera or self.navegador.espera)
         while time.monotonic() < limite:
@@ -194,6 +263,36 @@ class SesionEntradas(SesionPortal):
         except Exception:
             pass
         self._pagina.wait_for_timeout(300)
+
+    def _registrar_respuesta(self, respuesta):
+        """Apunta las peticiones de la compra que no llevan datos personales (y lo que contesta la web)."""
+        try:
+            url = respuesta.url
+            ruta = urlparse(url).path.rsplit("/", 1)[-1]
+            if ruta == "altaticket.php":
+                self._alta = respuesta.status
+            if ruta in PETICIONES_SIN_CONTENIDO:
+                logger.info("Compra: %s %s [%s] (contenido no apuntado: lleva datos personales)",
+                            respuesta.request.method, ruta, respuesta.status)
+                return
+            if not any(n in url for n in PETICIONES_A_REGISTRAR):
+                return
+            envio = (respuesta.request.post_data or "")[:200]
+            if "listatickets" in url:
+                self._tablas.append(parse_qs(respuesta.request.post_data or "").get("fecha", [""])[0])
+            texto = " ".join(respuesta.text().split())[:200] if "listatickets" not in url else "(tabla)"
+            logger.info("Compra: %s %s [%s] envía «%s» → «%s»", respuesta.request.method,
+                        urlparse(url).path.rsplit("/", 1)[-1], respuesta.status, envio, texto)
+        except Exception:
+            pass
+
+    def _paso(self) -> int | None:
+        """El paso en el que está la página, leído del título de la barra («Paso 2: …»)."""
+        try:
+            m = re.search(r"(\d)", self._pagina.locator("#icen").first.inner_text())
+            return int(m[1]) if m else None
+        except Exception:
+            return None
 
     def _cerrar_cookies(self):
         aviso = self._pagina.locator("#gdpr-cookie-message")
@@ -222,35 +321,49 @@ class SesionEntradas(SesionPortal):
         self._en_castellano()
         return self._esperar("() => document.querySelectorAll('#tablaprecios input.numero').length > 0")
 
-    def _recargar(self) -> bool:
-        """Como una persona que vuelve a empezar: la web real, al volver del paso 2 y pedir otro día, deja la
-        tabla de horas vacía (visto el 18/12/2026). En el paso 2 no hay nada apartado: recargar no cuesta nada."""
-        self._pagina.goto(self._pagina.url, wait_until="domcontentloaded", timeout=20000)
-        return self._preparar()
+    def _empezar_de_nuevo(self) -> bool:
+        """Como una persona que vuelve a entrar: un contexto nuevo del navegador (sesión nueva en la web).
+        Recargar no sirve en la web real: guarda la sesión anterior y, al volver al paso 2, o deja la tabla
+        de horas vacía o, al marcar una hora, no enseña «Siguiente» (visto el 18/12/2026). Lo que hubiera
+        apartado la sesión anterior se suelta solo al caducar."""
+        logger.info("Compra: se empieza de nuevo con una sesión nueva.")
+        self._cerrar()
+        return self._cargar() is not None
 
-    def _abrir(self) -> EstadoPortal:
+    def _cargar(self) -> list[dict] | None:
+        """Abre la página en un contexto nuevo y devuelve los tipos de entrada (None si no hay compra)."""
         nav = self.navegador._arrancar()
         self._contexto = nav.new_context(service_workers="block", accept_downloads=False, locale="es-ES",
-                                         viewport={"width": 1280, "height": 1600})
+                                         viewport={"width": 1280, "height": 2400})
         self._contexto.route("**/*", self._filtrar)
         self._pagina = self._contexto.new_page()
+        self._pagina.on("response", self._registrar_respuesta)
         self._contexto.on("page", lambda p: p.close() if p is not self._pagina else None)
         self._pagina.set_default_timeout(8000)
         self._pagina.goto(self.url, wait_until="domcontentloaded", timeout=20000)
         if not self._preparar():
-            return EstadoPortal("ficha_no_encontrada")
+            logger.warning("Compra: %s no tiene tabla de entradas.", urlparse(self.url).path)
+            return None
         tipos = tipos_de_la_tabla(self._pagina.evaluate(_LEER_TIPOS))
         if not tipos:
-            return EstadoPortal("ficha_no_encontrada")
+            return None
         self._entradas = {t["id"]: t.pop("entrada") for t in tipos}
+        return tipos
+
+    def _abrir(self) -> EstadoPortal:
+        tipos = self._cargar()
+        if not tipos:
+            return EstadoPortal("ficha_no_encontrada")
         # Las horas no se saben hasta el paso 2 (dependen del día): el diálogo las toma de allí.
         self.info = {"tipos": tipos, "franjas": [], "fechas": self._dias_con_sesion()}
+        logger.info("Compra: abierta %s con %d tipos de entrada (%s).", urlparse(self.url).query, len(tipos),
+                    ", ".join(f"{t['id']} {t['minimo']}-{t['maximo']}" for t in tipos))
         return EstadoPortal("entradas")
 
     # --- calendario ---------------------------------------------------------------------------
     def _abrir_calendario(self) -> bool:
         if not self._visible(".daterangepicker"):
-            self._pagina.click("#desfecha")
+            self._pulsar(self._pagina.locator("#desfecha"), que="la fecha")
         return self._esperar("() => !!document.querySelector('.daterangepicker th.month')", 4)
 
     def _cerrar_calendario(self):
@@ -308,7 +421,7 @@ class SesionEntradas(SesionPortal):
                 calendario = siguiente
                 break
             flecha = "th.next" if (fecha.year, fecha.month) > ym else "th.prev"
-            self._pagina.locator(f".daterangepicker {flecha}").first.click()
+            self._pulsar(self._pagina.locator(f".daterangepicker {flecha}"), que="la flecha del calendario")
             self._pagina.wait_for_timeout(150)
         else:
             calendario = None
@@ -319,10 +432,20 @@ class SesionEntradas(SesionPortal):
         if dia.count() != 1:
             self._cerrar_calendario()
             return False
-        dia.click()
+        recibidas = len(self._tablas)
+        self._pulsar(dia, que=f"el día {fecha.day} del calendario")
         if self._visible(".daterangepicker .applyBtn"):
-            self._pagina.click(".daterangepicker .applyBtn")
+            self._pulsar(self._pagina.locator(".daterangepicker .applyBtn"), que="«Ok» del calendario")
         self._quieta()
+        # La web real pide en segundo plano la tabla de ese día y, al llegar, pone las cantidades a 0: hay que
+        # esperarla antes de elegir cantidades (si no, al tocar la hora no queda ninguna entrada que apartar).
+        if self.origen != self.navegador.origen_clon:
+            limite = time.monotonic() + 15
+            while objetivo not in self._tablas[recibidas:] and time.monotonic() < limite:
+                self._pagina.wait_for_timeout(200)
+            if objetivo not in self._tablas[recibidas:]:
+                logger.warning("Compra: no ha llegado la tabla de entradas del %s.", objetivo)
+            self._quieta()
         return self._pagina.input_value("#desfecha") == objetivo and self._esperar(
             "() => document.querySelectorAll('#tablaprecios input.numero').length > 0")
 
@@ -334,13 +457,16 @@ class SesionEntradas(SesionPortal):
         entrada = self._pagina.locator(f"#{entrada_id}")
         if entrada.input_value() == str(n):
             return True
-        entrada.click()
+        self._pulsar(entrada, "focus", que=f"la cantidad #{entrada_id}")
         opcion = entrada.locator("xpath=..").locator(".dropdown-ticket div").filter(
             has_text=re.compile(rf"^\s*{n}\s*$"))
         if opcion.count() < 1:
             return False
-        opcion.first.click()
-        self._pagina.locator("#tablaprecios thead").first.click()  # sale de la casilla, como una persona
+        self._pulsar(opcion, "mousedown", que=f"el {n} de la lista #{entrada_id}")
+        try:
+            self._pagina.locator("#tablaprecios thead").first.click(timeout=3000)  # sale de la casilla
+        except Exception:
+            entrada.evaluate("e => e.blur()")
         self._pagina.wait_for_timeout(400)
         return entrada.input_value() == str(n)
 
@@ -352,11 +478,20 @@ class SesionEntradas(SesionPortal):
         self._quieta()
         return dict(self._pagina.evaluate(_LEER_FRANJAS))
 
-    def _elegir(self, cantidades: dict[str, int], fecha: date) -> EstadoPortal:
+    def _entradas_en_la_web(self) -> int | None:
+        """Las entradas que la web real tiene apuntadas (su variable `entradas`); None en el clon."""
+        try:
+            return self._pagina.evaluate("""() => window.entradas && typeof window.entradas === 'object'
+                && !Array.isArray(window.MUSEO) && !window.MUSEO
+                ? Object.values(window.entradas).reduce((a, e) => a + (parseInt(e.total, 10) || 0), 0) : null""")
+        except Exception:
+            return None
+
+    def _elegir(self, cantidades: dict[str, int], fecha: date, reintento: bool = False) -> EstadoPortal:
         """Paso 1 (fecha y entradas) → paso 2. Devuelve las plazas libres de cada hora."""
-        p = self._pagina
-        if self._usada and not self._recargar():
+        if (self._usada or reintento) and not self._empezar_de_nuevo():
             return EstadoPortal("error", errores=("La página no ha vuelto a cargar.",))
+        p = self._pagina
         self._usada = True
         self._eleccion = (dict(cantidades), fecha)
         if not self._poner_fecha(fecha):
@@ -370,10 +505,27 @@ class SesionEntradas(SesionPortal):
         if not self._esperar("() => { const s = document.getElementById('isig');"
                              " return !!s && getComputedStyle(s).visibility !== 'hidden' && s.offsetParent !== null; }", 3):
             return EstadoPortal("rechazada", errores=("La página no admite esa fecha o ese número de entradas.",))
-        p.click("#isig button")
+        total = sum(cantidades.values())
+        en_la_web = self._entradas_en_la_web()
+        if en_la_web is not None and en_la_web != total:
+            logger.warning("Compra: antes de «Siguiente» la web tiene %s entradas y se pidieron %d.", en_la_web, total)
+            return EstadoPortal("rechazada", errores=("La página no admite ese número de entradas.",))
+        self._pulsar(p.locator("#isig button"), que="«Siguiente» del paso 1")
         libres = self._leer_franjas()
+        en_la_web = self._entradas_en_la_web()
+        if libres and en_la_web is not None and en_la_web != total:
+            # Algo de la página ha vuelto a poner las cantidades a 0 después de «Siguiente».
+            logger.warning("Compra: en el paso 2 la web tiene %s entradas y se pidieron %d.", en_la_web, total)
+            if not reintento:
+                return self._elegir(cantidades, fecha, reintento=True)
+            return EstadoPortal("error", errores=("La página ha perdido las entradas elegidas.",))
         if libres is None:
+            logger.warning("Compra: el %s no sale la tabla de horas.", f"{fecha:%d/%m/%Y}")
             return EstadoPortal("error", errores=("La página no muestra los horarios.",))
+        con_sitio = sum(1 for n in libres.values() if n >= sum(cantidades.values()))
+        logger.info("Compra: %s, %d entrada(s): %d horas, %d con sitio (%s).", f"{fecha:%d/%m/%Y}",
+                    sum(cantidades.values()), len(libres), con_sitio,
+                    ", ".join(f"{h}={n}" for h, n in libres.items()))
         if not libres:
             return EstadoPortal("rechazada", errores=("Ese día no hay horarios.",))
         return EstadoPortal("franjas", libres=tuple(libres.items()))
@@ -382,26 +534,46 @@ class SesionEntradas(SesionPortal):
         """Paso 2 → paso 3 (datos personales), que se entrega como formulario. En la web real, tocar la hora
         aparta las plazas un rato."""
         p = self._pagina
-        if self._visible("#email"):  # cambiar la hora desde los datos: se vuelve a empezar con lo mismo
+        if self._paso() != 2:  # p. ej. cambiar la hora desde los datos: se vuelve a empezar con lo mismo
+            logger.info("Compra: para elegir hora se está en el paso %s: se vuelve al paso 2.", self._paso())
             if self._eleccion is None or self._elegir(*self._eleccion).fase != "franjas":
                 return EstadoPortal("error")
+            p = self._pagina  # la de la sesión nueva
         if not self._leer_franjas():
             return EstadoPortal("error")
         fila = p.locator("#tcontenido tr").filter(has=p.locator("th", has_text=re.compile(rf"^\s*{hora}\s*$")))
         celda = fila.locator("td[onclick*='elijehora']")
         if celda.count() != 1:
+            logger.warning("Compra: a las %s no hay celda que se pueda pulsar (filas con esa hora: %d).", hora,
+                           fila.count())
             return EstadoPortal("rechazada", errores=("No quedan plazas a esa hora.",))
         if "amarillo" not in (celda.get_attribute("class") or ""):
-            celda.click()
+            self._pulsar(celda, que=f"la hora {hora}")
             if not self._esperar(
                     "() => { const s = document.getElementById('isig');"
                     " return !!document.querySelector('#tcontenido td.amarillo')"
-                    " && getComputedStyle(s).visibility !== 'hidden'; }", 6):
+                    " && getComputedStyle(s).visibility !== 'hidden'; }", 10):
+                logger.warning("Compra: tras pulsar las %s no sale «Siguiente» (%s).", hora, p.evaluate(
+                    """() => ({marcadas: [...document.querySelectorAll('#tcontenido td.amarillo')].length,
+                       siguiente: getComputedStyle(document.getElementById('isig')).visibility,
+                       minimoclick: String(window.minimoclick), totalclick: String(window.totalclick),
+                       pestana: String(window.pestanasel),
+                       entradas: JSON.stringify(window.entradas || null).slice(0, 300),
+                       selectores: [...document.querySelectorAll('[id^=entradaf]')].map(e => e.id + '=' + e.value).slice(0, 6),
+                       avisos: [...document.querySelectorAll('.alert, .notificacion, #notificacion, [class*=notif]')]
+                         .filter(e => e.offsetParent !== null && getComputedStyle(e).display !== 'none')
+                         .map(e => e.innerText.trim()).filter(Boolean).slice(0, 3)})"""))
+                if p.evaluate("() => String(window.totalclick)") == "0":
+                    return EstadoPortal("rechazada", errores=("La web no deja apartar plazas a esa hora.",))
                 return EstadoPortal("rechazada", errores=("No quedan plazas a esa hora.",))
-        p.click("#isig button")
+        logger.info("Compra: hora %s marcada (plazas apartadas).", hora)
+        self._pulsar(p.locator("#isig button"), que="«Siguiente» del paso 2")
         if not self._esperar("() => { const e = document.getElementById('email'); return !!e && e.offsetParent !== null; }"):
+            logger.warning("Compra: tras la hora %s no sale el formulario de datos.", hora)
             return EstadoPortal("error")
-        return self._leer_formulario({})
+        estado = self._leer_formulario({})
+        logger.info("Compra: formulario de datos con %d campos (fase %s).", len(estado.controles), estado.fase)
+        return estado
 
     def _leer_formulario(self, e) -> EstadoPortal:
         lista = self._pagina.evaluate(_MARCAR_DATOS, NOMBRES_OCULTOS)
@@ -412,6 +584,99 @@ class SesionEntradas(SesionPortal):
         campos = tuple((c["etiqueta"], c["html"]) for c in lista if c["tipo"] != "casilla")
         self.formulario = EstadoPortal("formulario", campos=campos, controles=controles, se_puede_enviar=True)
         return self.formulario
+
+    def _marcar_casilla(self, loc, marcar: bool):
+        """La casilla de protección de datos de la web real la lleva iCheck: la casilla de verdad es invisible y
+        la tapa un cuadro; un clic de Playwright no le cambia el estado (visto el 19/12/2026). Se marca con el
+        propio iCheck (o con su cuadro, en el clon) y se comprueba que ha quedado como se pide."""
+        hecho = loc.evaluate("""(el, marcar) => {
+          if (el.checked === marcar) return true;
+          if (window.jQuery && window.jQuery.fn && window.jQuery.fn.iCheck) {
+            window.jQuery(el).iCheck(marcar ? "check" : "uncheck");
+          } else {
+            const cuadro = el.parentElement && el.parentElement.querySelector("ins.iCheck-helper, ins");
+            (cuadro || el).click();
+          }
+          if (el.checked !== marcar) {  // último recurso: el valor y su evento, como lo haría la página
+            el.checked = marcar;
+            el.dispatchEvent(new Event("change", {bubbles: true}));
+          }
+          return el.checked === marcar;
+        }""", marcar)
+        logger.info("Compra: casilla de protección de datos %s.", ("marcada" if marcar else "sin marcar")
+                    if hecho else "NO ha cambiado")
+        if not hecho:
+            raise RuntimeError("La casilla de protección de datos no cambia.")
+
+    def _forma_de_pago(self) -> EstadoPortal:
+        """Paso 4 de la web real (visto el 19/12/2026 tras enviar los datos): «Elija la forma de pago». Su
+        «Siguiente» (evaluaFPago) da de alta la entrada (altaticket.php) si la forma de pago no es tarjeta, o
+        lleva a la pasarela (q.php) si lo es. Aquí solo se sigue sola una entrada GRATIS sin más condiciones
+        que aceptar: la persona ya ha dicho «sí» a comprarla. Cualquier otra cosa se para sin comprar nada."""
+        p = self._pagina
+        info = None
+        limite = time.monotonic() + 15
+        while time.monotonic() < limite:
+            info = p.evaluate(_LEER_PAGO)
+            if info["cargado"] and (info["pagos"] or info["total"]):
+                break
+            p.wait_for_timeout(300)
+        logger.info("Compra: paso 4 (forma de pago): %s", info)
+        if not info or not info["cargado"]:
+            return EstadoPortal("error", errores=("La página no ha mostrado la forma de pago.",))
+        importe = re.sub(r"[^\d,.]", "", info["total"]).replace(",", ".")
+        try:
+            gratis = float(importe or "0") == 0
+        except ValueError:
+            gratis = False
+        if not gratis:
+            return EstadoPortal("rechazada", errores=(f"La entrada cuesta {info['total']} y el pago en la web del "
+                                                      "museo todavía no lo sé preparar",))
+        pendientes = [c["rotulo"] or c["id"] for c in info["casillas"] if not c["marcada"]]
+        if pendientes:  # condiciones que la persona no ha oído: no se marcan por ella
+            return EstadoPortal("rechazada", errores=(f"La página pide aceptar también: «{pendientes[0]}»",))
+        if info["pagos"] and not any(x["marcada"] for x in info["pagos"]):
+            for opcion in info["pagos"]:  # la primera forma de pago que no sea tarjeta
+                p.evaluate("""v => { const r = [...document.getElementsByName('pago')].find(x => x.value === v);
+                                     r.checked = true; r.dispatchEvent(new Event('change', {bubbles: true})); }""",
+                           opcion["valor"])
+                if not p.evaluate("() => typeof esPagoTarjeta === 'function' && !!esPagoTarjeta('pago')"):
+                    break
+        if p.evaluate("() => typeof esPagoTarjeta === 'function' && !!esPagoTarjeta('pago')"):
+            return EstadoPortal("rechazada", errores=("La página solo ofrece pagar con tarjeta",))
+        if not info["siguiente"]:
+            return EstadoPortal("error", errores=("No encuentro el botón para terminar la compra.",))
+        logger.info("Compra: se pulsa «Siguiente» en la forma de pago (alta de la entrada gratuita).")
+        self._salida = None
+        self._alta = None
+        self._pulsar(p.locator("#isig button"), que="«Siguiente» de la forma de pago")
+        # La web pone «Procesando…» en #c5 y lo cambia por la respuesta de altaticket.php: se espera a esa
+        # respuesta (visto el 19/12/2026: leer antes daba solo el «Procesando…» y la compra sí se había hecho).
+        final = None
+        limite = time.monotonic() + max(self.navegador.espera, 60)
+        while time.monotonic() < limite:
+            p.wait_for_timeout(500)
+            if self._salida:
+                logger.info("Compra: tras la forma de pago la página va a otra web: %s", urlparse(self._salida).netloc)
+                return EstadoPortal("pago", url=self._salida)
+            try:
+                final = p.evaluate(_LEER_FINAL)
+            except Exception:
+                continue
+            if self._alta is not None and final and not final["procesando"] and final["largo"]:
+                break
+        resumen = {k: v for k, v in (final or {}).items() if k != "enlaces"}
+        resumen["enlaces"] = [(e["texto"], e["ruta"]) for e in (final or {}).get("enlaces", [])]
+        logger.info("Compra: final tras la forma de pago: %s", resumen)
+        logger.info("Compra: altaticket.php respondió %s.", self._alta)
+        if avisos := self._avisos():
+            return EstadoPortal("rechazada", errores=avisos)
+        # El alta respondida bien y sin texto de fallo es la compra hecha (así llegó el correo del museo).
+        if self._alta != 200 or not final or final["fallo"] or final["procesando"]:
+            return EstadoPortal("error", errores=("La página no ha confirmado la compra.",))
+        descarga = next((e["completo"] for e in final["enlaces"]
+                         if re.search(r"pdf|imprim|descarg|ticket", e["ruta"] + e["texto"], re.I)), None)
+        return EstadoPortal("enviada", localizador=final.get("localizador"), url=descarga)
 
     def _avisos(self) -> tuple[str, ...]:
         textos = []
@@ -428,12 +693,14 @@ class SesionEntradas(SesionPortal):
         if boton.count() != 1 or not boton.is_visible():
             return EstadoPortal("error", errores=("No encuentro el botón para seguir.",))
         self._salida = None
-        boton.click()
+        logger.info("Compra: se pulsa «Siguiente» con los datos (compra).")
+        self._pulsar(boton, que="«Siguiente» con los datos")
         limite = time.monotonic() + self.navegador.espera
         while time.monotonic() < limite:
             p.wait_for_timeout(300)
             try:
                 if self._salida:  # la página quiso ir a otra web: la pasarela de pago
+                    logger.info("Compra: la página va a otra web (pasarela): %s", urlparse(self._salida).netloc)
                     return EstadoPortal("pago", url=self._salida)
                 if "/apps/tickets/pago/" in p.url:
                     return EstadoPortal("pago", url=p.url)
@@ -443,9 +710,19 @@ class SesionEntradas(SesionPortal):
                     url = p.url.split("?", 1)[0].rsplit("/", 1)[0] + "/" + href if href else None
                     return EstadoPortal("enviada", localizador=localizador, url=url)
                 if avisos := self._avisos():
+                    logger.warning("Compra: la página no acepta los datos: %s", " | ".join(avisos)[:300])
                     return EstadoPortal("rechazada", errores=avisos)
+                if self.origen != self.navegador.origen_clon and self._paso() == 4:
+                    return self._forma_de_pago()
             except Exception:
                 continue  # navegación en curso
+        # Lo que se ve tras comprar en la web real aún no se conoce: el título y la dirección ayudan a adaptarlo.
+        try:
+            logger.warning("Compra: final no reconocido. Dirección %s, paso «%s», título «%s».",
+                           urlparse(p.url).path, p.locator("#icen").first.inner_text() if p.locator("#icen").count()
+                           else "", p.title())
+        except Exception:
+            pass
         return EstadoPortal("error", errores=("La página no ha confirmado la compra.",))
 
     # --- API pública ------------------------------------------------------------------------

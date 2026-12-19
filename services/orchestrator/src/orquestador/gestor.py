@@ -1360,6 +1360,10 @@ class Orquestador:
         c = s.compra
         estado = s.portal_servidor.elegir_hora(hora)
         if estado.fase != "formulario":
+            if any("no deja apartar" in e for e in estado.errores or ()):  # la web real dice «Tope alcanzado»
+                return self._responder(s, f"La página del museo no me deja apartar la plaza de las {hora}, "
+                                       "aunque dice que hay sitio. ¿Probamos otra hora u otro día?",
+                                       "hora_sin_plazas")
             c.libres[hora] = 0
             return self._responder(s, entradas.otras_horas(c, hora), "hora_sin_plazas")
         c.hora, c.fase, c.prefijo = hora, "datos", prefijo

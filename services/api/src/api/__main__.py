@@ -232,6 +232,9 @@ def main():
           f"{cargar_inscripcion(gestor, args.inscripcion, args.clon_museos, args.museos_real)}", flush=True)
     if args.clon_museos and getattr(gestor.portal, "compra_entradas", False):
         print(f"Compra de entradas: contra el clon de museos en {args.clon_museos} (nunca la web real).", flush=True)
+    if args.museos_real:  # los pasos de la compra (sin datos personales) van al registro del servidor
+        logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+        logging.getLogger("resolver_pagina.entradas").setLevel(logging.INFO)
     if args.museos_real and getattr(gestor.portal, "compra_entradas", False):
         print("ATENCIÓN: compra de entradas en la WEB REAL de museos (museosvalencia.omesa.es). Al elegir una hora "
               "se apartan plazas de verdad y el «sí» final compra de verdad. Solo con los datos de la persona que "
