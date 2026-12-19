@@ -107,7 +107,7 @@ def cargar_qwen(gestor, modo: str, dispositivo: str, *, dictado: bool) -> tuple[
     return estado_interprete, estado_dictado
 
 
-def cargar_inscripcion(gestor, modo, clon_museos=None):
+def cargar_inscripcion(gestor, modo, clon_museos=None, museos_real=False):
     """Navegador del servidor para apuntar a la persona sin que toque el portal municipal.
 
     simulado: portal de pruebas en datasets/portal_simulado (no sale nada a internet).
@@ -119,7 +119,7 @@ def cargar_inscripcion(gestor, modo, clon_museos=None):
         from resolver_pagina.inscripcion import NavegadorMunicipal
         simulado = Path("datasets/portal_simulado") if modo == "simulado" else None
         navegador = NavegadorMunicipal(portal_simulado=simulado, cualquier_actividad=simulado is not None,
-                                       clon_museos=clon_museos)
+                                       clon_museos=clon_museos, museos_real=museos_real)
         if not navegador.disponible():
             return "desactivada (falta Playwright: uv sync --group inscripcion)."
     except Exception as e:
@@ -161,6 +161,9 @@ def main():
                         "Solo entra cuando no se entiende una frase; local y sin red.")
     p.add_argument("--clon-museos", default=None, metavar="URL",
                    help="compra de entradas contra el clon local (scripts/clon_museos.py), p. ej. http://127.0.0.1:8765")
+    p.add_argument("--museos-real", action="store_true",
+                   help="compra de entradas en la web REAL de museos (museosvalencia.omesa.es). Solo para una "
+                        "persona que quiere esas entradas y da sus propios datos: tocar una hora ya aparta plazas.")
     p.add_argument("--inscripcion", choices=["no", "simulado", "real"],
                    default=os.environ.get("PUENTEVOZ_INSCRIPCION", "no"),
                    help="simulado: PuenteVoz rellena y envía la inscripción en un portal de pruebas; "
@@ -223,9 +226,19 @@ def main():
     )
     print(f"Intérprete LLM: {estado_interprete}", flush=True)
     print(f"Extracción de datos: {estado_dictado}", flush=True)
-    print(f"Inscripción desde el servidor: {cargar_inscripcion(gestor, args.inscripcion, args.clon_museos)}", flush=True)
+    if args.museos_real and args.clon_museos:
+        p.error("--museos-real y --clon-museos no se pueden usar a la vez.")
+    print(f"Inscripción desde el servidor: "
+          f"{cargar_inscripcion(gestor, args.inscripcion, args.clon_museos, args.museos_real)}", flush=True)
     if args.clon_museos and getattr(gestor.portal, "compra_entradas", False):
         print(f"Compra de entradas: contra el clon de museos en {args.clon_museos} (nunca la web real).", flush=True)
+    if args.museos_real:  # los pasos de la compra (sin datos personales) van al registro del servidor
+        logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+        logging.getLogger("resolver_pagina.entradas").setLevel(logging.INFO)
+    if args.museos_real and getattr(gestor.portal, "compra_entradas", False):
+        print("ATENCIÓN: compra de entradas en la WEB REAL de museos (museosvalencia.omesa.es). Al elegir una hora "
+              "se apartan plazas de verdad y el «sí» final compra de verdad. Solo con los datos de la persona que "
+              "va a ir.", flush=True)
     if usa_mlx:
         print("Cargando Whisper Turbo en Metal. Si es el primer arranque, se descargarán los pesos.", flush=True)
     stt = STT(args.stt, dispositivo_stt,

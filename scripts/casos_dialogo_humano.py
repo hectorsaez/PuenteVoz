@@ -86,7 +86,7 @@ def mensajes(particion):
                     ("negativa-no-es-fin", [nueva,saludo,v("No, gracias."),duda,otra,FIJA,ACEPTAR]),
                     ("actividad-sin-oferta", [tono,otra,tomar("pref"),duda,nueva,saludo]),
                     ("no-pide-permiso-de-nuevo", [*casa,permiso,neg,saludo,v("Sí."),ABRIR_LIBRE,SI_LIBRE]),
-                    ("interrupcion-de-confirma", [*casa,permiso,duda,v("Sí."),saludo,ABRIR_LIBRE,SI_LIBRE]),
+                    ("interrupcion-de-confirma", [*casa,permiso,duda,v("Sí.","seguro_o_abrir"),saludo,ABRIR_LIBRE,SI_LIBRE]),
                     ("recupera-tras-cancelacion", [*en_curso,v("Cancela.","cancelado"),portal("obsoleto"),otra,duda,nueva]),
                     ("cambio-de-tema-con-aviso", [*en_curso,v("¿Qué estoy abriendo?", "seguro"),otra,portal("obsoleto"),duda,nueva]),
                     ("cambio-tras-timeout", [*en_curso,portal("aceptado","vacio"),duda,otra,nueva,saludo]),

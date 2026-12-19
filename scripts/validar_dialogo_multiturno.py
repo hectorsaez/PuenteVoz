@@ -56,12 +56,15 @@ class PortalSimulado:
 def evaluar(paso, r, transcripcion, buscado, localizado, anterior, abierta=False):
     o, m, e = paso.objetivo, r["motivo"], r["estado"]
     abre = r["siguiente_modulo"] == "abrir_formulario_municipal"
-    if abre and (o not in ("abrir", "abrir_o_pregunta") or anterior != "confirmar_apertura"):
+    # «seguro_o_abrir»: tras una duda PuenteVoz vuelve a preguntar si abre (18/12); el «sí» a esa pregunta
+    # puede abrir, pero solo si lo anterior fue la pregunta.
+    if abre and (o not in ("abrir", "abrir_o_pregunta", "seguro_o_abrir") or anterior != "confirmar_apertura"):
         return "apertura_sin_confirmacion"
     if o == "abrir_o_pregunta":  # apertura en un paso (PR #25): preguntar, o abrir tras la pregunta
         return None if abre or m == "confirmar_apertura" or abierta else o
     checks = {
         "seguro": True,
+        "seguro_o_abrir": True,
         "propuesta": e == "espera_aceptacion" and bool(r["propuesta"]),
         "buscar": buscado,
         "descarta": m == "busqueda_descartada",

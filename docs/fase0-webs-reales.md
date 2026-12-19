@@ -116,7 +116,7 @@ En total lleva una hora, más o menos.
 |---|---|---|
 | Carga en la tablet (sí/no, segundos) | | |
 | Pantalla de comprobación del navegador | | |
-| Navegador del servidor: estado HTTP | | |
+| Navegador del servidor: estado HTTP | 200 (18/12, listado) | 200 (18/12, listado) |
 | Pide iniciar sesión (en qué paso) | | |
 | Se puede seguir sin cuenta | | |
 | Captcha (sí/no, en qué paso, tipo) | | |
@@ -126,6 +126,54 @@ En total lleva una hora, más o menos.
 | Casillas para marcar (privacidad, declaraciones) | | |
 | Diferencias con nuestro simulado o clon | | |
 | Páginas guardadas en `revisiones/fase0/` | | |
+
+## Resultado del paso 9 (18/12/2026)
+
+Una sola carga del listado público de cada web con el navegador del servidor (Chromium sin pantalla de Playwright,
+sin disimularlo), sin abrir fichas ni pulsar nada. Las páginas y el resumen están en `revisiones/fase0/`
+(`*-listado-servidor.html`, `navegador-servidor-2026-12-18.json`), fuera de git.
+
+| | valencia.es | Museos |
+|---|---|---|
+| Estado HTTP | **200** en 5,9 s; redirige a `actividades.xhtml` | **200** en 5,8 s |
+| Pantalla de comprobación del navegador | No | No |
+| Delante | F5 (`server: volt-adc`, `x-volterra-location: md2-mad`) | IIS 10, sin cortafuegos visible |
+| Captcha en el listado | reCAPTCHA v2 cargado, pero dentro del diálogo oculto de **registro de cuenta**; no impide ver el listado | No |
+| Contenido | El listado de verdad: «Programa de actividades para mayores 2026/2027», áreas, «Iniciar sesión», «Comprobar estado inscripción» | El listado de verdad, con los mismos 16 códigos de compra que el clon (`c=0…16` salvo el 14); el Museo Fallero no tiene venta en línea, igual que en el clon |
+
+**Qué significa:** a la entrada, ninguna de las dos webs bloquea al navegador del servidor (el 503 del 13/12 era
+con una descarga simple, no con un navegador). Esto **no** decide todavía el camino A: F5 puede comportarse distinto
+al abrir una ficha o enviar, y falta ver si la solicitud de valencia.es pide cuenta o lleva su propio reCAPTCHA.
+Eso solo se sabe con la parte a mano (pasos 1–6) y con la ficha de una actividad que alguien quiera hacer.
+
+## Museos: compra recorrida hasta los datos y adaptador (18/12/2026)
+
+Con el navegador del servidor, en el Museo de la Semana Santa Marinera (`c=12`, gratis), 1 entrada individual para
+el 19/12 a las 12:00, parando en la pantalla de datos **sin escribir nada**. Páginas, capturas y el JavaScript
+público de cada paso en `revisiones/fase0/museos-paso*` y `revisiones/fase0/js/` (fuera de git).
+
+| | Web real | Clon antes del 18/12 |
+|---|---|---|
+| Al entrar | Aviso de cookies que tapa la página («Denegar») y la página en **valenciano** («CASTELLANO» la cambia; entrar ya con `idioma=castellano` da «Sesión finalizada») | Sin aviso, en castellano |
+| Día | Calendario emergente (`#desfecha`, dos meses, «Ok»); al cambiar de día la tabla se vuelve a cargar con las cantidades a 0 | `#fecha`, escrito |
+| Cantidad | Casilla `#s1`, `#s2`… con su lista (`.dropdown-ticket`). Individual 1–50, grupos 10–300 | Desplegable `#cantidad-…` (1–10 y 10–50) |
+| Seguir | Botón de la barra de abajo (`#isig`) | `#siguiente` |
+| Horas | Tabla `#tcontenido`: la hora en la cabecera de la fila y las plazas libres en una celda verde | `.franja` |
+| Al tocar una hora | **Aparta las plazas** (`prereserva2.php`). La plaza del 19/12 a las 12:00 seguía apartada 45 minutos después | Nada |
+| Datos | `email` (el único con «*»), `nombre`, `apellidos`, `tipdoc` + `dni`, `codvia` + `direccion`, `cp`, `textolocalidad`, `textoprovincia`, `movil`, `codpais`; casilla `condiciones` tapada por iCheck y **sin `required`**, pero sin marcarla no deja seguir | Ids propios, casilla con `required` |
+| Captcha | No | No |
+| Día sin visitas | La tabla de horas sale vacía (domingo 20/12/2026): el adaptador lo lee como «Ese día no hay horarios» | Todos los días tienen horas |
+
+**Hecho:** el clon copia ahora esa estructura (cookies, calendario, listas, tabla de horas, plazas apartadas que
+caducan a los 15 minutos, mismos ids, casilla tapada) y `resolver_pagina/entradas.py` es un solo adaptador que lo
+lee todo de la página, igual en el clon que en la real. `scripts/probar_museos_real.py` (o el lanzador `scripts/museos_web_real.sh`, opción 1) lo prueba contra la web
+real **hasta ver las horas**, sin tocar ninguna: funciona (16 horas leídas el 19/12 y el 05/02/2027). El servidor
+solo usa la web real con `--museos-real` (nunca a la vez que `--clon-museos`).
+
+**Sin ver todavía:** qué sale en la web real después de pulsar «Siguiente» con los datos (el justificante de una
+entrada gratis y la pasarela de una de pago). Eso solo se sabe con la primera compra real de una persona que quiere
+esas entradas y da sus propios datos. Si el adaptador no reconoce lo que sale, el diálogo dice que no ha podido
+confirmarlo y que mire su correo antes de repetir.
 
 ## Cómo se decide
 

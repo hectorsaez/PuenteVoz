@@ -180,3 +180,17 @@ def test_nombres_validos(dicho, campo, valor):
 ])
 def test_nombres_invalidos(dicho, campo, motivo):
     assert dictado.nombre_propio(dicho, campo) == (None, motivo)
+
+
+@pytest.mark.parametrize("dicho, terminacion", [
+    ("juan punto vila arroba gmail punto es", "es"),  # se cambia por .com y hay que decirlo
+    ("juan.vila@gmail.es", "es"),
+    ("pepe arroba gmail punto net", "net"),
+    ("pepe arroba gmail punto com", None),
+    ("pepe arroba gmail punto con", None),  # «com» mal oído: no hace falta avisar
+    ("pepe arroba gmail", None),
+    ("pepe arroba hotmail punto es", None),  # hotmail.es existe y no se toca
+])
+def test_gmail_cambiado_se_avisa(dicho, terminacion):
+    valor, _ = dictado.email(dicho)
+    assert dictado.gmail_corregido(dicho, valor) == terminacion

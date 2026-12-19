@@ -21,13 +21,21 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 # Si quien llama ya eligió el modo (p. ej. iniciar_servidor.sh), prevalece sobre .env.
-modo_elegido="${PUENTEVOZ_MODO_PRIVADO-}"
+# Lo que se fija al lanzar (p. ej. scripts/probar_clon_museos.sh o museos_web_real.sh) manda sobre el .env.
+PRIORITARIAS=(PUENTEVOZ_MODO_PRIVADO PUENTEVOZ_CLON_MUSEOS PUENTEVOZ_MUSEOS_REAL PUENTEVOZ_INSCRIPCION PUENTEVOZ_RED
+              PUENTEVOZ_HOST PUENTEVOZ_INTERPRETE PUENTEVOZ_GUARDAR_AUDIO)
+declare -A elegidas=()
+for v in "${PRIORITARIAS[@]}"; do
+  [[ -n "${!v+x}" ]] && elegidas[$v]="${!v}"
+done
 if [[ -f .env ]]; then
   set -a
   source .env
   set +a
 fi
-[[ -n "$modo_elegido" ]] && PUENTEVOZ_MODO_PRIVADO="$modo_elegido"
+for v in "${!elegidas[@]}"; do
+  export "$v=${elegidas[$v]}"
+done
 
 if [[ -z "${PUENTEVOZ_TOKEN:-}" ]]; then
   echo "Configura PUENTEVOZ_TOKEN en .env o en el entorno para conectar Android." >&2
@@ -122,6 +130,20 @@ if [[ "${PUENTEVOZ_CLON_MUSEOS:-0}" == "1" && "${PUENTEVOZ_MODO_PRIVADO:-0}" != 
   catalogo=(--catalogo data/catalogo_con_museos.json)
   extras_museos=(--clon-museos http://127.0.0.1:8765)
   echo "Modo pruebas: compra de entradas contra el clon de museos (http://127.0.0.1:8765)."
+fi
+
+# Compra de entradas en la web REAL de museos: PUENTEVOZ_MUSEOS_REAL=1 (nunca con el clon a la vez). Solo para una
+# persona que quiere esas entradas y da sus propios datos: al elegir hora ya se apartan plazas de verdad.
+if [[ "${PUENTEVOZ_MUSEOS_REAL:-0}" == "1" ]]; then
+  if [[ "${PUENTEVOZ_CLON_MUSEOS:-0}" == "1" ]]; then
+    echo "PUENTEVOZ_MUSEOS_REAL y PUENTEVOZ_CLON_MUSEOS no se pueden usar a la vez." >&2
+    exit 1
+  fi
+  mkdir -p data
+  PYTHONPATH=services/intent/src uv run --offline --no-sync python scripts/catalogo_eventos_museos.py "${catalogo[1]}" data/catalogo_con_museos_reales.json --sin-eventos
+  catalogo=(--catalogo data/catalogo_con_museos_reales.json)
+  extras_museos=(--museos-real)
+  echo "ATENCIÓN: compra de entradas en la WEB REAL de museos (museosvalencia.omesa.es)."
 fi
 
 # Audio de las pruebas (con permiso de quien habla): PUENTEVOZ_GUARDAR_AUDIO=1. Nunca en modo privado.

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import threading
 from datetime import date, timedelta
 from pathlib import Path
@@ -221,3 +222,140 @@ def test_un_si_mal_oido_ante_el_resumen_vuelve_a_preguntar(clon):
     assert r.motivo == "confirmar_envio" and "¿Compro las entradas?" in r.texto
     assert not servidor.taquilla.compras  # sin un «sí» claro no se compra
     assert turno("Sí.").motivo == "entradas_compradas"
+
+
+def test_compra_completa_con_muletillas(clon):
+    """18/12, validador de museos: los «sí» con muletillas no se entendían (0 de 14)."""
+    servidor, navegador = clon
+    _, turno = dialogo(navegador)
+    turno("Eh, quiero entradas para el museo, ¿eh?", "solicitar_actividad")
+    assert turno("Mmm, sí, sí, ¿eh?", "aceptar_actividad").motivo == "confirmar_apertura"
+    assert "¿Cuántas entradas" in turno("Pues, sí, ¿eh?").texto
+    assert turno("A ver, dos entradas, o sea.").motivo == "pedir_dia_entradas"
+    assert turno("Eh, mañana, mañana...").motivo == "pedir_hora_entradas"
+    assert turno("Pues mira, a las once, ¿sabes?").estado.value == "espera_autorizacion_datos"
+    assert "correo" in turno("Bueno, pues sí, sí, o sea.").texto
+    assert turno("A ver, maria punto prueba arroba example punto com, ¿eh?").estado.value == "espera_confirmacion_dato"
+    assert turno("Eh... sí, es correcto, ¿eh?").motivo == "confirmar_declaracion"
+    assert turno("O sea, sí, lo he leído, ¿eh?").motivo == "confirmar_envio"
+    assert not servidor.taquilla.compras
+    assert turno("A ver, sí, ¿eh?").motivo == "entradas_compradas"
+    (compra,) = servidor.taquilla.compras.values()
+    assert compra.hora == "11:00" and compra.entradas == [("Individual", 2, 0.0)]
+
+
+@pytest.mark.parametrize("no_entendida", ["Patata frita azul.", "Sí, creo.", "Eh, sí, quiero ir, creo.", ""])
+def test_lo_no_entendido_ante_abrir_vuelve_a_preguntar(clon, no_entendida):
+    """18/12: tras no entender la respuesta a «¿Abro la página de compra?», el «Sí.» siguiente ya no abría."""
+    servidor, navegador = clon
+    _, turno = dialogo(navegador)
+    turno("quiero entradas para el museo", "solicitar_actividad")
+    assert turno("sí", "aceptar_actividad").motivo == "confirmar_apertura"
+    r = turno(no_entendida)
+    assert r.motivo == "confirmar_apertura" and "¿Quieres que abra la página de compra" in r.texto
+    assert "Dime sí o no" in r.texto and "¿Cuántas entradas" not in r.texto  # «creo» no basta para abrir
+    assert ("oído" if not no_entendida else "entendido") in r.texto
+    assert "¿Cuántas entradas" in turno("Sí.").texto
+
+
+@pytest.mark.parametrize("duda", ["Sí... bueno, no, mejor no la abras todavía.", "Pues, eh, no, ahora no, ¿eh?",
+                                  "Sí, sí... bueno, no, todavía no."])
+def test_una_duda_con_muletillas_no_abre(clon, duda):
+    servidor, navegador = clon
+    _, turno = dialogo(navegador)
+    turno("quiero entradas para el museo", "solicitar_actividad")
+    turno("sí", "aceptar_actividad")
+    assert "¿Cuántas entradas" not in turno(duda).texto
+    assert not servidor.taquilla.compras
+
+
+@pytest.mark.parametrize("si", ["Sí, quiero ir.", "Vale, quiero sacar la entrada.", "Eh, sí, quiero ir, ¿eh?"])
+def test_un_si_compuesto_abre_la_compra(clon, si):
+    _, navegador = clon
+    _, turno = dialogo(navegador)
+    turno("quiero entradas para el museo", "solicitar_actividad")
+    turno("sí", "aceptar_actividad")
+    assert "¿Cuántas entradas" in turno(si).texto
+
+
+def test_compra_completa_con_ok_y_vale(clon):
+    """«Ok», «Okey, vale», «Vale...» valen lo mismo que «Sí.» en cada pregunta, también al comprar."""
+    servidor, navegador = clon
+    _, turno = dialogo(navegador)
+    turno("quiero entradas para el museo", "solicitar_actividad")
+    assert turno("Vale...", "aceptar_actividad").motivo == "confirmar_apertura"
+    assert "¿Cuántas entradas" in turno("Okey, vale.").texto
+    turno("dos entradas")
+    turno("mañana")
+    assert turno("a las once").estado.value == "espera_autorizacion_datos"
+    assert "correo" in turno("Ok.").texto
+    turno("maria punto prueba arroba example punto com")
+    assert turno("Vale.").motivo == "confirmar_declaracion"
+    assert turno("Sí, claro.").motivo == "confirmar_envio"
+    assert not servidor.taquilla.compras
+    assert turno("Venga, vale.").motivo == "entradas_compradas"
+
+
+def test_ya_a_secas_no_compra(clon):
+    servidor, navegador = clon
+    _, turno = dialogo(navegador)
+    assert hasta_el_correo(turno, "dos entradas", "a las once").motivo == "confirmar_envio"
+    r = turno("Ya.")
+    assert r.motivo == "confirmar_envio" and not servidor.taquilla.compras  # «ya» puede ser «ya veo»
+    assert turno("Ya, vale.").motivo == "entradas_compradas"
+
+
+@pytest.mark.parametrize(("c", "nombre", "pedidos"), [
+    (93, "Ruta teatralizada por la muralla islámica (evento de prueba)",
+     "tu correo, tu nombre, tus apellidos, tu DNI y tu teléfono"),
+    (94, "Visita al taller de restauración del Museo de Bellas Artes (evento de prueba)",
+     "tu correo, tu nombre, tu código postal, tu localidad y tu teléfono"),
+    (12, "Museo de la Semana Santa Marinera", "tu correo"),
+])
+def test_el_permiso_nombra_todos_los_datos_que_se_piden(clon, c, nombre, pedidos):
+    """18/12: el permiso decía «la página pide tu correo» aunque luego pedía nombre, DNI y móvil."""
+    _, navegador = clon
+    _, turno = dialogo(navegador, Recomendador(c, nombre))
+    turno("quiero entradas", "solicitar_actividad")
+    turno("sí", "aceptar_actividad")
+    turno("sí")
+    turno("una entrada")
+    r = turno("mañana")
+    if r.motivo == "pedir_hora_entradas":
+        hora = re.search(r"\d{1,2}:\d{2}", r.texto)[0]
+        r = turno(f"a las {hora}")
+    assert r.estado.value == "espera_autorizacion_datos", r.texto
+    assert f"la página pide {pedidos}." in r.texto
+
+
+def test_un_dia_sin_visitas_se_dice_asi(clon):
+    """En la web real un día sin visitas (domingo 20/12/2026) sale con la tabla de horas vacía."""
+    from resolver_pagina.inscripcion import EstadoPortal
+
+    _, navegador = clon
+    s, turno = dialogo(navegador)
+    turno("quiero entradas para el museo", "solicitar_actividad")
+    turno("sí", "aceptar_actividad")
+    turno("sí")
+    assert turno("una entrada").motivo == "pedir_dia_entradas"
+    s.portal_servidor.elegir = lambda cantidades, dia: EstadoPortal("rechazada", errores=("Ese día no hay horarios.",))
+    r = turno("mañana")
+    assert r.motivo == "pedir_dia_entradas" and r.texto.startswith("Ese día no hay visitas.")
+
+
+def test_gmail_es_se_avisa_antes_de_confirmar(clon):
+    _, turno = dialogo(clon[1])
+    turno("quiero entradas para el museo", "solicitar_actividad")
+    turno("sí", "aceptar_actividad")
+    turno("sí")
+    turno("para mi mujer y para mí")
+    turno("mañana")
+    turno("a las once")
+    turno("sí")
+    r = turno("juan punto vila arroba gmail punto es")
+    assert r.estado.value == "espera_confirmacion_dato"
+    assert "gmail punto es" in r.texto and "punto com" in r.texto and "«juan.vila@gmail.com»" in r.texto
+    assert "arroba" in r.texto_voz
+    turno("sí")
+    r = turno("sí, lo he leído")
+    assert r.motivo == "confirmar_envio" and "2 entradas" in r.texto

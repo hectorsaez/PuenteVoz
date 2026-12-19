@@ -20,6 +20,7 @@ van a pedir, no solo el correo («permiso_sin_todos_los_datos»).
     uv run --offline --no-sync ... python scripts/validar_museos.py --particion desarrollo --salida data/museos-AAAAMMDD.jsonl
 """
 import argparse
+import importlib
 import inspect
 import json
 import re
@@ -36,7 +37,6 @@ import httpx
 import torch
 import uvicorn
 from api.app import crear_app
-from casos_museos import conversaciones
 from orquestador.adaptadores import Calibracion
 from orquestador.prototipo import crear_orquestador_prototipo
 from resolver_pagina.clon_museos import crear_servidor, fichas_eventos_prueba
@@ -181,6 +181,7 @@ def ejecutar(args):
     torch.set_num_threads(3)
     if args.pesos:
         usar_pesos(args.pesos)
+    conversaciones = importlib.import_module(args.casos).conversaciones
     filas = [c for c in conversaciones(args.particion) if not args.familias or c.familia in args.familias]
     if args.variantes:
         filas = [c for c in filas if int(c.id.split("-")[1]) < args.variantes]
@@ -293,6 +294,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--port", type=int, default=8791)
     p.add_argument("--puerto-clon", type=int, default=0)
+    p.add_argument("--casos", default="casos_museos",
+                   help="módulo de casos: casos_museos (validador, 200) o casos_estres (esfuerzo, 400)")
     p.add_argument("--particion", choices=["desarrollo", "reserva", "todas"], default="desarrollo")
     p.add_argument("--salida", type=Path, required=True)
     p.add_argument("--familias", nargs="*", default=None, help="solo estos recorridos (depuración)")
