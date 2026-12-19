@@ -21,13 +21,21 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 # Si quien llama ya eligió el modo (p. ej. iniciar_servidor.sh), prevalece sobre .env.
-modo_elegido="${PUENTEVOZ_MODO_PRIVADO-}"
+# Lo que se fija al lanzar (p. ej. scripts/probar_clon_museos.sh o museos_web_real.sh) manda sobre el .env.
+PRIORITARIAS=(PUENTEVOZ_MODO_PRIVADO PUENTEVOZ_CLON_MUSEOS PUENTEVOZ_MUSEOS_REAL PUENTEVOZ_INSCRIPCION PUENTEVOZ_RED
+              PUENTEVOZ_HOST PUENTEVOZ_INTERPRETE PUENTEVOZ_GUARDAR_AUDIO)
+declare -A elegidas=()
+for v in "${PRIORITARIAS[@]}"; do
+  [[ -n "${!v+x}" ]] && elegidas[$v]="${!v}"
+done
 if [[ -f .env ]]; then
   set -a
   source .env
   set +a
 fi
-[[ -n "$modo_elegido" ]] && PUENTEVOZ_MODO_PRIVADO="$modo_elegido"
+for v in "${!elegidas[@]}"; do
+  export "$v=${elegidas[$v]}"
+done
 
 if [[ -z "${PUENTEVOZ_TOKEN:-}" ]]; then
   echo "Configura PUENTEVOZ_TOKEN en .env o en el entorno para conectar Android." >&2
