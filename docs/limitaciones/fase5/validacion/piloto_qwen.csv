@@ -1,0 +1,24 @@
+id,campo,rotulo,esperado,admitido,actual,propuesta
+F001,f01,Nombre,nombre,True,nombre,nombre
+F001,f02,Apellidos,apellidos,True,apellidos,apellidos
+F001,f03,Correo electrónico,email,True,email,email
+F001,f06,Acepto el tratamiento de los datos para responder a mi petición,consentimiento_privacidad,False,,
+F002,f01,Nombre,nombre,True,nombre,nombre
+F002,f02,Teléfono,telefono,True,telefono,telefono
+F002,f03,He leído y acepto la política de privacidad,consentimiento_privacidad,False,,
+F003,f01,Nombre completo,nombre_completo,True,nombre_completo,nombre_completo
+F003,f02,Email,email,True,email,email
+F003,f04,Mensaje,observaciones,False,,
+F004,f01,Nombre de pila,nombre,True,,nombre
+F004,f06,Acepto la política de privacidad,consentimiento_privacidad,False,,
+F005,f01,Nombre y apellidos,nombre_completo,True,nombre_completo,nombre_completo
+F005,f02,Su correo,email,True,email,email
+F006,f03,Fecha en que nació,fecha_nacimiento,True,,fecha_nacimiento
+F007,f01,Identificación del viajero (DNI/NIE),dni,True,,
+F007,f02,Nombre completo del viajero,nombre_completo,True,,nombre_completo
+F007,f03,Plazas que desea reservar,numero_plazas,True,,
+F012,f06,Autorizo el tratamiento de datos personales,consentimiento_privacidad,False,,
+F024,f05,Autorizo el uso de datos para esta solicitud,consentimiento_privacidad,False,,
+F040,f01,Nombre y apellidos,nombre_completo,True,nombre_completo,nombre_completo
+F040,f05,Acepto tratamiento de datos para gestionar reserva,consentimiento_privacidad,False,,
+F040,f07,Acepto términos de asistencia,aceptar_condiciones,False,,
