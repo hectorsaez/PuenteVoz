@@ -35,8 +35,12 @@ NUMERO = re.compile(r"\b(?:\d+|(?:%s)(?: y (?:%s))?|%s|%s)\b" % (
     "|".join(DECENAS), "|".join(UNIDADES), "|".join(ESPECIALES), "|".join(UNIDADES)))
 # Una sola persona sin decir el número.
 UNA_PERSONA = re.compile(r"\b(?:solo (?:para )?(?:mi|yo)|para mi(?: sol[oa])?|yo sol[oa]|una sola|uno solo)\b")
-DOS_PERSONAS = re.compile(r"\bpara (?:mi|el|la) (?:marido|mujer|esposo|esposa|pareja|hermano|hermana|amigo|amiga)"
-                          r" y para mi\b|\bpara los dos\b|\bpara las dos\b")
+# «Para mi mujer y para mí», «para mí y mi marido», «mi hija y yo», «nosotros dos»: dos personas sin decir el
+# número. Se mira antes que UNA_PERSONA, que también encuentra «para mí».
+_ACOMPANANTE = (r"(?:mi|el|la) (?:marido|mujer|esposo|esposa|pareja|novio|novia|hermano|hermana|amigo|amiga|"
+                r"hijo|hija|nieto|nieta|madre|padre|vecino|vecina|cunado|cunada|companero|companera)")
+DOS_PERSONAS = re.compile(rf"\b(?:para )?{_ACOMPANANTE} y (?:para )?(?:mi|yo)\b|\b(?:para )?(?:mi|yo) y (?:para )?"
+                          rf"{_ACOMPANANTE}\b|\b(?:para )?(?:los|las|nosotros|nosotras) dos\b")
 JUBILADO = re.compile(r"\b(?:jubilad[oa]s?|pensionistas?|mayor(?:es)? de (?:65|sesenta y cinco)|tercera edad"
                       r"|personas? mayor(?:es)?|una? mayor|mayores)\b")
 # «tres adultos y una mayor», «dos generales, una reducida»: un trozo por tipo. «treinta y dos» o
@@ -111,7 +115,8 @@ def entender_cantidad(texto: str, tipos: list[dict[str, Any]]) -> dict[str, int]
     jubilado, edad ≥ 65, grupo); si no se dice, el tipo por defecto (el primero) o el de grupo si la
     cantidad no cabe en él. Varios tipos a la vez: «tres de adulto y una de persona mayor»."""
     trozos = [t for parte in re.split(r"[,;]", texto)  # la normalización quita las comas: se parte antes
-              for t in TROZOS.split(normalizar_respuesta(parte)) if numero(t) is not None or UNA_PERSONA.search(t)]
+              for t in TROZOS.split(normalizar_respuesta(parte))
+              if numero(t) is not None or UNA_PERSONA.search(t) or DOS_PERSONAS.search(t)]
     if len(trozos) > 1:
         juntas: dict[str, int] = {}
         for trozo in trozos:
@@ -132,7 +137,7 @@ def _cantidad_de_un_tipo(texto: str, tipos: list[dict[str, Any]]) -> dict[str, i
     if m := EDAD.search(n_texto):
         edad = numero(m[1])
         n_texto = EDAD.sub(" ", n_texto)
-    n = 1 if UNA_PERSONA.search(n_texto) else 2 if DOS_PERSONAS.search(n_texto) else None
+    n = 2 if DOS_PERSONAS.search(n_texto) else 1 if UNA_PERSONA.search(n_texto) else None
     sin_65 = re.sub(r"\b(?:65|sesenta y cinco)\b", " ", n_texto)
     if n is None:
         n = numero(sin_65)

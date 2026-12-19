@@ -298,17 +298,59 @@ def test_en_el_navegador_la_compra_del_evento_acaba_en_la_pasarela(monkeypatch):
             nav = p.chromium.launch()
             pagina = nav.new_page()
             pagina.goto(url + "/apps/tickets/tickets.php?c=90")
-            pagina.fill("#fecha", manana)
-            pagina.select_option("#cantidad-general", "2")
-            pagina.click("#siguiente")
-            pagina.click('.franja[data-hora="21:00"]')
-            pagina.click("#siguiente")
+            pagina.click("#gdpr-cookie-reject")  # el aviso de cookies tapa la página, como en la real
+            pagina.click("#desfecha")  # calendario: el día y «Ok»
+            pagina.locator(f'.daterangepicker td.available[data-fecha="{manana}"]').first.click()
+            pagina.click(".daterangepicker .applyBtn")
+            pagina.wait_for_selector("#s1")
+            pagina.click("#s1")  # la cantidad, en su lista
+            pagina.locator("#s1 + .dropdown-ticket div", has_text="2").first.click()
+            pagina.click("#tablaprecios thead")
+            pagina.click("#isig button")
+            pagina.click("#tcontenido tr:has(th:text-is('21:00')) td.verde")  # aparta las plazas
+            pagina.wait_for_selector("#tcontenido td.amarillo")
+            assert sum(n for *_, n, _ in servidor.taquillas[90].apartadas.values()) == 2
+            pagina.click("#isig button")
             pagina.fill("#email", "maria.prueba@example.invalid")
-            pagina.check("#proteccion")
-            pagina.click("#siguiente")
+            pagina.click("#isig button")  # sin la casilla: aviso, como la web
+            assert pagina.locator("#textogenerico").is_visible()
+            pagina.click("#cuadro-condiciones ins")  # la casilla está tapada por su cuadro (iCheck)
+            assert pagina.is_checked("#condiciones")
+            pagina.click("#isig button")
             pagina.wait_for_url("**/apps/tickets/pago/SIM*")
             assert "12.00 €" in pagina.content()
             nav.close()
     finally:
         servidor.shutdown()
         servidor.server_close()
+
+
+def test_tocar_una_hora_aparta_las_plazas_y_caducan_solas(clon):
+    url, servidor = clon
+    t = servidor.taquilla
+    dia = date(2026, 12, 17)
+    assert t.prerreservar("pagina-a", dia, "10:00", 48)
+    libres = lambda token=None: next(f["libres"] for f in t.franjas(dia, token) if f["hora"] == "10:00")
+    assert libres() == 2 and libres("pagina-a") == 50  # la propia página ve las suyas como libres
+    assert not t.prerreservar("pagina-b", dia, "10:00", 3)  # «Tope Alcanzado»
+    assert t.prerreservar("pagina-a", dia, "10:30", 48) and libres() == 50  # cambiar de hora suelta la anterior
+    _, _, cuerpo = leer(url + "/apps/tickets/api/prerreserva.php",
+                        {"c": 12, "fecha": "17/12/2026", "hora": "10:30", "total": 3, "token": "pagina-b"})
+    assert json.loads(cuerpo) == {"ok": 0}
+    compra, error = t.comprar(pedido(fecha="17/12/2026", hora="10:30", entradas={"individual": 2}, token="pagina-a"))
+    assert error is None and "pagina-a" not in t.apartadas  # al comprar, lo apartado pasa a vendido
+    t.reloj = lambda: AHORA + timedelta(minutes=16)
+    assert t.prerreservar("pagina-c", dia, "11:00", 50)
+    t.reloj = lambda: AHORA + timedelta(minutes=32)
+    assert next(f["libres"] for f in t.franjas(dia) if f["hora"] == "11:00") == 50  # sin comprar, caduca
+
+
+def test_la_pagina_de_compra_tiene_la_estructura_de_la_real(clon):
+    url, _ = clon
+    pagina = leer(url + "/apps/tickets/tickets.php?c=12")[2].decode()
+    for marca in ('id="desfecha"', 'id="formuprecio"', 'id="isig"', 'id="iant"', 'id="icen"', 'id="gdpr-cookie-message"',
+                  'id="email"', 'id="tipdoc"', 'id="dni"', 'id="codvia"', 'id="cp"', 'id="textolocalidad"',
+                  'id="textoprovincia"', 'id="movil"', 'id="codpais"', 'id="condiciones"', 'class="iCheck-helper"',
+                  'id="textoalerta"', 'id="textogenerico"'):
+        assert marca in pagina, marca
+    assert "<select" not in pagina.split('id="c2"')[0].split('id="c1"')[1]  # sin desplegables en el paso 1

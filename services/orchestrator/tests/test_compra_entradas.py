@@ -37,6 +37,13 @@ FRANJAS = ["10:00", "10:30", "11:00", "12:00", "13:00", "16:00", "17:30", "18:00
     ("Dos adultos y un jubilado.", TALLER, {"adulto": 2, "mayores": 1}),
     ("Treinta y dos.", MUSEO, {"grupos": 32}),  # «treinta y dos» no se parte
     ("Dos adultos y una persona mayor.", MUSEO, {"individual": 3}),  # sin entrada de mayores: se suman
+    # Dos personas sin decir el número: «para mí» no debe contar solo una.
+    ("Para mi mujer y para mí.", MUSEO, {"individual": 2}),
+    ("Para mí y para mi marido.", MUSEO, {"individual": 2}),
+    ("Mi hija y yo.", MUSEO, {"individual": 2}),
+    ("Para nosotros dos.", MUSEO, {"individual": 2}),
+    ("Para mi mujer y para mí, y un amigo.", MUSEO, {"individual": 3}),
+    ("Para mí sola.", MUSEO, {"individual": 1}),
 ])
 def test_entender_cantidad(texto, tipos, esperado):
     assert entender_cantidad(texto, tipos) == esperado

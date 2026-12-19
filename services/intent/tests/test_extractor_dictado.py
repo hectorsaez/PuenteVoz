@@ -157,3 +157,32 @@ def test_nuextract_resuelve_y_valida_campos_fuera_del_banco(campo, dicho, salida
     resultado = ExtractorDictado(inferir).extraer(dicho, "proporcionar_dato", campo_esperado=campo)
     inferir.assert_called_once_with(dicho, campo)
     assert resultado.datos.get(campo) == valor
+
+
+@pytest.mark.parametrize(("dicho", "cp"), [
+    ("cuarenta y seis mil diez", "46010"),  # validador de museos, 18/12
+    ("cuarenta y seis mil ciento veinte", "46120"),
+    ("mi código postal es tres mil uno", "03001"),
+    ("cuarenta y seis cero diez", "46010"),  # por grupos, como antes
+])
+def test_codigo_postal_dicho_como_numero(dicho, cp):
+    assert valor("codigo_postal", dicho) == cp
+
+
+@pytest.mark.parametrize("dicho", ["cuarenta y seis mil mil", "noventa mil", "cuarenta y seis mil dos mil"])
+def test_codigo_postal_con_mil_imposible(dicho):
+    assert valor("codigo_postal", dicho) is None
+
+
+@pytest.mark.parametrize("dicho", [
+    "uno dos tres cuatro cinco seis ocho nueve uve doble",  # como se dice en España (validador, 18/12)
+    "doce, treinta y cuatro, cincuenta y seis, ochenta y nueve, uve doble",
+    "uno dos tres cuatro cinco seis ocho nueve doble uve",
+    "uno dos tres cuatro cinco seis ocho nueve ve doble",
+])
+def test_dni_con_uve_doble(dicho):
+    assert valor("dni", dicho) == "12345689W"
+
+
+def test_una_uve_sola_no_es_uve_doble():
+    assert valor("dni", "uno dos tres cuatro cinco seis ocho nueve uve") is None
