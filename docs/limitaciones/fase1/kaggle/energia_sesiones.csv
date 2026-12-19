@@ -1,0 +1,19 @@
+prueba,rep,caso,segundos,cobertura_original_pct,J_original,J_interpolada,texto
+voz_small,0,0,1.3176,90.6,38.927,42.202,Quiero ir al circo Wonderland en Valencia.
+voz_small,1,1,0.8423,90.56,23.727,27.67,Quiero hacer yoga.
+voz_small,2,0,1.2962,91.35,37.443,42.238,Quiero ir al circo Wonderland en Valencia.
+voz_small,3,1,0.7952,81.25,25.884,30.045,Quiero hacer yoga.
+voz_small,4,0,1.3417,97.26,42.057,43.041,Quiero ir al circo Wonderland en Valencia.
+voz_small,5,1,0.8258,78.77,23.966,28.543,Quiero hacer yoga.
+voz_small_qwen,0,0,1.3982,93.33,42.24,45.148,Quiero ir al circo de Bonderland en Valencia.
+voz_small_qwen,1,1,0.8434,77.3,20.698,28.715,Quiero hacer yoga.
+voz_small_qwen,2,0,1.3199,98.48,39.938,41.045,Quiero ir al circo de Bonderland en Valencia.
+voz_small_qwen,3,1,0.8037,80.5,20.016,28.337,Quiero hacer yoga.
+voz_small_qwen,4,0,1.3658,95.06,43.379,45.268,Quiero ir al circo de Bonderland en Valencia.
+voz_small_qwen,5,1,0.7934,81.52,24.118,28.467,Quiero hacer yoga.
+voz_turbo_qwen,0,0,1.9278,95.38,73.39,79.546,Quiero ir al Circo Wunderland en València.
+voz_turbo_qwen,1,1,1.2321,97.25,53.495,56.33,Quiero hacer yoga.
+voz_turbo_qwen,2,0,1.8515,93.58,73.039,84.1,Quiero ir al Circo Wunderland en València.
+voz_turbo_qwen,3,1,1.2136,88.84,51.03,58.379,Quiero hacer yoga.
+voz_turbo_qwen,4,0,1.8661,92.75,72.144,77.882,Quiero ir al Circo Wunderland en València.
+voz_turbo_qwen,5,1,1.1124,88.25,49.951,54.544,Quiero hacer yoga.

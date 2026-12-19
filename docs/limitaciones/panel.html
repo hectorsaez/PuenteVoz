@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PuenteVoz · Laboratorio de escalabilidad</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:4vw 5vw;max-width:1280px;font:17px/1.48 -apple-system,BlinkMacSystemFont,Arial,sans-serif;color:#14294a;background:#f4f7fc}h1,h2,p{margin:0 0 14px}h1{font-size:clamp(28px,4.6vw,60px);letter-spacing:-.045em;line-height:1.04}h2{font-size:23px;letter-spacing:-.02em}header{margin-bottom:26px}section{border:1px solid #d6dfed;border-radius:20px;padding:24px;background:white;margin:18px 0}article{min-width:0}small,.tag{font-size:14px;color:#415574}.tag{display:block;color:#164bc8;font-weight:700;letter-spacing:1.7px;margin-bottom:12px}strong{color:#1249c2}.grid{display:grid;grid-template-columns:1fr 1fr;gap:32px}.row{display:grid;grid-template-columns:46px 1fr 76px;gap:12px;align-items:center;font-size:15px;margin:9px 0;font-variant-numeric:tabular-nums}.row b{text-align:right}.bar{height:16px;background:#edf2fa;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:#184bc3}.bar i.slow{background:#b24420}label{display:block;margin:10px 0 4px}input{width:100%;accent-color:#184bc3}output{float:right;color:#1146ad;font-weight:700}.big{font-size:36px;font-weight:700;letter-spacing:-1px}hr{border:none;border-top:1px solid #d6dfed;margin:20px 0}a{color:#164bc8}footer{font-size:14px}@media(max-width:740px){.grid{grid-template-columns:1fr}section{padding:16px}body{font-size:16px}}@media print{section{break-inside:avoid}body{padding:0}*{print-color-adjust:exact}}
+</style>
+<header><span class="tag">PUENTEVOZ &nbsp; / &nbsp; LABORATORIO &nbsp; · &nbsp; 18 DIC 2026</span><h1>¿Cuánto espera quien pregunta?</h1><p>MacBook Air M1 · 8 GB · CPU · API en memoria · dos guiones de dos turnos · sin Qwen ni red.</p></header>
+<section><span class="tag">01 &nbsp; MEDICIÓN LOCAL</span><div class="grid">
+<article><h2>Texto de entrada y salida</h2><p>Clientes simultáneos y p95 por turno</p><div id="texto"></div><small>752 sesiones, cuatro ráfagas por nivel. Las 752 cumplieron las comprobaciones del guion.</small></article>
+<article><h2>Voz con transcripción en serie</h2><p>Clientes simultáneos y p95 por turno</p><div id="serie"></div><small>30 sesiones, dos ráfagas por nivel. Whisper Base y Piper. El reloj se detiene al recibir el audio, antes de reproducirlo.</small><hr><strong>0 de 30 guiones completados correctamente.</strong> La transcripción de las cuatro frases sintéticas falló en puntos decisivos.</article>
+</div><hr><small>Ambas gráficas usan la misma escala de 0 a 6 s. En naranja, p95 superior al objetivo exploratorio de 3 s. Las muestras pequeñas son orientativas. La entrada de voz también cambia lo que entiende y responde el sistema.</small></section>
+<section><span class="tag">02 &nbsp; CONTROL DE CONCURRENCIA</span><h2>Esperar turno evitó excepciones en esta prueba</h2>
+<div class="grid"><article><div class="big" style="color:#b24420">28 / 28</div>Sesiones con excepción al compartir Whisper Base entre 2, 4 u 8 clientes.</article><article><div class="big" style="color:#076858">0 / 28</div>Sesiones con excepción al procesar un audio cada vez con la misma carga.</article></div><hr>
+La cola se probó solo en el laboratorio. El reconocimiento incorrecto de «Wonderland» persistió. <hr><strong>¿Qué pasó al cambiar de modelo?</strong> Con uno y dos clientes, Whisper Small resolvió 6 de 6 repeticiones frente a 0 de 6 con Base. Con dos clientes, el p95 pasó de 1,38 a 3,35 s. Son dos guiones sintéticos repetidos, sin validación con usuarios.</section>
+<section><span class="tag">03 &nbsp; SIMULACIÓN · NO MEDIDA EN GALAXY</span><h2>¿Y si el móvil leyera las respuestas?</h2>
+<div class="grid"><article>
+<label for="u">Usuarios activos <output id="ou"></output></label><input id="u" type="range" min="10" max="5000" step="10" value="100">
+<label for="r">Turnos por persona y minuto <output id="or"></output></label><input id="r" type="range" min="1" max="6" value="2">
+<label for="f">Respuestas leídas en el móvil <output id="of"></output></label><input id="f" type="range" min="0" max="100" step="5" value="50">
+</article><article><small>Síntesis remotas por minuto</small><br>Centralizada<div class="big" id="a"></div><div class="bar"><i style="width:100%"></i></div>Híbrida<div class="big" id="b"></div><div class="bar"><i id="fill" style="background:#08775e"></i></div></article></div><hr>
+<p id="exp"></p><small>Una lectura por turno. La fracción local ya descuenta los intentos fallidos. No estima el ahorro total, la batería, los servidores necesarios ni el rendimiento de una marca.</small></section>
+<footer>Datos de laboratorio en <a href="resumen.csv">resumen.csv</a> · <a href="README.md">Método y límites</a> · <a href="samsung-accesibilidad.md">Precedentes y fuentes</a></footer>
+<script>
+const el=id=>document.getElementById(id);
+const series={texto:[[1,67.24],[2,103.2],[5,238.48],[10,499.05],[20,1038.13],[50,2632.95],[100,5080.69]],serie:[[1,773.67],[2,1379.44],[4,2515.79],[8,5238.56]]};
+for (const [id,points] of Object.entries(series)){
+ el(id).innerHTML=points.map(([n,v])=>'<div class="row"><span>'+n+'</span><div class="bar"><i class="'+(v>3000?'slow':'')+'" style="width:'+v/60+'%"></i></div><b>'+(v/1000).toFixed(2).replace('.',',')+' s</b></div>').join('');
+}
+function update(){
+ const u=+el('u').value,r=+el('r').value,f=+el('f').value;
+ const all=u*r,local=all*f/100;
+ for(const [key,val] of Object.entries({ou:u,or:r,of:f+' %',a:all,b:all-local}))el(key).textContent=val.toLocaleString('es-ES');
+ el('fill').style.width=(100-f)+'%';
+ el('exp').textContent='El móvil asumiría '+local.toLocaleString('es-ES')+' lecturas por minuto. El servidor seguiría procesando '+all.toLocaleString('es-ES')+' turnos de diálogo.';
+}
+for(const id of ['u','r','f'])el(id).oninput=update;
+update();
+</script></html>

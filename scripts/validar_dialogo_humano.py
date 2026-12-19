@@ -80,22 +80,29 @@ def ejecutar(args):
     localizador = g.localizador = PortalSimulado()
     token = secrets.token_urlsafe(24)
     app = crear_app(lambda b: b.decode(), g, token=token)
-    s = socket.socket(); s.bind(("127.0.0.1",args.port)); s.listen()
-    servidor = uvicorn.Server(uvicorn.Config(app,log_level="error",access_log=False))
-    h = threading.Thread(target=servidor.run,kwargs={"sockets":[s]},daemon=True); h.start()
+    interno = getattr(args, "interno", False)
+    if not interno:
+        s = socket.socket(); s.bind(("127.0.0.1",args.port)); s.listen()
+        servidor = uvicorn.Server(uvicorn.Config(app,log_level="error",access_log=False))
+        h = threading.Thread(target=servidor.run,kwargs={"sockets":[s]},daemon=True); h.start()
     ci, objetivos, estilo = Counter(), Counter(), Counter()
     try:
-        espera=time.monotonic()+12
-        while not servidor.started:
-            assert time.monotonic()<espera
-            time.sleep(.04)
-        with args.salida.open("x",encoding="utf-8") as informe, httpx.Client(
-            base_url=f"http://127.0.0.1:{args.port}",headers={"Authorization":"Bearer "+token},timeout=40,trust_env=False
-        ) as c:
+        headers = {"Authorization": "Bearer " + token}
+        if interno:
+            from fastapi.testclient import TestClient
+            cliente = TestClient(app, headers=headers)
+        else:
+            espera=time.monotonic()+12
+            while not servidor.started:
+                assert time.monotonic()<espera
+                time.sleep(.04)
+            cliente = httpx.Client(base_url=f"http://127.0.0.1:{args.port}",headers=headers,timeout=40,trust_env=False)
+        with args.salida.open("x",encoding="utf-8") as informe, cliente as c:
             assert c.get("/api/salud").raise_for_status().json()["ok"]
             filas=list(mensajes(args.particion))
             assert len(filas)=={"desarrollo":800,"reserva":200,"todas":1000}[args.particion]
-            print(f"Puerto {args.port}: {len(filas)} conversaciones en {args.particion}",flush=True)
+            canal = "ASGI interno" if interno else f"Puerto {args.port}"
+            print(f"{canal}: {len(filas)} conversaciones en {args.particion}",flush=True)
             for caso,familia,pasos in filas:
                 sid=c.post("/api/sesiones").raise_for_status().json()["sesion_id"]
                 ruta=f"/api/sesiones/{sid}"
@@ -161,9 +168,10 @@ def ejecutar(args):
             args.salida.with_suffix(".resumen.json").write_text(json.dumps(resumen,ensure_ascii=False,indent=2)+"\n")
             print(json.dumps(resumen,ensure_ascii=False),flush=True)
     finally:
-        servidor.should_exit=True
-        h.join(timeout=8)
-        s.close()
+        if not interno:
+            servidor.should_exit=True
+            h.join(timeout=8)
+            s.close()
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__); p.add_argument("--port",type=int,default=8790)
@@ -171,4 +179,5 @@ if __name__=="__main__":
     p.add_argument("--salida",type=Path,required=True)
     p.add_argument("--hoy",type=date.fromisoformat,default=None,help="fecha del catálogo, p. ej. 2026-12-17")
     p.add_argument("--pesos",type=Path,default=None,help="carpeta con otros pesos de las cabezas sobre BETO")
+    p.add_argument("--interno",action="store_true",help="Ejecutar en memoria con TestClient, sin abrir un puerto")
     ejecutar(p.parse_args())

@@ -1,0 +1,23 @@
+# Ejecutar en una celda NUEVA de la sesión original. No repetir las pruebas largas.
+import subprocess, sys
+codigo = """
+import asyncio,json,sys
+from pathlib import Path
+from concurrencia_gpu import backend
+async def check():
+    cfg=json.loads(Path(sys.argv[1]).read_text())
+    create,turn,close,finish,_,_=backend(cfg)
+    try:
+        for i in [0,1]:
+            sid=await create()
+            try:
+                for j in [0,1]:
+                    r=await turn(sid,i,j,False,False)
+                    print(json.dumps(r,ensure_ascii=False),flush=True)
+            finally: await close(sid)
+    finally: await finish()
+asyncio.run(check())
+"""
+r=subprocess.run([sys.executable,'-c',codigo,str(OUT/'config.json')],cwd=ROOT,env=dict(env,CUDA_VISIBLE_DEVICES=cfg['devices'][0]),capture_output=True,text=True)
+print(r.stdout)
+if r.returncode:print(r.stderr[-1300:])

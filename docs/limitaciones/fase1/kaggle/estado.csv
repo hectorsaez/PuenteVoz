@@ -1,0 +1,11 @@
+prueba,gpu,estado
+piper,0,OK
+qwen,0,OK
+beto,0,OK
+e5,0,OK
+turbo,1,OK
+small,1,OK
+base,1,OK
+voz_small,0,OK
+voz_small_qwen,0,OK
+voz_turbo_qwen,0,OK

@@ -1,0 +1,9 @@
+prueba,VRAM_total_MiB,VRAM_PID_MiB,temperatura_C,fase,n,p50_ms,p95_ms,RAM_MiB,VRAM_torch_MiB,salida
+piper,448.3125,,49,inferencia,20,134.51,144.03,771.4,,
+qwen,2153.1875,1702.0,69,inferencia,20,1931.04,1999.22,4044.3,1509.2,"Interpretacion(tipo='pedir_actividad', actividad='Yoga', lugar='', detalle='', aceptacion_clara=False)"
+qwen,2153.1875,1702.0,69,dictado,20,1313.85,1340.22,4044.3,1245.7,"{""codigo_postal"": ""46010""}"
+beto,1055.1875,604.0,67,inferencia,20,8.16,8.84,1349.8,429.8,
+e5,1063.1875,612.0,64,inferencia,20,9.68,11.87,1896.3,458.2,
+turbo,2389.1875,1938.0,60,inferencia,20,244.55,255.61,5265.1,1660.5,Quiero ir al Circo Wunderland en València.
+small,1223.1875,772.0,59,inferencia,20,273.73,292.2,2021.4,620.2,Quiero ir al circo de Bonderland en Valencia.
+base,849.1875,398.0,58,inferencia,20,160.58,168.73,1565.7,239.7,Quiero ir al Fírculo con derlanda en Valencia.

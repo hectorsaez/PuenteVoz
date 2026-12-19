@@ -1,0 +1,19 @@
+{"params": {"modo": "perfil", "niveles": "1,2,4,8", "repeticiones": 10, "whisper": "base", "hilos": 1, "cuda": false, "pausa": 0, "rondas": 1, "serie": false}, "commit": "8ac92d58a97b41dbbba80b92b63cee4f3a834f59", "so": "macOS-27.2.1-arm64-arm-64bit", "python": "3.12.16", "rss_mib": 36.0}
+{"versiones": {"torch": "2.15.0", "transformers": "5.27.1", "sentence-transformers": "6.3.0", "fastapi": "0.165.2", "httpx": "0.29.0", "psutil": "7.2.2"}}
+{"componente": "Cargar Piper", "antes_mib": 170.3, "despues_mib": 254.2, "ms": [786.0], "p50": 786.0, "p95": 786.0, "cpu_s": 0.425, "pico_cuda_mib": null}
+{"componente": "Piper inicial", "antes_mib": 294.9, "despues_mib": 297.0, "ms": [100.93], "p50": 100.93, "p95": 100.93, "cpu_s": 0.387, "pico_cuda_mib": null}
+{"componente": "Piper", "antes_mib": 297.0, "despues_mib": 295.3, "ms": [96.27, 93.87, 95.62, 102.57, 94.42, 94.87, 119.19, 122.92, 138.34, 131.43], "p50": 96.27, "p95": 138.34, "cpu_s": 4.042, "pico_cuda_mib": null}
+{"componente": "Cargar Whisper", "antes_mib": 295.4, "despues_mib": 448.0, "ms": [2355.64], "p50": 2355.64, "p95": 2355.64, "cpu_s": 1.308, "pico_cuda_mib": null}
+{"componente": "Whisper inicial", "antes_mib": 449.0, "despues_mib": 510.6, "ms": [2197.09], "p50": 2197.09, "p95": 2197.09, "cpu_s": 1.345, "pico_cuda_mib": null}
+{"componente": "Whisper", "antes_mib": 510.7, "despues_mib": 474.4, "ms": [914.55, 614.29, 605.08, 646.08, 586.86, 595.96, 1202.65, 988.3, 892.55, 746.43], "p50": 646.08, "p95": 1202.65, "cpu_s": 7.022, "pico_cuda_mib": null}
+{"transcripcion": "Quiero ir al Fíjco, Wondarlán en Valencia."}
+{"componente": "Cargar BETO", "antes_mib": 671.4, "despues_mib": 685.1, "ms": [159.8], "p50": 159.8, "p95": 159.8, "cpu_s": 0.135, "pico_cuda_mib": null}
+{"componente": "BETO inicial", "antes_mib": 685.1, "despues_mib": 984.5, "ms": [1550.49], "p50": 1550.49, "p95": 1550.49, "cpu_s": 0.17, "pico_cuda_mib": null}
+{"componente": "BETO", "antes_mib": 984.5, "despues_mib": 954.2, "ms": [29.58, 27.3, 26.74, 27.62, 27.43, 27.61, 27.42, 27.95, 28.49, 27.14], "p50": 27.43, "p95": 29.58, "cpu_s": 0.277, "pico_cuda_mib": null}
+{"componente": "Cargar E5", "antes_mib": 954.0, "despues_mib": 1149.9, "ms": [1201.46], "p50": 1201.46, "p95": 1201.46, "cpu_s": 1.154, "pico_cuda_mib": null}
+{"componente": "E5 consulta inicial", "antes_mib": 1149.9, "despues_mib": 1231.3, "ms": [375.18], "p50": 375.18, "p95": 375.18, "cpu_s": 0.044, "pico_cuda_mib": null}
+{"componente": "E5 consulta", "antes_mib": 1231.3, "despues_mib": 1218.1, "ms": [10.05, 9.95, 9.71, 9.82, 9.93, 9.89, 12.13, 9.65, 10.32, 8.87], "p50": 9.89, "p95": 12.13, "cpu_s": 0.1, "pico_cuda_mib": null}
+{"componente": "Reglas inicial", "antes_mib": 1218.2, "despues_mib": 1218.2, "ms": [0.16], "p50": 0.16, "p95": 0.16, "cpu_s": 0.0, "pico_cuda_mib": null}
+{"componente": "Reglas", "antes_mib": 1218.2, "despues_mib": 1218.2, "ms": [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01], "p50": 0.01, "p95": 0.01, "cpu_s": 0.0, "pico_cuda_mib": null}
+{"valor": "46010"}
+{"pico_rss_mib": 1231.3}

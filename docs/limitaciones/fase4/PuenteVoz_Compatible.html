@@ -1,0 +1,69 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PuenteVoz · Del formulario a la conversación</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5fa;color:#132745;font:17px/1.48 system-ui}main{max-width:1080px;padding:4vw 5%;margin:auto}header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{font-weight:750;color:#164ba5}small,footer{font-size:14px;color:#516581}nav{justify-content:start}button,select,input{font:inherit;border:1px solid #aebcd1;border-radius:10px;padding:10px;background:white;color:inherit;max-width:100%}button{cursor:pointer}button[aria-pressed=true]{background:#1947a0;color:white;border-color:#1947a0}h1{font-size:clamp(28px,4vw,47px);letter-spacing:-.04em;line-height:1.13;margin:30px 0 16px}h2{font-size:20px;margin-top:0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:20px 0}article{padding:24px;border-radius:18px;background:white}article.dark{background:#102a51;color:white}.dark small{color:#c7d7f0}label{display:block;margin:12px 0}input,select{display:block;margin-top:5px;width:100%}input:disabled{opacity:1;color:#3e5069;background:#f4f7fc}strong{font-size:27px;line-height:1.3;display:block;margin:12px 0}#estado,output{color:#8ce8ce;font-weight:700}output{font-size:30px}footer{margin-top:24px;border-top:1px solid #cbd6e3;padding-top:14px}.line{margin:10px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}details{margin-top:15px}summary{cursor:pointer;font-weight:600}li{margin:8px 0}@media(max-width:680px){.grid{grid-template-columns:1fr}article{padding:18px}}
+</style>
+<main><header>PuenteVoz <small>Demostración local · Datos ficticios</small></header>
+<h1>¿Qué necesita saber el asistente?</h1>
+<nav><button id="a" aria-pressed="true">Inscripción por voz</button><button id="b" aria-pressed="false">Valor para la entidad</button></nav>
+<section id="demo">
+<p>Elige una versión del mismo taller para ver qué puede preguntar el asistente antes de preparar el borrador.</p>
+<label>Información que entrega el portal<select id="caso"><option>1 · Formulario con una fecha ambigua</option><option>2 · Formulario con campos identificados</option><option>3 · El portal cambia un requisito</option><option>4 · Se exige un justificante bancario</option></select></label>
+<div class="grid"><article><h2>Taller de pintura · Portal de prueba</h2><div id="formulario"></div><small>* Campo obligatorio. Los controles son ilustrativos.</small></article>
+<article class="dark" aria-live="polite"><small>Respuesta propuesta de PuenteVoz</small><strong id="respuesta"></strong><p id="estado"></p><p id="motivo"></p></article></div>
+<details><summary>Ver los metadatos declarados por la entidad</summary><pre id="ficha"></pre></details>
+<footer>El ejemplo compara reglas deterministas. No ejecuta un modelo de voz ni introduce datos. La entidad seguiría controlando la revisión y el envío. El formato es una propuesta propia.</footer></section>
+<section id="negocio" hidden>
+<p>¿Cuántas consultas deben evitarse para cubrir el coste del piloto? Modifica los supuestos mensuales. Las cifras iniciales son ejemplos inventados para explorar escenarios.</p>
+<div class="grid"><article><h2>Datos de la entidad</h2>
+<label>Gestiones iniciadas al mes<input type="number" min="0" id="vol" value="1000"></label>
+<label>Contactos de ayuda por cada 100 gestiones, antes<input type="number" min="0" id="antes" value="30"></label>
+<label>Contactos por cada 100 gestiones, con voz<input type="number" min="0" id="despues" value="20"></label>
+<label>Minutos por contacto<input type="number" min="0" id="min" value="8"></label>
+<label>Coste por hora de atención (€)<input type="number" min="0" id="hora" value="24"></label>
+<label>Coste mensual total del piloto (€)<input type="number" min="0" id="cuota" value="250"></label>
+<small>Incluye licencia, soporte, operación e integración prorrateada, sin contar dos veces el mismo gasto.</small></article>
+<article class="dark" aria-live="polite"><h2>Balance mensual ilustrativo</h2><div id="saldo"></div><p>El tiempo liberado puede dedicarse a casos complejos. El gasto en nóminas podría mantenerse.</p><small>Supone que ambos canales atienden el mismo volumen y que la duración media de los contactos permanece estable. Comprueba también abandonos, errores y satisfacción.</small></article></div></section></main>
+<script>
+const el=id=>document.getElementById(id);
+function pagina(d){el('demo').hidden=!d;el('negocio').hidden=d;el('a').setAttribute('aria-pressed',String(d));el('b').setAttribute('aria-pressed',String(!d))}
+el('a').onclick=()=>pagina(true);el('b').onclick=()=>pagina(false);
+const tipos={fecha_actividad:['date','Fecha de la actividad','¿Qué día quieres asistir al taller?'],fecha_nacimiento:['date','Fecha de nacimiento','¿Cuál es tu fecha de nacimiento?'],telefono:['tel','Teléfono','¿Qué teléfono quieres indicar?']};
+function evaluar(f,m){
+ if(!m)return ['Necesito aclarar a qué se refiere la fecha.','Falta información','Ofrecer ayuda de la entidad sin adivinar ni pedir la fecha de nacimiento.'];
+ const stop=['El formulario ha cambiado. Vamos a revisarlo.','Borrador detenido','Hay una diferencia entre la página y la ficha aprobada.'];
+ if(m.version!==1||m.formulario!=='taller' || m.campos.length!==f.length || new Set(f.map(x=>x.id)).size!==f.length || new Set(m.campos.map(x=>x.id)).size!==f.length)return stop;
+ const preguntas=[];
+ for(const c of f){
+  const a=m.campos.find(t=>t.id===c.id);
+  if(!a||a.obligatorio!==c.obligatorio||a.tipo!==c.tipo)return stop;
+  if(!c.obligatorio)continue;
+  if(c.tipo==='file')return ['El portal exige un documento. Te puedo indicar dónde entregarlo.','Derivación al portal','PuenteVoz no solicita ni almacena el justificante.'];
+  const t=Object.hasOwn(tipos,a.dato)?tipos[a.dato]:null;
+  if(!t||t[0]!==c.tipo||t[1]!==c.etiqueta)return stop;
+  preguntas.push(t[2]);
+ }
+ return [preguntas[0]||'Revisa el borrador.','Se puede continuar','La fecha de nacimiento y el teléfono son opcionales. Se omiten. El envío sigue en manos del usuario.'];
+}
+function render(){
+ const i=el('caso').selectedIndex;
+ const f=[{id:'d1',etiqueta:i?'Fecha de la actividad':'Fecha',tipo:'date',obligatorio:true},{id:'d2',etiqueta:'Fecha de nacimiento',tipo:'date',obligatorio:false},{id:'t1',etiqueta:'Teléfono',tipo:'tel',obligatorio:false}];
+ if(i===3)f.push({id:'j1',etiqueta:'Justificante bancario',tipo:'file',obligatorio:true});
+ const m=i?{"version": 1, "formulario": "taller", "campos": [{"id": "d1", "tipo": "date", "obligatorio": true, "dato": "fecha_actividad"}, {"id": "d2", "tipo": "date", "obligatorio": false, "dato": "fecha_nacimiento"}, {"id": "t1", "tipo": "tel", "obligatorio": false, "dato": "telefono"}]}:null;
+ if(i===3)m.campos.push({id:'j1',tipo:'file',obligatorio:true,dato:'excluido'});
+ if(i===2)f[2].obligatorio=true;
+ el('formulario').innerHTML=f.map(c=>'<label>'+c.etiqueta+(c.obligatorio?' *':'')+'<input disabled type="'+c.tipo+'"></label>').join('');
+ const r=evaluar(f,m);
+ ['respuesta','estado','motivo'].forEach((k,j)=>el(k).textContent=r[j]);
+ el('ficha').textContent=m?JSON.stringify(m,null,2):'Sin ficha de integración.';
+}
+function balance(){
+ const ids=['vol','antes','despues','min','hora','cuota'];
+ const v=ids.map(k=>el(k).valueAsNumber);
+ if(v.some(x=>!Number.isFinite(x)||x<0)){el('saldo').textContent='Introduce valores válidos y no negativos.';return}
+ const [n,a,b,t,h,c]=v,delta=n*(a-b)/100,valor=t*h/60;
+ const fmt=x=>x.toLocaleString('es-ES',{maximumFractionDigits:2});
+ el('saldo').innerHTML='<small>Valor del tiempo liberado menos el coste</small><br><output>'+fmt(delta*valor-c)+' €</output><p>Contactos evitados · '+fmt(delta)+'</p><p>Horas liberadas · '+fmt(delta*t/60)+'</p><p>Valor del tiempo · '+fmt(delta*valor)+' €</p><p>Coste del piloto · '+fmt(c)+' €</p><strong>'+(c===0?'Sin coste de piloto':valor>0?fmt(Math.ceil(c/valor))+' contactos a evitar para cubrir el coste':'No se cubre el coste con atención ahorrada')+'</strong>';
+}
+el('caso').onchange=render;el('negocio').oninput=balance;render();balance();
+</script></html>

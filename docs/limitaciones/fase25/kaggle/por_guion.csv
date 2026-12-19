@@ -1,0 +1,10 @@
+modo,guion,sesiones,turnos,correctos,en_plazo,plazo_pct,p95_ms,qwen
+etapas,circo,432,864,0,0,0.0,4598.7,432
+etapas,yoga,432,864,864,528,61.11,3854.6,0
+etapas,ambigua,96,96,96,0,0.0,5229.4,96
+serie,circo,432,864,0,0,0.0,5892.6,432
+serie,yoga,432,864,864,414,47.92,5115.8,0
+serie,ambigua,96,96,96,0,0.0,6658.2,96
+texto,circo,432,864,0,0,0.0,3257.1,432
+texto,yoga,432,864,864,777,89.93,2509.0,0
+texto,ambigua,96,96,96,0,0.0,4349.5,96

@@ -1,0 +1,44 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PuenteVoz · ¿Qué debe preguntar el asistente?</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5fb;color:#102852;font:clamp(16px,1.6vw,21px)/1.45 system-ui}main{max-width:1180px;margin:auto;padding:4vh 5%}header,nav{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}header{color:#1451ac;font-weight:800}small,footer{font-size:.77em;color:#465b7b}nav{justify-content:start;margin:28px 0}button,select{border:1px solid #b1c2df;border-radius:12px;background:white;color:inherit;padding:12px;font:inherit;cursor:pointer;max-width:100%}button[aria-pressed=true]{background:#1246a4;color:white}h1{font-size:clamp(29px,4.2vw,55px);line-height:1.08;letter-spacing:-.04em;margin:24px 0}h2{font-size:1.1em;margin:0}article{background:white;border-radius:20px;padding:24px}strong{font-size:clamp(40px,6vw,78px);display:block;letter-spacing:-.05em;line-height:1.25}b{color:#1451ac}.cols{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:20px 0}p{margin:14px 0}.rail{background:#e5ebf5;height:22px;border-radius:8px;overflow:hidden;margin:16px 0}.rail i{background:#1855ba;display:block;height:100%}.dots{display:grid;grid-template-columns:repeat(20,1fr);gap:4px;margin:14px 0}.dots i{aspect-ratio:1;border-radius:20%;background:#e2e8f4}.dots .yes{background:#007963}aside{background:#102852;color:white;border-radius:18px;padding:20px;margin:20px 0}footer{margin-top:24px}aside b{color:#83f3ce}.tag{color:#00765e;font-weight:700}.field{background:#f3f6fa;padding:14px;border:1px solid #d5dfec;border-radius:10px;margin:12px 0}.red{color:#a53624}pre{white-space:pre-wrap;font-size:15px;overflow-wrap:anywhere}select{width:100%}summary{cursor:pointer} @media(max-width:680px){.cols{grid-template-columns:1fr}nav button{font-size:14px;padding:8px}article{padding:18px}}
+</style>
+<main><header>PuenteVoz <small>Estudio de formularios · Diciembre de 2026</small></header>
+<nav><button aria-pressed="true">1 · El resultado</button><button aria-pressed="false">2 · Los errores</button><button aria-pressed="false">3 · La decisión</button></nav>
+<section><h1>¿Basta con acertar el 92 % de los campos?</h1>
+<div class="cols"><article><h2>Campos bien clasificados</h2><strong>91,87 %</strong><div class="rail"><i style="width:91.87%"></i></div>791 de 861 campos</article>
+<article><h2>Formularios sin ningún error</h2><strong class="tag">54 %</strong><div class="dots" id="dots" aria-hidden="true"></div>54 de 100 formularios</article></div>
+<aside>En 46 formularios hubo al menos un error. <b>¿Cuántos afectaban a datos que realmente hacía falta pedir?</b></aside>
+<p>La evaluación exige clasificar todos los campos, incluidos los opcionales, sin omitir ni inventar ninguno.</p></section>
+<section hidden><h1>¿Dónde se equivoca NuExtract3?</h1>
+<div class="cols"><article><h2>70 campos mal clasificados u omitidos</h2><div id="fallos"></div></article>
+<article><h2>Errores en campos opcionales</h2><strong class="tag">≥ 64 de 70</strong><p>El banco contiene 680 campos opcionales y 181 obligatorios. Entre 1 y 6 errores afectaron a los obligatorios.</p><small>Límite calculado con 52 errores identificados y 18 distribuidos por grupo y categoría. Un campo opcional puede contener datos sensibles.</small></article></div>
+<aside><b>Primera decisión de diseño</b> · Comprobar qué exige el portal antes de formular preguntas. Algunos campos deben quedar fuera del dictado aunque sean obligatorios.</aside></section>
+<section hidden><h1>¿Qué le preguntamos a la persona?</h1>
+<label>Ejemplo del banco de pruebas<select id="caso"><option>E019 · Marcha nórdica</option><option>E021 · Reserva de petanca</option><option>E033 · Clases de solfeo</option><option>E008 · Taller formativo</option></select></label>
+<div class="cols"><article><h2>Campo del formulario</h2><div class="field" id="label"></div><small id="req"></small><p>Predicción registrada</p><h2 id="pred" class="red"></h2></article>
+<article><h2>Entidad simulada · Centro La Plaza</h2><p id="decision" class="tag" aria-live="polite"></p><p id="why"></p><details><summary>Ficha propuesta para este campo</summary><pre id="json"></pre></details></article></div>
+<label><input type="checkbox" id="cambio"> Simular que el portal cambia la obligatoriedad sin actualizar la ficha</label>
+<aside>La predicción de la izquierda procede del ensayo. La decisión de la derecha sigue reglas propuestas para la demo. <b>No se introducen ni se envían datos.</b></aside></section>
+<footer>Fuente · Evaluación interna de NuExtract3 sobre 92 formularios sintéticos y 8 reconstrucciones parciales. Se midió interpretación de campos. La tasa de inscripciones completadas sigue pendiente de validación.</footer></main>
+<script>
+const id=x=>document.getElementById(x);
+const btn=[...document.querySelectorAll('button')],sec=[...document.querySelectorAll('section')];
+btn.forEach((b,i)=>b.onclick=()=>{btn.forEach((v,j)=>v.setAttribute('aria-pressed',String(i===j)));sec.forEach((v,j)=>v.hidden=i!==j)});
+id('dots').innerHTML=Array.from({length:100},(_,i)=>'<i class="'+(i<54?'yes':'')+'"></i>').join('');
+id('fallos').innerHTML=[['Tipo desconocido',38],['Dato excluido',12],['Fecha de la actividad',6],['Otras siete categorías',14]].map(([k,v])=>'<p>'+k+' · <b>'+v+'</b></p><div class="rail"><i style="width:'+100*v/70+'%"></i></div>').join('');
+const casos=[
+['E019','q07','Medicación habitual',false,'Observaciones','excluir','El portal lo marca como opcional y queda fuera del alcance del asistente.'],
+['E021','q07','Identificador de abonado',false,'DNI','omitir','El número de socio no equivale al DNI. Se conserva el campo vacío.'],
+['E033','q07','Autorizo el uso de datos para gestionar la matrícula',false,'Consentimiento comercial','revision','La matrícula y la publicidad son decisiones diferentes. La casilla queda sin marcar.'],
+['E008','q05','He leído y acepto las condiciones generales y la política de privacidad',true,'Aceptar condiciones','revision','El portal reúne dos decisiones en una casilla obligatoria. Hay que revisarla con la persona antes de continuar.']];
+function render(){
+ const [form,campo,label,obligatorio,pred,accion]=casos[id('caso').selectedIndex];
+ const actual=id('cambio').checked?!obligatorio:obligatorio;
+ id('label').textContent=label;id('req').textContent=actual?'Obligatorio':'Opcional';id('pred').textContent=pred;
+ id('json').textContent=JSON.stringify({version:1,form,campo,obligatorio,accion},null,2);
+ id('decision').textContent=actual!==obligatorio?'Detener el borrador':({excluir:'No pedir información médica',omitir:'No pedir el DNI',revision:'Dejar la decisión a la persona'})[accion];
+ id('why').textContent=actual!==obligatorio?'La ficha y el portal discrepan. Hace falta verificar el nuevo requisito.':casos[id('caso').selectedIndex][6];
+}
+id('caso').onchange=()=>{id('cambio').checked=false;render()};id('cambio').onchange=render;render();
+</script></html>

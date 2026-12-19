@@ -1,0 +1,36 @@
+{
+  "desarrollo": {
+    "total": 800,
+    "funcionales": 694,
+    "pasos": 6496,
+    "primer_fallo": {
+      "confirma_dato": 64,
+      "buscar": 16,
+      "portal_aceptado": 2,
+      "abrir_o_pregunta": 21,
+      "aviso_pregunta": 3
+    },
+    "confirmaciones": {
+      "corrige-dato-dictado / espera_dato / None": 32,
+      "corrige-dato-dictado / espera_dato / dato_no_valido": 32,
+      "datos-y-consulta / espera_dato / None": 32
+    }
+  },
+  "reserva": {
+    "total": 200,
+    "funcionales": 150,
+    "pasos": 1624,
+    "primer_fallo": {
+      "buscar": 8,
+      "abrir_o_pregunta": 13,
+      "confirma_dato": 15,
+      "lectura": 14
+    },
+    "confirmaciones": {
+      "corrige-dato-dictado / espera_dato / None": 8,
+      "corrige-dato-dictado / espera_dato / dato_no_valido": 8,
+      "datos-y-consulta / espera_dato / None": 7,
+      "datos-y-consulta / inicio / confianza_insuficiente": 1
+    }
+  }
+}
