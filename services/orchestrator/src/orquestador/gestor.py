@@ -16,6 +16,7 @@ import unicodedata
 
 from . import ubicacion
 from .parecido import actividad_parecida
+from .afirmaciones import es_si_en
 from .muletillas import es_si_hablado, quitar_muletillas
 from .lenguaje_dialogo import (AFIRMACION_AYUDA, CAMPOS_PREFERENCIA, CATEGORIA_ACTIVIDAD, CONDICION_PREFERENCIA, DIAS_SEMANA,
                               DUDA_SOBRE_ACTIVIDAD, INDICIO_REPETICION, PETICION_ABIERTA, PETICION_AYUDA_DATOS,
@@ -2523,6 +2524,8 @@ class Orquestador:
         texto = quitar_muletillas(texto, permiso_pendiente=permiso, dictando=s.estado == Estado.ESPERA_DATO)
         if s.estado != Estado.ESPERA_DATO and es_si_hablado(texto, permiso_pendiente=permiso):
             texto = "Sí."  # «Vale...», «Ok», «Okey, vale», «Sí, claro»: valen lo mismo que «Sí.» en cualquier pregunta
+        elif es_si_en(self._pregunta_si_no(s), texto):
+            texto = "Sí."  # «Sí, ese museo», «Sí, ábrela», «Sí, te los doy», «Vale, lo acepto», «Sí, cómpralas»
         apertura_pendiente = s.confirmacion_apertura and s.estado == Estado.PORTAL_LOCALIZADO
         r = self._procesar_turno(s, texto, filtros, revision_vista=revision_vista, escrito=escrito)
         if (apertura_pendiente and r.motivo in MOTIVOS_INTERPRETE | {"texto_vacio"}
@@ -2575,6 +2578,23 @@ class Orquestador:
         return (s.confirmacion_apertura or s.confirmacion_aviso or s.confirmacion_envio
                 or s.confirmacion_declaracion or s.oferta_datos_pendiente
                 or s.estado in (Estado.ESPERA_AUTORIZACION_DATOS, Estado.ESPERA_CONFIRMACION_DATO))
+
+    @staticmethod
+    def _pregunta_si_no(s: Sesion) -> str | None:
+        """Qué pregunta de sí o no está esperando respuesta (para entender «Sí, ábrela» o «Sí, te los doy»)."""
+        if s.confirmacion_envio:
+            return "compra"
+        if s.confirmacion_declaracion:
+            return "declaracion"
+        if s.estado == Estado.ESPERA_AUTORIZACION_DATOS:
+            return "permiso"
+        if s.estado == Estado.ESPERA_CONFIRMACION_DATO:
+            return "dato"
+        if s.confirmacion_apertura and s.estado == Estado.PORTAL_LOCALIZADO:
+            return "apertura"
+        if s.estado == Estado.ESPERA_ACEPTACION and s.propuesta:
+            return "aceptacion"
+        return None
 
     def _anunciar(self, s: Sesion, nombre: str, r: Respuesta) -> Respuesta:
         """Decir lo que se ha entendido, para que el usuario pueda corregirlo."""
