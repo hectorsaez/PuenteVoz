@@ -2166,9 +2166,22 @@ class Orquestador:
             return r.datos.get(campo), None
         return None, (r.motivos[1] if len(r.motivos) > 1 else None)
 
-    def _confirmar_dato(self, s: Sesion, campo: str, valor: Any) -> Respuesta:
+    @staticmethod
+    def _gmail_corregido(texto: str, valor: str) -> str | None:
+        try:
+            from dictado import gmail_corregido
+        except ImportError:  # sin el servicio de intención no hay dictado que corrija nada
+            return None
+        return gmail_corregido(texto, valor)
+
+    def _confirmar_dato(self, s: Sesion, campo: str, valor: Any, texto: str = "") -> Respuesta:
         s.dato_pendiente = (campo, valor)
         s.estado = Estado.ESPERA_CONFIRMACION_DATO
+        if campo == "email" and texto and (tld := self._gmail_corregido(texto, valor)):
+            # Nunca cambiar en silencio lo que ha dicho la persona: se dice y se pregunta.
+            aviso = (f"Has dicho gmail punto {tld}, pero los correos de Gmail acaban siempre en punto com. "
+                     f"He puesto «{valor}». ¿Es correcto?")
+            return self._responder(s, aviso, texto_voz=aviso.replace(f"«{valor}»", leer_en_voz(campo, valor)))
         if campo == "nombre" and " " in valor:
             return self._responder(s, f"He entendido «{valor}». ¿Es todo tu nombre de pila? "
                                    "Si incluye un apellido, dime solo tu nombre de pila.", "aclarar_nombre")
@@ -2438,7 +2451,7 @@ class Orquestador:
             dato = re.sub(r"^\s*no\s*[,.:]\s*", "", texto, flags=re.I) if nombre_compuesto else texto
             valor = None if literal in NO_CORRECTO else self._extraer_dato_motivo(s, campo_pendiente, dato, escrito=escrito)[0]
             if valor is not None:
-                return self._confirmar_dato(s, campo_pendiente, valor)
+                return self._confirmar_dato(s, campo_pendiente, valor, dato)
             if literal in NO_CORRECTO or empieza_por_no(literal):
                 s.dato_pendiente = None
                 s.estado, s.intentos_dato = Estado.ESPERA_DATO, 0
@@ -2465,7 +2478,7 @@ class Orquestador:
                 s.datos[campo] = valor
                 s.campos_pendientes.pop(0)
                 return self._siguiente_campo(s)
-            return self._confirmar_dato(s, campo, valor)
+            return self._confirmar_dato(s, campo, valor, texto)
         cambio = self._cambiar_desde_datos(s, texto, literal, campo)
         if cambio is not None:
             return cambio

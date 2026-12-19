@@ -77,10 +77,11 @@ GRUPO = ((10, "Somos diez."), (12, "Vamos doce del hogar del jubilado."), (14, "
          (18, "Dieciocho personas, un grupo."), (20, "Veinte, somos un grupo."), (25, "Un grupo de veinticinco."),
          (30, "Treinta personas del centro de mayores."))
 # Correos inventados: (correo, cómo se dice). Con números, guiones y dominios poco comunes.
+# «gmail punto es» no existe: PuenteVoz lo avisa y pone gmail.com, que es lo que se compra.
 CORREOS = (("antonio.ferrer@gmail.com", None), ("carmen.lopez@hotmail.com", None), ("pepe1950@gmail.com", None),
            ("rosa_maria@yahoo.es", "rosa guion bajo maria arroba yahoo punto es"),
            ("vicente-sanchis@outlook.es", "vicente guion sanchis arroba outlook punto es"),
-           ("amparo.bosch@telefonica.net", None), ("juan.vila@gmail.es", None), ("lolita62@hotmail.com", None),
+           ("amparo.bosch@telefonica.net", None), ("juan.vila@gmail.com", "juan punto vila arroba gmail punto es"), ("lolita62@hotmail.com", None),
            ("tere.navarro@icloud.com", None), ("fina.puig@gmail.com", None), ("ramon2024@yahoo.com", None),
            ("isabel.marco@hotmail.es", None))
 # Muletillas nuevas (otras que las del validador de museos).
