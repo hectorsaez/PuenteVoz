@@ -1,0 +1,16 @@
+{
+  "formularios": 40,
+  "obligatorios": 23,
+  "admitidos": 15,
+  "lotes_respaldo": 4,
+  "actual": {
+    "aciertos": 10,
+    "asignaciones_incorrectas": 0,
+    "sin_codigo": 13
+  },
+  "propuesta": {
+    "aciertos": 13,
+    "asignaciones_incorrectas": 0,
+    "sin_codigo": 10
+  }
+}

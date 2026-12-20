@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PuenteVoz · Escalabilidad</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5fa;color:#142340;font:17px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1160px;margin:auto;padding:3vh 4%}header,nav,.line,.options{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{font-weight:750;font-size:21px}svg{vertical-align:middle;margin-right:8px}nav,fieldset{display:flex;border:0;margin:0;padding:4px;background:#e4e9f4;border-radius:13px;gap:3px}button{font:600 15px system-ui;color:#405170;background:transparent;border:0;padding:10px 16px;cursor:pointer;border-radius:10px}button[aria-pressed=true]{background:#183268;color:white}button:focus-visible,summary:focus-visible{outline:3px solid #bc5b03}h1{font-size:clamp(30px,4vw,49px);letter-spacing:-.045em;line-height:1.07;margin:30px 0 10px}p{margin:0 0 1em;color:#465879}.options{justify-content:flex-start;font-weight:650;font-size:15px;margin-bottom:18px}article{background:white;border-radius:20px;padding:8px 3% 20px;box-shadow:0 6px 26px #14234009}.row{padding:16px 0;border-bottom:1px solid #e8edf5}.row:last-child{border:0;padding-bottom:0}.track{background:#e8edf5;height:15px;border-radius:12px;margin:9px 0 5px}.bar{height:100%;border-radius:inherit;background:#526ba2;transition:width .35s}.row:nth-child(2) .bar{background:#007e78}.row:nth-child(3) .bar{background:#8764cd}.line strong{font-size:21px}.sub{color:#485878;font-size:15px}.note{background:#122953;color:white;border-radius:18px;padding:18px 3%;margin:16px 0;font-size:18px}.note b{color:#80ead6}details,footer{font-size:14px;color:#465879}summary{cursor:pointer;font-weight:650}footer{margin-top:12px}a{color:inherit} [hidden]{display:none!important}
+@media(max-width:650px){body{font-size:15px}button{padding:9px;font-size:14px}.line{gap:4px}.line strong{font-size:18px}.sub{font-size:13px}.note{font-size:16px}h1{margin-top:22px}fieldset{flex-wrap:wrap}.options{gap:7px}}
+@media(prefers-reduced-motion:reduce){.bar{transition:none}}
+</style>
+<main>
+<header><span><svg width="37" height="37" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#163877"/><path d="M8 18v4m6-10v16m6-20v24m6-19v14m6-10v6" stroke="#80ead6" stroke-width="3" stroke-linecap="round"/></svg>PuenteVoz</span><nav aria-label="Vista" id="mode"></nav></header>
+<h1 id="title"></h1><p id="intro"></p>
+<div class="options" id="load">Usuarios activos <fieldset aria-label="Usuarios activos" id="users"></fieldset>
+<span id="label" hidden>Una consulta cada</span><fieldset aria-label="Frecuencia por usuario" id="freq" hidden></fieldset></div>
+<div class="options" id="power" hidden>Límite de PyTorch <fieldset id="caps" aria-label="Límite de memoria de PyTorch"></fieldset></div>
+<section aria-live="polite"><article id="rows"></article><div id="note" class="note"></div></section>
+<details><summary>Cómo interpretar los datos</summary>
+<div id="powerHelp" hidden><p>Una Tesla T4 en Kaggle. Cada perfil completo ejecutó 12 sesiones habituales de dos turnos y 5 ambiguas de un turno tras el calentamiento. Las barras comparten escala entre perfiles. Los Wh por mil sesiones extrapolan la energía media del bloque.</p>
+<p>El contador de la GPU incluye su consumo de base durante la prueba. Quedan fuera el arranque, la CPU, el teléfono y la espera entre bloques. Los tiempos son medianas por turno. Cada límite se ensayó una vez.</p>
+<p>El límite se aplica al asignador de PyTorch. El pico total de memoria de la GPU incluye otras reservas. La RAM corresponde al proceso. El ensayo se detuvo antes de probar 2 GiB.</p></div>
+<div id="loadHelp"><p>El porcentaje indica cuántas sesiones simulan que el dispositivo lee el texto en voz alta. El servidor sigue transcribiendo la entrada. No se midieron la red ni la reproducción en el móvil. Una sesión correcta supera el guion de consulta. No equivale a una inscripción.</p>
+<p>En Kaggle se probó cada escenario una vez durante 20 minutos con dos T4 y una consulta por usuario y minuto. El P95 es el tiempo que no supera el 95 % de los turnos procesados en el servidor. El indicador de dos segundos incluye los turnos previstos que se perdieron.</p>
+<p>Para estimar máquinas usamos el mayor nivel probado sin pérdidas y con P95 de hasta 4 s, un criterio exploratorio. Se obtuvieron 48, 96 y 96 consultas/min, respectivamente. Reservamos el 20 % y suponemos reparto perfecto. Dividimos la demanda por la capacidad restante y redondeamos hacia arriba. No se probó una flota real.</p>
+<p>Referencia de diciembre de 2026 en Iowa, N1 de 8 vCPU con dos T4 a 1,009 €/h. Se excluyen almacenamiento, red, impuestos, descuentos y arranque. El ahorro solo existe si se reducen las horas de máquina contratadas.</p></div></details>
+<footer>PuenteVoz · Diciembre de 2026 · <span id="loadLinks"><a href="../fase35/kaggle/resumen.csv">Mediciones</a> · <a href="../fase65/dimensionamiento.csv">Proyecciones</a></span><a id="raw" hidden>Perfil de la T4</a></footer>
+</main>
+<script>
+const data=[[[48, 1, 0, 960, 960, [3.3730599999999997, 86.075]], [48, 1, 75, 960, 960, [2.65292, 90.844]], [48, 1, 100, 960, 960, [2.58528, 92.05]], [96, 1, 0, 1528, 1920, [32.67944, 1.179]], [96, 1, 75, 1920, 1920, [3.28777, 79.907]], [96, 1, 100, 1920, 1920, [2.66431, 86.02]], [192, 1, 0, 1584, 3840, [73.70771, 0.37]], [192, 1, 75, 3152, 3840, [34.20957, 2.33]], [192, 1, 100, 3840, 3840, [7.9729399999999995, 35.554]]], [[100, 1, 0, 3, 3.02690022, null], [100, 1, 75, 2, 2.01793348, null], [100, 1, 100, 2, 2.01793348, null], [100, 5, 0, 1, 1.00896674, null], [100, 5, 75, 1, 1.00896674, null], [100, 5, 100, 1, 1.00896674, null], [100, 10, 0, 1, 1.00896674, null], [100, 10, 75, 1, 1.00896674, null], [100, 10, 100, 1, 1.00896674, null], [500, 1, 0, 14, 14.12553438, null], [500, 1, 75, 7, 7.06276719, null], [500, 1, 100, 7, 7.06276719, null], [500, 5, 0, 3, 3.02690022, null], [500, 5, 75, 2, 2.01793348, null], [500, 5, 100, 2, 2.01793348, null], [500, 10, 0, 2, 2.01793348, null], [500, 10, 75, 1, 1.00896674, null], [500, 10, 100, 1, 1.00896674, null], [1000, 1, 0, 27, 27.24210202, null], [1000, 1, 75, 14, 14.12553438, null], [1000, 1, 100, 14, 14.12553438, null], [1000, 5, 0, 6, 6.05380045, null], [1000, 5, 75, 3, 3.02690022, null], [1000, 5, 100, 3, 3.02690022, null], [1000, 10, 0, 3, 3.02690022, null], [1000, 10, 75, 2, 2.01793348, null], [1000, 10, 100, 2, 2.01793348, null], [5000, 1, 0, 131, 132.17464312, null], [5000, 1, 75, 66, 66.59180493, null], [5000, 1, 100, 66, 66.59180493, null], [5000, 5, 0, 27, 27.24210202, null], [5000, 5, 75, 14, 14.12553438, null], [5000, 5, 100, 14, 14.12553438, null], [5000, 10, 0, 14, 14.12553438, null], [5000, 10, 75, 7, 7.06276719, null], [5000, 10, 100, 7, 7.06276719, null], [10000, 1, 0, 261, 263.34031951, null], [10000, 1, 75, 131, 132.17464312, null], [10000, 1, 100, 131, 132.17464312, null], [10000, 5, 0, 53, 53.47523729, null], [10000, 5, 75, 27, 27.24210202, null], [10000, 5, 100, 27, 27.24210202, null], [10000, 10, 0, 27, 27.24210202, null], [10000, 10, 75, 14, 14.12553438, null], [10000, 10, 100, 14, 14.12553438, null]], [{"limite": 0, "ram": 5038.1484375, "vram": 3735.1875, "reservado": 3142.0, "bloques": [{"j": 34.699666666667326, "w": 35.523794098399016, "ms": 418.49170249952294}, {"j": 167.606799999997, "w": 59.33919998485605, "ms": 2819.520012999419}], "reposo": 31.26181208631832}, {"limite": 6, "ram": 5009.4296875, "vram": 3735.1875, "reservado": 3142.0, "bloques": [{"j": 35.02516666666876, "w": 36.2146633093355, "ms": 422.50260449964117}, {"j": 169.7761999999988, "w": 60.77648244782587, "ms": 2786.2680229991383}], "reposo": 32.00685473708757}, {"limite": 4, "ram": 5055.609375, "vram": 3735.1875, "reservado": 3142.0, "bloques": [{"j": 37.78949999999895, "w": 36.69794998589311, "ms": 437.50972150064626}, {"j": 178.2939999999944, "w": 60.97496106988443, "ms": 2916.736287999811}], "reposo": 32.8267689690432}, {"limite": 3, "ram": 4916.12109375, "vram": 3633.1875, "reservado": 3072.0, "bloques": []}]];
+const el=id=>document.getElementById(id);
+const fmt=(x,d=0)=>x.toLocaleString('es-ES',{minimumFractionDigits:d,maximumFractionDigits:d,useGrouping:'always'});
+let mode=0,n=96,t=1;
+function choose(id,list,current,action){
+ const parent=el(id);parent.replaceChildren();
+ for(const [key,name] of list){
+  const b=document.createElement('button');b.textContent=name;b.setAttribute('aria-pressed',String(key===current));
+  b.onclick=()=>{action(key);render();parent.children[list.findIndex(x=>x[0]===key)].focus()};parent.append(b)
+ }
+}
+let cap=0;
+function energy(){
+ const profiles=data[2], r=profiles[cap];
+ choose('caps',profiles.map((x,i)=>[i,x.limite?x.limite+' GiB':'Sin límite adicional']),cap,v=>cap=v);
+ el('raw').href='../fase1/energia/kaggle/perfil_'+r.limite*1024+'.json';
+ el('title').textContent='¿Cuánta energía consume una consulta?';
+ el('intro').textContent='Una T4 · Energía media de la GPU por sesión'+(r.bloques.length?' · Potencia en reposo de '+fmt(r.reposo,2)+' W':' · Prueba interrumpida en el calentamiento');
+ const max=Math.max(...profiles.flatMap(x=>x.bloques.map(b=>b.j)));
+ const bars=r.bloques.map((b,i)=>`<div class="row"><div class="line"><b>${i?'Consulta ambigua con Qwen · 1 turno':'Consulta habitual · 2 turnos'}</b><strong>${fmt(b.j,2)} J</strong></div>
+ <div class="track"><div class="bar" style="width:${100*b.j/max}%"></div></div>
+ <div class="line sub"><span>${fmt(b.w,2)} W de media · ${fmt(b.ms)} ms por turno (mediana)</span><span>${fmt(b.j/3.6,2)} Wh por 1.000 sesiones</span></div></div>`).join('');
+ el('rows').innerHTML=(bars||'<div class="row"><h2>Memoria insuficiente</h2><p>Al interpretar la consulta ambigua, Qwen solicitó 42 MiB adicionales. PyTorch rechazó la reserva aunque la T4 tenía 11,45 GiB libres. No hay medición de energía válida para este perfil.</p></div>')+
+ `<div class="row"><div class="line"><b>Picos de memoria${bars?'':' durante el calentamiento'}</b><strong>${fmt(r.vram)} MiB de GPU en total</strong></div><div class="line sub"><span>${fmt(r.reservado)} MiB reservados por PyTorch</span><span>${fmt(r.ram)} MiB de RAM del proceso</span></div></div>`;
+ el('note').innerHTML=bars?`<b>La sesión ambigua consumió ${fmt(r.bloques[1].j/r.bloques[0].j,2)} veces la energía de la habitual.</b> Los guiones son distintos, por lo que la diferencia no permite aislar el consumo de Qwen.`:'<b>4 GiB fue el menor límite probado con éxito.</b> El mínimo físico de VRAM sigue abierto. No se probaron límites intermedios ni una tarjeta de 4 GiB.';
+}
+function render(){
+ choose('mode',[[0,'01  Prueba de carga'],[1,'02  Proyección'],[2,'03  Energía y memoria']],mode,v=>{if(mode!==v){mode=v;n=v?1000:96;t=1}});
+ el('power').hidden=el('powerHelp').hidden=el('raw').hidden=mode!==2;
+ el('load').hidden=el('loadHelp').hidden=el('loadLinks').hidden=mode===2;
+ if(mode===2)return energy();
+ choose('users',(mode?[100,500,1000,5000,10000]:[48,96,192]).map(x=>[x,fmt(x)]),n,v=>n=v);
+ el('label').hidden=el('freq').hidden=!mode;
+ choose('freq',[1,5,10].map(x=>[x,x+' min']),t,v=>t=v);
+ el('title').textContent=mode?'¿Cuántos servidores harían falta?':'¿Qué cambia si el móvil lee la respuesta?';
+ el('intro').textContent=mode?'Estimación para '+fmt(n/t)+' consultas por minuto. Cada servidor tiene dos T4. Menos servidores implica menos coste.':'Kaggle · Dos T4 · 20 minutos · Una consulta por usuario y minuto. Las barras muestran las sesiones correctas.';
+ const a=data[mode].filter(x=>x[0]===n&&(!mode||x[1]===t));
+ const max=mode?a[0][3]:a[0][4];
+ el('rows').innerHTML=a.map(([u,f,p,x,y,z],i)=>{
+ const title=['Voz en el servidor','75 % de voz local simulada','100 % de voz local simulada'][i];
+ const val=mode?fmt(x)+(x===1?' servidor':' servidores'):fmt(x)+' / '+fmt(y);
+ const sub=mode?fmt(2*x)+' GPU · '+fmt(y,2)+' €/h':fmt(y-x)+' omitidas · P95 de '+fmt(z[0],2)+' s';
+ const metric=mode?(i?fmt(100*(max-x)/max,1)+' % de ahorro potencial':'Referencia'):fmt(z[1],1)+' % de turnos correctos en 2 s';
+ return '<div class="row"><div class="line"><b>'+title+'</b><strong>'+val+'</strong></div><div class="track"><div class="bar" style="width:'+100*x/max+'%"></div></div><div class="line sub"><span>'+sub+'</span><span>'+metric+'</span></div></div>'
+ }).join('');
+ const diff=a[0][3]-a[1][3];
+ el('note').innerHTML=mode?'<b>'+fmt(a[0][4]-a[1][4],2)+' €/h de ahorro potencial</b> al delegar el 75 % de la voz. La diferencia es de '+diff+(diff===1?' servidor':' servidores')+'. Con la misma flota, el ahorro es cero. El cálculo admite un P95 de 4 s.':
+ (n===48?'<b>Sin pérdidas en los tres casos.</b> La lectura local simulada reduce el P95 del servidor, pero la factura se mantiene.':n===96?'<b>392 consultas más con las mismas dos GPU.</b> Al delegar el 75 % de la voz, el P95 baja de 32,68 a 3,29 s.':'<b>Completar todas las consultas no basta.</b> Incluso al delegar toda la voz, el P95 sube a 7,97 s.')+' Ningún escenario logra el 95 % de turnos correctos en 2 s.';
+}
+render();
+</script>
+</html>

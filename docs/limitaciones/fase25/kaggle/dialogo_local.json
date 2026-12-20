@@ -1,0 +1,42 @@
+[
+  [
+    "Quiero ir al Fisco de Bonderland en Valencia.",
+    "sin_oferta_ubicacion",
+    "No he encontrado inscripciones abiertas para esa actividad en València. ¿Quieres que busque en otro barrio o municipio?"
+  ],
+  [
+    "¿Dónde es?",
+    "pedir_ubicacion",
+    "¿Por qué zona te viene bien? Puedes decir el barrio, el código postal o «me da igual»."
+  ],
+  [
+    "Quiero ir al circo de Bonderland en Valencia.",
+    null,
+    "Te propongo Celebración intergeneracional de Navidad: circo Wonderland en Ajuntament de València. Es el 28 de diciembre. ¿Te interesa?"
+  ],
+  [
+    "¿Dónde es?",
+    "detalle_actividad",
+    "Es en Avenida de Pío Baroja, 82, València (frente al Bioparc). ¿Te interesa?"
+  ],
+  [
+    "Quiero ir al Fisco de Wonderland en Valencia.",
+    "abstencion_semantica",
+    "¿Te refieres a Celebración intergeneracional de Navidad: circo Wonderland?"
+  ],
+  [
+    "¿Dónde es?",
+    "confianza_insuficiente",
+    "Dime solo el nombre de la actividad. Por ejemplo, yoga."
+  ],
+  [
+    "Quiero ir al circo Wonderland en Valencia",
+    null,
+    "Te propongo Celebración intergeneracional de Navidad: circo Wonderland en Ajuntament de València. Es el 28 de diciembre. ¿Te interesa?"
+  ],
+  [
+    "¿Dónde es?",
+    "detalle_actividad",
+    "Es en Avenida de Pío Baroja, 82, València (frente al Bioparc). ¿Te interesa?"
+  ]
+]

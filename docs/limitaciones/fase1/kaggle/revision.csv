@@ -1,0 +1,4 @@
+prueba,turnos,mediana_ms,max_ms,previa_media_ms,voz_media_ms,cpu_nucleos,gpu_pct_muestras,vram_reposo_mib,vram_activa_mib,J_mediana_original,J_mediana_interpolada,W_reposo,qwen
+voz_small,12,460.06,816.12,204.38,329.04,1.74,18.1,1702.0,1702.0,31.66,36.12,28.29,0
+voz_small_qwen,12,460.94,871.31,208.62,333.59,1.73,19.5,3062.0,3062.0,32.03,34.88,28.9,0
+voz_turbo_qwen,12,679.85,1171.9,246.64,519.04,1.78,22.5,4210.0,4210.0,62.82,68.13,30.02,0

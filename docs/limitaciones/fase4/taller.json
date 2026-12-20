@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "formulario": "taller",
+  "campos": [
+    {
+      "id": "d1",
+      "tipo": "date",
+      "obligatorio": true,
+      "dato": "fecha_actividad"
+    },
+    {
+      "id": "d2",
+      "tipo": "date",
+      "obligatorio": false,
+      "dato": "fecha_nacimiento"
+    },
+    {
+      "id": "t1",
+      "tipo": "tel",
+      "obligatorio": false,
+      "dato": "telefono"
+    }
+  ]
+}

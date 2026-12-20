@@ -1,0 +1,32 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PuenteVoz · Reparto de voz</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f4fa;color:#10294a;font:17px/1.45 system-ui}main{max-width:1070px;margin:auto;padding:4vw 20px}header{font-weight:750;color:#1955b7;letter-spacing:.11em;font-size:14px}h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.04em;line-height:1.1;margin:.5em 0}article{background:white;border-radius:20px;padding:24px;margin:18px 0}section{display:grid;grid-template-columns:1fr 1fr;gap:26px}label,select{display:block;width:100%;font:inherit;font-weight:600}select{border:1px solid #8da6c8;border-radius:8px;padding:8px;color:inherit;background:white;margin-top:8px}input{width:100%;accent-color:#1955b7}output{float:right;color:#1955b7}.bar{height:25px;border-radius:6px;overflow:hidden;background:#e4eaf3;margin:10px 0 20px}.bar i{display:block;height:100%;background:#2159b6}.bar .teal{background:#007966}strong{float:right}small{display:block;color:#475c77}h2{font-size:21px;margin:0 0 12px}.lead{background:#10294a;color:white}.lead small{color:#c6d9f6}.lead output{color:#8ce5dc}b{color:#007361}#note{margin-bottom:0} @media(max-width:680px){section{grid-template-columns:1fr}article{padding:16px}strong{float:none;display:block}}
+</style><main><header>PUENTEVOZ &nbsp; / &nbsp; FASE 03</header>
+<h1>¿Dónde se genera la voz?</h1>
+<p>El móvil puede leer cada respuesta mientras el servidor sigue atendiendo a otras personas.</p>
+<article class="lead"><h2>Escenario de demanda · hipótesis</h2><section>
+<div><label>Usuarios activos <output id="users"></output><input id="u" type="range" min="10" max="2000" step="10" value="1000"></label>
+<label>Turnos por minuto y persona <output id="rate"></output><input id="r" type="range" min="1" max="6" value="2"></label></div>
+<div><label>Respuestas leídas localmente <output id="tts"></output><input id="t" type="range" min="0" max="100" step="5" value="60"></label>
+<label>Entradas transcritas localmente <output id="stt"></output><input id="s" type="range" min="0" max="100" step="5" value="25"></label></div></section>
+<p id="dem"></p><small>Porcentajes efectivos tras reintentos. Cada turno llega al servidor para procesar el diálogo. Los usuarios activos no hablan todos al mismo tiempo. No se estiman GPU ni euros.</small></article>
+<article><h2>¿Qué cambiaría si el móvil leyera las respuestas?</h2>
+<section><label>Ensayo local<select id="case"><option value="8">8 sesiones · entrada de texto</option><option value="4">4 sesiones · entrada de texto</option><option value="2">2 sesiones · entrada de texto</option><option value="1">1 sesión · entrada de texto</option><option value="audio">1 sesión · Whisper Small</option></select></label>
+<label>Duración supuesta de síntesis local <output id="ms"></output><input id="m" type="range" min="0" max="2000" step="50" value="250"></label></section>
+<p>Turnos en 2 segundos o menos hasta disponer del audio</p>
+<div id="bars"></div><p id="note"></p>
+<small>Mac M1 · Objetivo provisional. La simulación sustituye el tiempo de solicitud del WAV por la duración elegida en todos los turnos. Mantiene fijo el tiempo previo, aunque en producción las colas cambiarían. No incluye red ni reproducción. Sin mediciones en Galaxy.</small></article>
+<small>PuenteVoz · 19 de diciembre de 2026 · Los dos modelos son independientes. El escenario superior no modifica los ensayos inferiores.</small></main>
+<script>
+const data={"1": [[356.74, 291.41], [198.02, 197.11], [178.41, 142.43], [160.99, 143.71]], "2": [[534.74, 400.65], [367.58, 365.33], [198.24, 147.11], [495.24, 469.21], [538.89, 461.7], [369.48, 351.12], [381.12, 313.29], [369.17, 367.28]], "4": [[1092.5, 915.78], [743.1, 741.0], [262.93, 168.92], [989.73, 972.1], [766.52, 594.77], [855.86, 853.8], [424.59, 325.6], [982.81, 962.56], [266.66, 173.82], [965.25, 946.13], [746.72, 588.16], [860.82, 859.01], [426.86, 330.88], [966.2, 949.31], [1067.04, 895.65], [759.89, 757.86]], "8": [[4777.38, 4403.26], [3334.94, 3330.44], [446.86, 250.52], [4623.31, 4597.66], [1552.33, 1233.09], [4677.31, 4675.55], [1029.42, 814.62], [4683.99, 4618.5], [4179.78, 3817.15], [3396.16, 3385.34], [645.32, 439.17], [4659.37, 4639.09], [2306.23, 1973.16], [4894.37, 4884.21], [829.92, 620.67], [4677.97, 4655.71], [4737.14, 1039.31], [2286.8, 2264.35], [6103.2, 1502.47], [1730.92, 1729.03], [4942.06, 1230.69], [2294.6, 2260.64], [6452.91, 1857.08], [1675.68, 1673.28], [4446.38, 749.39], [739.24, 674.32], [6827.01, 2202.88], [1595.0, 1593.19], [4147.39, 451.29], [1238.6, 868.86], [5747.04, 1173.51], [1770.91, 1768.45]], "audio": [[1960.05, 343.16], [1649.8, 224.76], [1469.45, 110.81], [1491.04, 120.86], [1829.08, 233.31], [1533.86, 153.89], [1443.66, 111.65], [1394.21, 112.31], [1768.83, 232.89], [1468.54, 152.6], [1435.43, 112.09], [1393.19, 110.43]]};
+const el=id=>document.getElementById(id), num=id=>Number(el(id).value), fmt=x=>x.toLocaleString('es-ES');
+function draw(){
+ const n=num('u')*num('r');
+ for(const [id,value] of Object.entries({users:num('u'),rate:num('r'),tts:num('t')+' %',stt:num('s')+' %',ms:num('m')+' ms'}))el(id).textContent=value;
+ el('dem').textContent='Por minuto, el servidor procesa '+fmt(n)+' turnos, transcribe '+fmt(Math.round(n*(1-num('s')/100)))+' audios y genera '+fmt(Math.round(n*(1-num('t')/100)))+' respuestas de voz.';
+ const a=data[el('case').value],b=a.filter(([x])=>x<=2000).length,c=a.filter(([x,y])=>x-y+num('m')<=2000).length,d=a.filter(([x,y])=>x-y>2000).length;
+ el('bars').innerHTML=[['Servidor · medido',b,''],['Móvil · simulado',c,'teal']].map(([title,k,color])=>title+'<strong>'+k+' de '+a.length+' turnos</strong><div class="bar"><i class="'+color+'" style="width:'+100*k/a.length+'%"></i></div>').join('');
+ el('note').textContent='Turnos que ya superaban los 2 s antes de pedir la voz al servidor: '+d+' de '+a.length+'.';
+}
+document.querySelectorAll('input,select').forEach(x=>x.oninput=draw);draw();
+</script></html>

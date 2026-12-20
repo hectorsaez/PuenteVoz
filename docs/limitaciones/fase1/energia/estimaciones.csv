@@ -1,0 +1,4 @@
+prueba,n,J_media,J_mediana,J_min,J_max,Wh_1000_sesiones
+voz_small,6,35.6232,36.1235,27.67,43.041,9.8953
+voz_small_qwen,6,36.1633,34.88,28.337,45.268,10.0454
+voz_turbo_qwen,6,68.4635,68.1305,54.544,84.1,19.0176

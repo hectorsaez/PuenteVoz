@@ -1,0 +1,182 @@
+id,campo,rotulo,esperado,admitido,actual,propuesta
+E001,q01,Nombre,nombre,True,nombre,nombre
+E001,q02,Apellidos,apellidos,True,apellidos,apellidos
+E001,q08,He leído y acepto la política de privacidad,consentimiento_privacidad,False,,
+E002,q01,Nombre y apellidos de la persona representante,nombre_completo,True,,
+E002,q03,Teléfono de contacto,telefono,True,telefono,telefono
+E002,q04,Correo electrónico,email,True,email,email
+E003,q01,Actividad,actividad,False,,
+E003,q03,Nombre y apellidos,nombre_completo,True,nombre_completo,nombre_completo
+E003,q04,Edad,edad,True,edad,edad
+E003,q10,Teléfono,telefono,True,telefono,telefono
+E003,q11,Hora del taller o actividad,horario,False,,
+E004,q03,Nombre,nombre,True,nombre,nombre
+E004,q04,Apellidos,apellidos,True,apellidos,apellidos
+E004,q05,DNI o documento equivalente,dni,True,,
+E004,q06,País,desconocido,False,,
+E004,q08,E-mail,email,True,email,email
+E004,q09,Teléfono de contacto,telefono,True,telefono,telefono
+E004,q10,Profesión,desconocido,False,,
+E004,q11,Especialización,desconocido,False,,
+E004,q12,Interés por el curso,observaciones,False,,
+E005,q01,Nombre del alumno,nombre,True,,nombre
+E005,q02,Apellidos del alumno,apellidos,True,,apellidos
+E005,q03,Fecha de nacimiento del alumno,fecha_nacimiento,True,,fecha_nacimiento
+E005,q04,Nuevo o antiguo alumno,desconocido,False,,
+E005,q06,Nivel del idioma,nivel,False,,
+E005,q07,Correo de facturación,email,True,email,email
+E005,q08,Teléfono móvil,telefono,True,telefono,telefono
+E005,q09,DNI/NIE/NIF,dni,True,,
+E005,q10,Dirección postal,direccion,True,direccion,direccion
+E005,q11,Ciudad,localidad,True,,localidad
+E005,q12,Provincia,provincia,True,provincia,provincia
+E005,q13,Código postal,codigo_postal,True,codigo_postal,codigo_postal
+E005,q14,País,desconocido,False,,
+E006,q01,Número de colegiación,desconocido,False,,
+E006,q07,Formación en la que se inscribe,actividad,False,,
+E006,q08,Justificante bancario de inscripción,dato_no_permitido,False,,
+E006,q11,He leído y acepto la legitimación de datos personales,consentimiento_privacidad,False,,
+E007,q01,Nombre,nombre,True,nombre,nombre
+E007,q02,Correo electrónico,email,True,email,email
+E007,q03,Teléfono,telefono,True,telefono,telefono
+E008,q01,Nombre y apellidos,nombre_completo,True,nombre_completo,nombre_completo
+E008,q02,Teléfono,telefono,True,telefono,telefono
+E008,q04,Curso o taller,actividad,False,,
+E008,q05,He leído y acepto las condiciones generales y la política de privacidad,desconocido,False,,
+E009,q01,Persona solicitante (nombre y apellidos),nombre_completo,True,,
+E009,q02,Tel. para avisos,telefono,True,telefono,telefono
+E009,q04,Día de visita,fecha_actividad,False,,
+E009,q05,Pase elegido,horario,False,,
+E009,q06,Total de visitantes,numero_plazas,True,,
+E009,q08,Acepto el tratamiento necesario para tramitar la plaza,consentimiento_privacidad,False,,
+E010,q01,Cómo figura su nombre de pila,nombre,True,,
+E010,q02,Sus dos apellidos,apellidos,True,,apellidos
+E010,q03,Película o ciclo elegido,actividad,False,,
+E011,q01,Nombre y apellidos de la persona interesada,nombre_completo,True,,nombre_completo
+E012,q01,Nombre propio,nombre,True,,nombre
+E012,q02,Primer apellido,apellidos,True,primer_apellido,primer_apellido
+E012,q04,Modalidad de encuadernación,actividad,False,,
+E012,q07,Me comprometo a respetar las normas del taller,aceptar_condiciones,False,,
+E013,q01,Identificación nominal del visitante,nombre_completo,True,,
+E013,q02,Correo-e,email,True,email,email
+E013,q03,Día elegido para la visita,fecha_actividad,False,,
+E015,q01,Nombre y primer y segundo apellido,nombre_completo,True,,
+E015,q02,Buzón electrónico,email,True,email,email
+E016,q01,Nombre completo del titular de la reserva,nombre_completo,True,,
+E016,q04,Asientos requeridos,numero_plazas,True,,
+E018,q01,Nombre y apellidos para la reserva,nombre_completo,True,,
+E019,q01,Nombre del caminante,nombre,True,,nombre
+E019,q02,Apellidos del caminante,apellidos,True,,apellidos
+E019,q03,Años cumplidos,edad,True,,edad
+E019,q04,Teléfono móvil de contacto,telefono,True,telefono,telefono
+E019,q08,Acepto que se gestionen mis datos para la actividad,consentimiento_privacidad,False,,
+E020,q01,Nombre y apellidos del alumno,nombre_completo,True,,nombre_completo
+E020,q06,Acepto las normas de uso de instalaciones,aceptar_condiciones,False,,
+E021,q01,Nombre y apellidos de quien solicita la pista,nombre_completo,True,,
+E021,q02,Teléfono,telefono,True,telefono,telefono
+E021,q03,Fecha de juego,fecha_actividad,False,,
+E021,q04,Hora de comienzo,horario,False,,
+E024,q01,Nombre,nombre,True,nombre,nombre
+E024,q02,Apellidos,apellidos,True,apellidos,apellidos
+E025,q01,Nombre y apellidos,nombre_completo,True,nombre_completo,nombre_completo
+E026,q01,Nombre y apellidos del inscrito,nombre_completo,True,,nombre_completo
+E028,q01,Nombre y apellidos de la persona usuaria,nombre_completo,True,,nombre_completo
+E028,q02,Fecha de nacimiento,fecha_nacimiento,True,fecha_nacimiento,fecha_nacimiento
+E028,q03,Seleccione el grupo horario,horario,False,,
+E028,q07,Acepto el reglamento de la instalación,aceptar_condiciones,False,,
+E030,q01,Nombre completo del participante,nombre_completo,True,,nombre_completo
+E031,q01,Su nombre,nombre,True,,nombre
+E031,q02,Sus apellidos,apellidos,True,,apellidos
+E031,q03,Correo electrónico,email,True,email,email
+E033,q01,Nombre del alumno,nombre,True,,nombre
+E033,q02,Apellidos del alumno,apellidos,True,,apellidos
+E034,q01,Nombre y apellidos de la matrícula,nombre_completo,True,,
+E034,q02,Email de aviso,email,True,email,email
+E036,q01,Nombre y apellidos,nombre_completo,True,nombre_completo,nombre_completo
+E038,q01,Nombre y apellidos del asistente,nombre_completo,True,,nombre_completo
+E039,q01,Nombre,nombre,True,nombre,nombre
+E039,q02,Primer apellido,apellidos,True,primer_apellido,primer_apellido
+E039,q04,D.N.I. o N.I.E.,dni,True,,
+E039,q05,Municipio de residencia,localidad,True,localidad,localidad
+E039,q06,C.P. del domicilio,codigo_postal,True,,codigo_postal
+E039,q10,Aceptación del tratamiento de datos,consentimiento_privacidad,False,,
+E040,q01,Nombre y apellidos de la persona solicitante,nombre_completo,True,,nombre_completo
+E040,q02,Fecha de nacimiento,fecha_nacimiento,True,fecha_nacimiento,fecha_nacimiento
+E041,q01,Nombre completo,nombre_completo,True,nombre_completo,nombre_completo
+E042,q01,Nombre y apellidos de quien solicita,nombre_completo,True,,
+E042,q02,Correo electrónico,email,True,email,email
+E042,q03,Teléfono,telefono,True,telefono,telefono
+E042,q04,Fecha para utilizar la sala,fecha_actividad,False,,
+E042,q05,Hora de inicio,horario,False,,
+E042,q06,Sala o sede solicitada,centro,False,,
+E043,q01,Nombre,nombre,True,nombre,nombre
+E043,q02,Apellidos,apellidos,True,apellidos,apellidos
+E043,q03,NIF,dni,True,dni,dni
+E045,q07,Acepto las bases del concurso,aceptar_condiciones,False,,
+E047,q01,Nombre,nombre,True,nombre,nombre
+E047,q02,Apellidos,apellidos,True,apellidos,apellidos
+E047,q05,Nombre del taller,actividad,False,,
+E048,q01,Nombre completo,nombre_completo,True,nombre_completo,nombre_completo
+E048,q02,Domicilio habitual,direccion,True,,direccion
+E048,q03,Código postal,codigo_postal,True,codigo_postal,codigo_postal
+E052,q01,Nombre,nombre,True,nombre,nombre
+E052,q02,Apellidos,apellidos,True,apellidos,apellidos
+E054,q01,Nombre y apellidos,nombre_completo,True,nombre_completo,nombre_completo
+E054,q02,Correo,email,True,email,email
+E056,q01,Nombre completo del participante,nombre_completo,True,,nombre_completo
+E059,q01,Nombre y apellidos del viajero,nombre_completo,True,,nombre_completo
+E059,q02,NIF del viajero,dni,True,,
+E059,q04,Fecha de salida,fecha_actividad,False,,
+E059,q08,Acepto las condiciones de cancelación,aceptar_condiciones,False,,
+E060,q01,Nombre,nombre,True,nombre,nombre
+E060,q02,Apellidos,apellidos,True,apellidos,apellidos
+E061,q01,Nombre completo,nombre_completo,True,nombre_completo,nombre_completo
+E064,q01,Nombre y apellidos,nombre_completo,True,nombre_completo,nombre_completo
+E066,q01,Nombre y apellidos,nombre_completo,True,nombre_completo,nombre_completo
+E068,q01,Persona representante (nombre y apellidos),nombre_completo,True,,
+E068,q02,Teléfono de contacto,telefono,True,telefono,telefono
+E068,q03,Número de visitantes,numero_plazas,True,,
+E068,q04,Día solicitado,fecha_actividad,False,,
+E079,q01,Nombre y apellidos,nombre_completo,True,nombre_completo,nombre_completo
+E079,q02,DNI,dni,True,dni,dni
+E079,q04,IBAN de su cuenta,dato_no_permitido,False,,
+E079,q08,Acepto tratamiento de datos para gestionar reserva,consentimiento_privacidad,False,,
+E079,q09,Acepto condiciones de reserva,aceptar_condiciones,False,,
+E084,q04,Acepto tratamiento de datos para inscribirme,consentimiento_privacidad,False,,
+E084,q06,He leído las normas de participación,aceptar_condiciones,False,,
+E086,q04,Acepto tratamiento para la actividad,consentimiento_privacidad,False,,
+E089,q01,Nombre,nombre,True,nombre,nombre
+E089,q02,Primer apellido,apellidos,True,primer_apellido,primer_apellido
+E089,q04,Documento nacional de identidad,dni,True,,
+E089,q05,Nacimiento (día mes año),fecha_nacimiento,True,,
+E089,q06,Móvil,telefono,True,telefono,telefono
+E089,q07,Correo electrónico,email,True,email,email
+E089,q08,Calle y número,direccion,True,,
+E089,q09,C.P.,codigo_postal,True,codigo_postal,codigo_postal
+E089,q10,Municipio,localidad,True,localidad,localidad
+E089,q11,Provincia,provincia,True,provincia,provincia
+E089,q12,Curso elegido,actividad,False,,
+E089,q15,Tratamiento de datos para tramitar la matrícula,consentimiento_privacidad,False,,
+E089,q17,Acepto el reglamento,aceptar_condiciones,False,,
+E090,q01,Nombre y apellidos,nombre_completo,True,nombre_completo,nombre_completo
+E090,q03,Fecha de inicio solicitada,fecha_actividad,False,,
+E091,q01,Nombre y apellidos del solicitante,nombre_completo,True,,nombre_completo
+E092,q01,Nombre de pila,nombre,True,,nombre
+E092,q02,Apellido primero,apellidos,True,,
+E093,q01,Nombre y apellidos,nombre_completo,True,nombre_completo,nombre_completo
+E093,q02,Correo,email,True,email,email
+E094,q01,Nombre,nombre,True,nombre,nombre
+E094,q02,Apellidos,apellidos,True,apellidos,apellidos
+E095,q01,Nombre completo,nombre_completo,True,nombre_completo,nombre_completo
+E095,q02,DNI,dni,True,dni,dni
+E095,q03,Correo,email,True,email,email
+E095,q09,Aceptación de política de privacidad,consentimiento_privacidad,False,,
+E095,q11,Acepto condiciones de asistencia,aceptar_condiciones,False,,
+E096,q01,Nombre,nombre,True,nombre,nombre
+E096,q02,Apellidos,apellidos,True,apellidos,apellidos
+E097,q01,Nombre y apellidos,nombre_completo,True,nombre_completo,nombre_completo
+E097,q02,Documento de identidad,dni,True,,
+E099,q01,Nombre y apellidos del participante,nombre_completo,True,,nombre_completo
+E100,q01,Nombre,nombre,True,nombre,nombre
+E100,q02,Apellidos,apellidos,True,apellidos,apellidos
+E100,q03,Correo,email,True,email,email

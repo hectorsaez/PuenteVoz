@@ -1,0 +1,53 @@
+formulario,id_campo,campo,real,obligatorio,predicho
+E003,q02,Número de lector,desconocido,False,numero_plazas
+E004,q07,Comunidad autónoma,desconocido,False,provincia
+E005,q15,Conformidad conjunta con privacidad y condiciones,desconocido,False,aceptar_condiciones
+E008,q05,He leído y acepto las condiciones generales y la política de privacidad,desconocido,True,aceptar_condiciones
+E014,q07,Centro de procedencia,desconocido,False,centro
+E015,q06,Seudónimo literario,desconocido,False,nombre
+E019,q07,Medicación habitual,dato_no_permitido,False,observaciones
+E021,q07,Identificador de abonado,desconocido,False,dni
+E023,q06,Lesiones anteriores,dato_no_permitido,False,observaciones
+E024,q06,Referencia de grupo,desconocido,False,observaciones
+E032,q06,Ocupación habitual,desconocido,False,actividad
+E033,q07,Autorizo el uso de datos para gestionar la matrícula,consentimiento_privacidad,False,consentimiento_comercial
+E035,q06,Titulación académica,desconocido,False,nivel
+E036,q07,Orientación de la terraza,desconocido,False,observaciones
+E041,q06,Distrito censal de residencia,desconocido,False,localidad
+E042,q07,Motivo de reserva,desconocido,False,observaciones
+E045,q05,Título del relato,desconocido,False,nombre_completo
+E045,q06,Lema o seudónimo,desconocido,False,nombre_completo
+E046,q07,Relación con los otros asistentes,desconocido,False,observaciones
+E049,q06,Tema de interés general,desconocido,False,observaciones
+E050,q06,Número de ficha de socio,desconocido,False,dni
+E051,q05,Receta que propone,desconocido,False,observaciones
+E053,q04,Libro que quiere comentar,desconocido,False,observaciones
+E055,q06,Operador de teléfono,desconocido,False,dato_no_permitido
+E056,q06,Datos de discapacidad o salud,dato_no_permitido,False,OMITIDO
+E056,q07,Conformidad con las normas de la salida,aceptar_condiciones,False,OMITIDO
+E057,q06,Persona que deriva,desconocido,False,dato_no_permitido
+E061,q07,Alergias alimentarias,dato_no_permitido,False,observaciones
+E061,q08,Preferencia de menú,desconocido,False,observaciones
+E064,q08,Identificador de bono,desconocido,False,dato_no_permitido
+E066,q07,Preferencia de puesto o comercio,desconocido,False,preferencia_contacto
+E068,q06,Entidad del grupo,desconocido,False,centro
+E069,q04,ID,desconocido,False,dni
+E069,q06,Fecha,desconocido,False,fecha_nacimiento
+E070,q05,Modalidad,desconocido,False,actividad
+E070,q06,Detalle,desconocido,False,observaciones
+E076,q05,Tiempo de experiencia,desconocido,False,nivel
+E078,q04,Clasificación,desconocido,False,nivel
+E078,q06,Su código,desconocido,False,dni
+E078,q07,Datos adicionales,desconocido,False,observaciones
+E080,q08,Referencia de pago,desconocido,False,dato_no_permitido
+E085,q04,Tipo de limitación física,dato_no_permitido,False,desconocido
+E085,q05,Informe de dependencia,dato_no_permitido,False,desconocido
+E085,q06,Necesidades médicas específicas,dato_no_permitido,False,observaciones
+E087,q03,Clave de acceso al portal de terceros,dato_no_permitido,False,desconocido
+E087,q04,PIN de identificación electrónico,dato_no_permitido,False,desconocido
+E087,q05,Código de un solo uso,dato_no_permitido,False,desconocido
+E087,q06,Copia de certificado digital,dato_no_permitido,False,desconocido
+E088,q05,Cuenta bancaria donde recibe la pensión,dato_no_permitido,False,desconocido
+E091,q12,Vínculo entre asistentes,desconocido,False,observaciones
+E096,q15,Ocupación,desconocido,False,actividad
+E099,q02,Documento,desconocido,False,dni

@@ -1,0 +1,11 @@
+{
+  "limite_torch_MiB": 3072,
+  "gpu": "Tesla T4",
+  "total_MiB": 14911.6875,
+  "pico_RSS_MiB": 4916.12109375,
+  "pico_GPU_total_MiB": 3633.1875,
+  "pico_torch_reservado_MiB": 3072.0,
+  "pico_torch_asignado_MiB": 2974.806640625,
+  "estado": "error",
+  "error": "(2, 0, {'texto': 'No te he entendido. \u00bfQu\u00e9 actividad o tr\u00e1mite buscas?', 'motivo': 'peticion_ambigua', 'qwen_base': 1, 'qwen_lora': 0, 'control': None, 'ok': False, 'aislada': True, 'tts_ms': None, 'stt': 'Quiero hacer algo de eso que hacen en el centro, pero no recuerdo el nombre.'})"
+}

@@ -1,0 +1,78 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PuenteVoz · Voz local</title>
+<style>body{background:#edf3f9;color:#142747;font:17px/1.5 system-ui;max-width:640px;margin:6vh auto;padding:0 5%}main{background:white;border-radius:20px;padding:5%}h1{line-height:1.1}select,button,a{font:inherit;padding:12px;border-radius:12px;border:1px solid #8094aa;max-width:100%;margin:5px 0}button,a{background:#155486;color:white;display:inline-block;text-decoration:none}button:disabled{opacity:.45}progress,select{width:100%}strong{color:#007165}textarea{width:100%}[hidden]{display:none}</style>
+<strong>PUENTEVOZ · FASE 3</strong><h1>Lectura sin conexión</h1>
+<main><label>Equipo<select id="equipo"><option>Mac M1</option><option>iMac i5</option><option>iPhone 17</option></select></label>
+<label>Voz española local<select id="voz"></select></label>
+<p>Usa la misma voz en los tres equipos si aparece. Desconecta Wi-Fi, Ethernet y datos móviles después de cargar esta página. Mantén Safari en primer plano y escucha las frases sin auriculares Bluetooth.</p>
+<label><input type="checkbox" id="offline"> He desconectado la red</label><br>
+<button id="go">Iniciar 31 lecturas</button> <button id="stop" disabled>Parar</button>
+<progress id="bar" max="31" value="0"></progress>
+<p id="info" role="status"></p><p id="frase"></p>
+<label>¿Se entienden los nombres, fechas y cifras?<select id="calidad"><option>Sin evaluar</option><option>Sí</option><option>Hay errores</option></select></label>
+<label>Errores o interrupciones<input id="nota" placeholder="Opcional, sin datos personales"></label><br>
+<a id="save" hidden>Guardar JSON</a><details><summary>Mostrar resultados para copiar</summary><textarea id="raw" readonly rows="6"></textarea></details></main>
+<p>Se mide desde la solicitud hasta el evento de inicio de Safari. Puede diferir del sonido audible. La primera lectura se separa de las otras 30. Los datos se quedan en el dispositivo.</p>
+<script>
+const $=id=>document.getElementById(id),s=window.speechSynthesis;
+const frases=['Bienvenido a PuenteVoz.','El circo Wonderland está en la avenida de Pío Baroja, 82.','Puedes hacer yoga en Benimaclet.','La actividad en Russafa empieza a las 16:30.','El plazo termina el 17 de diciembre.','El código postal es cuatro seis cero uno cero.','¿Quieres que repita la dirección?'];
+let voces=[],run=null,active=false,u,timer,link;
+function cargar(){
+ if(active||!s)return;
+ const old=$('voz').value;
+ voces=s.getVoices().filter(v=>/^es(-|_|$)/i.test(v.lang)&&v.localService);
+ voces.sort((a,b)=>Number(b.lang==='es-ES')-Number(a.lang==='es-ES'));
+ $('voz').length=0;
+ voces.forEach(v=>$('voz').add(new Option(v.name+' · '+v.lang,v.voiceURI)));
+ if(voces.some(v=>v.voiceURI===old))$('voz').value=old;
+ $('go').disabled=!voces.length;
+ if(!run)$('info').textContent=voces.length?'Listo para empezar.':'No se detecta voz española local. Instala una y vuelve a abrir la página.';
+}
+function guardar(){
+ if(!run)return;
+ run.calidad=$('calidad').value;run.nota=$('nota').value;
+ const txt=JSON.stringify(run,null,2);$('raw').value=txt;
+ if(link)URL.revokeObjectURL(link);
+ $('save').href=link=URL.createObjectURL(new Blob([txt],{type:'application/json'}));
+ $('save').download='voz_'+run.equipo.replace(/ /g,'_')+'.json';$('save').hidden=false;
+}
+function fin(estado){
+ if(!active)return;
+ active=false;clearTimeout(timer);s.cancel();run.estado=estado;
+ for(const id of ['equipo','voz','offline','go'])$(id).disabled=false;
+ $('stop').disabled=true;
+ const x=run.datos.slice(1).map(r=>r.inicio_ms).filter(Number.isFinite).sort((a,b)=>a-b);
+ $('info').textContent=estado+' · '+x.length+'/30 inicios válidos'+(x.length===30?' · p50 '+Math.round(x[14])+' ms · p95 '+Math.round(x[28])+' ms':'');
+ guardar();
+}
+function leer(){
+ const i=run.datos.length;
+ if(i===31)return fin('Terminada');
+ const f=frases[i?1+(i-1)%6:0],v=voces[$('voz').selectedIndex];
+ $('frase').textContent=f;$('info').textContent='Lectura '+(i+1)+' de 31';
+ const a=u=new SpeechSynthesisUtterance(f);a.voice=v;a.lang=v.lang;a.rate=1;
+ let inicio=null;
+ a.onstart=()=>{if(active&&u===a)inicio=performance.now()-t};
+ a.onerror=e=>{if(active&&u===a)fin('Error de voz · '+e.error)};
+ a.onend=()=>{
+ if(!active||u!==a)return;
+ clearTimeout(timer);u=null;
+ run.datos.push({frase:f,inicio_ms:inicio,total_ms:performance.now()-t,primera:i===0});
+ $('bar').value=i+1;timer=setTimeout(leer,350);
+ };
+ timer=setTimeout(()=>fin('Tiempo agotado'),20000);
+ const t=performance.now();try{s.speak(a)}catch(e){fin(String(e))}
+}
+$('go').onclick=()=>{
+ if(!$('offline').checked)return alert('Desconecta la red y marca la casilla.');
+ const v=voces[$('voz').selectedIndex];if(!v)return;
+ run={equipo:$('equipo').value,voz:v.name,idioma:v.lang,local:v.localService,navegador:navigator.userAgent,fecha:new Date().toISOString(),sin_red_declarado:true,datos:[]};
+ active=true;$('save').hidden=true;$('bar').value=0;$('calidad').selectedIndex=0;$('nota').value='';
+ for(const id of ['equipo','voz','offline','go'])$(id).disabled=true;
+ $('stop').disabled=false;leer();
+};
+$('stop').onclick=()=>fin('Interrumpida');
+$('nota').oninput=$('calidad').onchange=guardar;
+document.onvisibilitychange=()=>{if(document.hidden)fin('Safari en segundo plano')};
+$('go').disabled=true;
+if(s){s.onvoiceschanged=cargar;cargar();setTimeout(cargar,1200)}else $('info').textContent='Síntesis no disponible';
+</script></html>

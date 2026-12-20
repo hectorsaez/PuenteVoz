@@ -1,0 +1,38 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PuenteVoz · Coste y valor</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:4vh 4%;max-width:1180px;background:#f2f5fb;color:#102852;font:17px/1.45 system-ui}header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{color:#144ea3;font-weight:750}h1{font-size:clamp(28px,4vw,47px);letter-spacing:-.04em;line-height:1.1;margin:24px 0 12px}nav{justify-content:start;margin:20px 0}article,details{padding:20px;background:white;border-radius:16px}button,input{font:inherit;color:inherit;padding:9px;border-radius:9px;border:1px solid #aebdd4;background:white}button,summary{cursor:pointer}button[aria-pressed=true]{background:#16479c;color:white}strong{font-size:clamp(25px,3vw,39px);display:block;letter-spacing:-.035em}small,footer{font-size:14px;color:#415875}.grid,.inputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;margin:15px 0}label{font-size:15px}input{display:block;width:100%;margin-top:5px}.line{margin:12px 0}aside{background:#102852;color:white;border-radius:14px;padding:18px;margin:16px 0}.rail{background:#edf1f8;height:14px;border-radius:6px;overflow:hidden}.bar{height:100%}summary{font-weight:650}footer{margin-top:20px}.bad{color:#a73520}.ok{color:#006d59}@media(max-width:720px){.grid{grid-template-columns:1fr}.inputs{grid-template-columns:1fr 1fr}}@media print{details,nav{display:none}}
+</style>
+<header>PuenteVoz <small>Fase 6 · Escenarios ilustrativos sin IVA</small></header>
+<h1>¿Cuándo compensa ofrecer atención por voz?</h1>
+<p>Importes mensuales por entidad. Los precios de venta y la demanda son hipótesis. El plazo de reparto de la implantación afecta tanto al proveedor como al cliente.</p>
+<nav id="tabs"></nav>
+<div id="out" aria-live="polite"></div>
+<details open><summary>Ajustar supuestos</summary><div id="inputs" class="inputs"></div><small>La tarifa inicial corresponde a una instancia OVHcloud con dos L4. Prueba 1,58 €/h para el ejemplo de Scaleway. Cada botón superior restablece los valores del escenario.</small></details>
+<footer>El modelo usa horas facturadas, incluidas las ociosas. El saldo de la entidad expresa tiempo valorado en euros. La nómina podría permanecer igual. Un borrador correcto requiere todos los campos obligatorios verificados y revisión del usuario, sin envío. La capacidad de las L4 y la tasa de borradores correctos siguen pendientes de medición. Referencias de infraestructura · <a href="https://www.ovhcloud.com/es-es/public-cloud/prices/">OVHcloud</a> y <a href="https://www.scaleway.com/en/pricing/gpu/">Scaleway</a>.</footer>
+<script>
+const presets=[{"nombre": "Piloto", "volumen": 1000, "entidades": 1, "horas": 80, "soporte": 2, "exito": 70, "evitados": 5, "tarifa": 1.5, "bloques": 1, "otros": 30, "variable": 0.01, "tecnico": 35, "integracion": 20, "meses": 12, "alta": 900, "cuota": 249, "uso": 0.05, "minutos": 8, "hora": 24, "conversaciones_por_intento": 1.25}, {"nombre": "Compartido", "volumen": 5000, "entidades": 5, "horas": 240, "soporte": 4, "exito": 85, "evitados": 10, "tarifa": 1.5, "bloques": 1, "otros": 30, "variable": 0.01, "tecnico": 35, "integracion": 20, "meses": 12, "alta": 900, "cuota": 249, "uso": 0.05, "minutos": 8, "hora": 24, "conversaciones_por_intento": 1.25}, {"nombre": "Red", "volumen": 15000, "entidades": 10, "horas": 720, "soporte": 8, "exito": 90, "evitados": 12, "tarifa": 1.5, "bloques": 1, "otros": 30, "variable": 0.01, "tecnico": 35, "integracion": 20, "meses": 12, "alta": 900, "cuota": 249, "uso": 0.05, "minutos": 8, "hora": 24, "conversaciones_por_intento": 1.25}];
+const labels={volumen:'Conversaciones por entidad',conversaciones_por_intento:'Conversaciones por gestión iniciada',exito:'Borradores correctos (%)',entidades:'Entidades con igual uso',horas:'Horas facturadas por instancia',bloques:'Instancias de dos GPU',tarifa:'Tarifa por instancia (€/h)',otros:'Otros gastos por entidad (€)',variable:'Variable por conversación (€)',soporte:'Soporte mensual (h)',tecnico:'Coste técnico (€/h)',integracion:'Integración inicial (h)',meses:'Meses de reparto del alta',alta:'Alta al cliente (€)',cuota:'Cuota mensual (€)',uso:'Precio por gestión iniciada (€)',evitados:'Contactos evitados por 100 gestiones',minutos:'Minutos por contacto',hora:'Coste de atención (€/h)'};
+const el=k=>document.getElementById(k),fmt=(x,n=2)=>Number.isFinite(x)?x.toLocaleString('es-ES',{minimumFractionDigits:n,maximumFractionDigits:n}):'sin estimar',eur=(x,n=2)=>Number.isFinite(x)?fmt(x,n)+' €':'sin estimar';
+function calc(d){
+ const a=d.volumen/d.conversaciones_por_intento,b=a*d.exito/100,infra=d.tarifa*d.horas*d.bloques/d.entidades,
+ ops=infra+d.otros+d.variable*d.volumen+d.soporte*d.tecnico,
+ cost=ops+d.integracion*d.tecnico/d.meses,bill=d.cuota+a*d.uso,price=bill+d.alta/d.meses,
+ freed=a*d.evitados*d.minutos/6000,value=freed*d.hora,unit=d.minutos*d.hora/60;
+ return {a,b,infra,ops,cost,bill,price,freed,value,margin:price?(price-cost)*100/price:NaN,threshold:price===0?0:unit>0?Math.ceil(price/unit):NaN};
+}
+function draw(){
+ const d=Object.fromEntries(Object.keys(labels).map(k=>[k,el(k).valueAsNumber]));
+ if(Object.keys(labels).some(k=>!el(k).checkValidity()||!Number.isFinite(d[k]))){el('out').textContent='Revisa las entradas. Usa porcentajes de 0 a 100 y cantidades válidas.';return}
+ const {a,b,infra,ops,cost,bill,price,freed,value,margin,threshold}=calc(d);
+ const bar=(label,x,color)=>'<div class="line"><span>'+label+'</span><b>'+eur(x)+'</b></div><div class="rail"><div class="bar" style="background:'+color+';width:'+100*x/Math.max(cost,price,value,1)+'%"></div></div>';
+ el('out').innerHTML='<div class="grid"><article>Coste por conversación<strong>'+eur(cost/d.volumen,3)+'</strong><small>Por borrador correcto · '+eur(b>0?cost/b:NaN,3)+'</small></article><article>Margen de contribución<strong class="'+(price>=cost?'ok':'bad')+'">'+(price?fmt(margin,1)+' %':'Sin ingresos')+'</strong><small>Contribución · '+eur(price-cost)+'</small></article><article>Saldo para la entidad<strong class="'+(value>=price?'ok':'bad')+'">'+eur(value-price)+'</strong><small>'+fmt(freed,1)+' horas liberadas</small></article></div><article>'+bar('Coste de prestar el servicio',cost,'#62789b')+bar('Precio equivalente con alta',price,'#2352b4')+bar('Valor del tiempo liberado',value,'#008376')+'<p>Infraestructura · '+eur(infra)+' &nbsp; Operación total · '+eur(ops)+' &nbsp; Factura recurrente · '+eur(bill)+'</p><small>'+fmt(a,0)+' gestiones iniciadas · '+fmt(b,0)+' borradores correctos estimados. Para un margen del 30 %, el precio equivalente mínimo es '+eur(cost/.7)+'.</small></article><aside>'+(Number.isFinite(threshold)?'Para cubrir el precio, la entidad debe evitar al menos <b>'+fmt(threshold,0)+' contactos al mes</b>. El escenario supone '+fmt(a*d.evitados/100,1)+'.':'Con estos datos, el tiempo de atención no cubre el precio.')+'</aside>';
+}
+function set(i){
+ const d=presets[i];
+ el('tabs').innerHTML=presets.map((x,j)=>'<button aria-pressed="'+(i===j)+'" onclick="set('+j+')">'+x.nombre+'</button>').join('');
+ el('inputs').innerHTML=Object.entries(labels).map(([k,l])=>'<label>'+l+'<input type="number" required id="'+k+'" min="'+(['volumen','conversaciones_por_intento','entidades','horas','bloques','meses'].includes(k)?1:0)+'" step="'+(['volumen','entidades','bloques','meses'].includes(k)?1:'any')+'" '+(k==='exito'?'max="100"':k==='horas'?'max="744"':'')+' value="'+d[k]+'"></label>').join('');
+ draw()
+}
+el('inputs').oninput=draw;set(1);
+</script></html>

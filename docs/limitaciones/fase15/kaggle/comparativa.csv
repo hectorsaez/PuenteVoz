@@ -1,0 +1,4 @@
+modelo,voces,frases,exactas,WER_pct,mediana_STT_sintetico_ms,aciertos,evaluables,borradores_correctos,borradores_previstos,J_GPU_bloques_audio,pico_torch_MiB
+base,1,18,5,38.89,92.91,3,18,0,9,771.99,2730.9
+small,1,18,12,18.52,151.96,9,18,0,9,1889.94,3069.97
+turbo,1,18,12,17.59,209.5,9,18,0,9,2562.78,4127.11

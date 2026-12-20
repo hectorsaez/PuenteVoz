@@ -1,0 +1,32 @@
+# Celda nueva en la sesión original de Kaggle. No modifica la aplicación ni repite la carga.
+import subprocess, sys
+codigo = """
+import asyncio,json,sys
+from pathlib import Path
+import api.__main__ as api
+from concurrencia_gpu import backend
+anterior=api.prompt_con_catalogo
+def ampliar(prompt, catalogo):
+    original=anterior(prompt,catalogo)
+    titulos=[x['nombre'] for x in json.loads(Path(catalogo).read_text())]
+    nombres=sorted({t.rsplit(':',1)[1].strip() for t in titulos if ':' in t and len(t)>30 and 2<=len(t.rsplit(':',1)[1].strip())<=30},key=str.casefold)
+    print('Subtítulos añadidos',nombres)
+    return original.rstrip('.')+', '+', '.join(nombres)+'.' if nombres else original
+api.prompt_con_catalogo=ampliar
+async def check():
+    cfg=json.loads(Path(sys.argv[1]).read_text())
+    create,turn,close,finish,_,_=backend(cfg)
+    try:
+        for i in [0,1,2]:
+            sid=await create()
+            try:
+                for j in range(1 if i==2 else 2):
+                    r=await turn(sid,i,j,False,False)
+                    print(json.dumps(r,ensure_ascii=False),flush=True)
+            finally: await close(sid)
+    finally: await finish()
+asyncio.run(check())
+"""
+r=subprocess.run([sys.executable,'-c',codigo,str(OUT/'config.json')],cwd=ROOT,env=dict(env,CUDA_VISIBLE_DEVICES=cfg['devices'][0]),capture_output=True,text=True)
+print(r.stdout)
+if r.returncode:print(r.stderr[-1300:])
