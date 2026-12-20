@@ -8,3 +8,5 @@
 6. [Escenarios económicos](fase6/README.md). Presentar umbrales de viabilidad. No hay validación de demanda, contratación ni disposición a pagar.
 
 Se completaron la [prueba de carga 3.5](fase35/kaggle/README.md) y la [estimación económica 6.5](fase65/README.md). Ningún escenario alcanzó el objetivo del 95 % de turnos correctos en dos segundos. El [simulador de la fase 7](fase7/simulador.html) separa las mediciones de las proyecciones económicas.
+
+**[Fase 7.5 · Ráfagas extremas](fase75/kaggle/README.md)**. El 20 de diciembre se midieron hasta 256 solicitudes en el mismo instante. Con dos T4, delegar toda la voz redujo el P95 un 73,6 % en consultas sencillas y un 10,0 % cuando todas requerían Qwen. Son ráfagas de un turno con cola previa. La fase 3.5 distribuye los inicios a lo largo de cada minuto.

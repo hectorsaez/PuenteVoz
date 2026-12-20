@@ -1,4 +1,10 @@
-# PuenteVoz · Investigación de las fases 1 a 4
+# PuenteVoz · Limitaciones y defensa del producto
+
+[Guía de las siete fases, guion y preguntas del jurado](guia_defensa.md) · [Simulador final](fase7/simulador.html) · [Estado de los objetivos](estado_revision.md)
+
+El contenido siguiente recoge la investigación inicial. Para la presentación, consultar los resultados posteriores enlazados en la guía.
+
+## Investigación inicial de las fases 1 a 4
 
 [Revisión de los 16 objetivos y corrección de energía](fase1/REVISION.md)
 
