@@ -394,6 +394,26 @@ LOCAL_VALIDO = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+")
 DOMINIO_VALIDO = re.compile(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}")
 
 
+# Whisper casi nunca escribe la arroba que se dice («pepe gmail punto com»): delante de un dominio de correo
+# corriente se pone sola. Separado por espacio, cualquiera de ellos; pegado a lo anterior («pepegmail.com»), solo
+# los que no pueden ser el final de un nombre («live» sí podría: «olive»).
+_DOMINIO_FINAL = r"(?=\s*(?:\.|\bpunto\b)\s*[a-z]{2,4}\b\s*(?:(?:\.|\bpunto\b)\s*[a-z]{2,4}\b\s*)?$|\s*$)"
+_DOMINIO_SUELTO = re.compile(r"(?<=\s)(?:gmail|hotmail|outlook|yahoo|icloud|live|msn|aol|protonmail|telefonica|"
+                             r"ymail)" + _DOMINIO_FINAL)
+_DOMINIO_PEGADO = re.compile(r"(?<=[a-z0-9])(?:gmail|hotmail|outlook|yahoo|icloud|protonmail)" + _DOMINIO_FINAL)
+
+
+def arroba_ante_dominio(n: str) -> str:
+    """«pepe gmail punto com» → «pepe @ gmail punto com». Sin cambios si no acaba en un dominio corriente."""
+    for patron, dominio in DOMINIOS_DICTADOS:
+        n = re.sub(patron, dominio, n)
+    n = " ".join(n.split())
+    m = _DOMINIO_SUELTO.search(n) or _DOMINIO_PEGADO.search(n)
+    if not m or not n[:m.start()].strip(" .,;:"):
+        return n
+    return n[:m.start()].rstrip(" .,;:") + " @ " + n[m.start():]
+
+
 def _corregir_dominio(dominio: str) -> str:
     nombre, _, tld = dominio.rpartition(".")
     if not nombre:
@@ -464,6 +484,8 @@ def email(texto: str) -> tuple[str | None, str | None]:
         n = n.replace(",", " ")  # las comas de Whisper son pausas: un correo dictado no lleva comas
         n = re.sub(r"\ba\s?r+o[bv]a(?=[a-z]{2})", "arroba ", n)  # Whisper la pega a lo que sigue: «arrobagmail»
         n = re.sub(r"\ba\s?r+o[bv]a\b|@", " @ ", n)
+        if n.count("@") == 0:
+            n = arroba_ante_dominio(n)
         if n.count("@") == 0:
             return None, "email_sin_arroba"
         if n.count("@") > 1:

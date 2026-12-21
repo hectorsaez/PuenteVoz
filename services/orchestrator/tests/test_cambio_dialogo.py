@@ -119,7 +119,7 @@ def dictando(campo_formulario):
 
 
 def test_correo_mal_oido_da_la_ayuda_y_no_borra_el_borrador():
-    for oido in ("maria garcia gmail punto com", "mariagarcia.com", "María García, López, punto com"):
+    for oido in ("maria garcia empresa punto com", "mariagarcia.com", "María García, López, punto com"):
         g, s = dictando("Correo electrónico")
         r = g.procesar(s, oido)
         assert r.motivo == "dato_no_valido" and s.estado == Estado.ESPERA_DATO, oido
@@ -130,6 +130,15 @@ def test_correo_con_la_arroba_pegada_se_entiende_y_se_confirma():
     g, s = dictando("Correo electrónico")
     r = g.procesar(s, "María García, López, Arrobajemail.com")
     assert s.estado == Estado.ESPERA_CONFIRMACION_DATO and "gmail" in r.texto and s.campos_formulario
+
+
+def test_correo_sin_arroba_ante_un_dominio_corriente_la_pone_sola():
+    # Whisper casi nunca escribe la arroba dicha (pruebas del 21/12): delante de gmail, hotmail… se pone sola.
+    for oido, correo in (("María García gmail punto com", "mariagarcia@gmail.com"),
+                         ("pepe jotmail punto es", "pepe@hotmail.es"), ("juanperezgmail.com", "juanperez@gmail.com")):
+        g, s = dictando("Correo electrónico")
+        r = g.procesar(s, oido)
+        assert s.estado == Estado.ESPERA_CONFIRMACION_DATO and correo in r.texto, oido
 
 
 def test_telefono_mal_oido_da_la_ayuda_y_no_borra_el_borrador():

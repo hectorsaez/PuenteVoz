@@ -95,7 +95,10 @@ def compatible_ubicacion(actividad: dict[str, Any], filtros: dict[str, Any]) -> 
     if codigo_postal and str(actividad.get("codigo_postal") or "") != str(codigo_postal):
         return False
     fecha = filtros.get("fecha_actividad")
-    if fecha and actividad.get("fecha_inicio") != fecha:
+    # Un museo no tiene fecha propia: se visita cualquier día con sesión, y eso lo dice su página de entradas.
+    # Sin esta excepción, «quiero ir mañana al museo X» descartaba el museo y la búsqueda salía a internet.
+    museo_sin_fecha = actividad.get("tipo_oferta") == "entrada_museo" and not actividad.get("fecha_inicio")
+    if fecha and actividad.get("fecha_inicio") != fecha and not museo_sin_fecha:
         return False
     return True
 

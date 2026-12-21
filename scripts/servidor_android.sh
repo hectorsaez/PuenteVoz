@@ -23,7 +23,7 @@ cd "$ROOT_DIR"
 # Si quien llama ya eligió el modo (p. ej. iniciar_servidor.sh), prevalece sobre .env.
 # Lo que se fija al lanzar (p. ej. scripts/probar_clon_museos.sh o museos_web_real.sh) manda sobre el .env.
 PRIORITARIAS=(PUENTEVOZ_MODO_PRIVADO PUENTEVOZ_CLON_MUSEOS PUENTEVOZ_MUSEOS_REAL PUENTEVOZ_INSCRIPCION PUENTEVOZ_RED
-              PUENTEVOZ_HOST PUENTEVOZ_INTERPRETE PUENTEVOZ_GUARDAR_AUDIO)
+              PUENTEVOZ_HOST PUENTEVOZ_INTERPRETE PUENTEVOZ_GUARDAR_AUDIO PUENTEVOZ_CINES_ABC)
 declare -A elegidas=()
 for v in "${PRIORITARIAS[@]}"; do
   [[ -n "${!v+x}" ]] && elegidas[$v]="${!v}"
@@ -146,6 +146,14 @@ if [[ "${PUENTEVOZ_MUSEOS_REAL:-0}" == "1" ]]; then
   echo "ATENCIÓN: compra de entradas en la WEB REAL de museos (museosvalencia.omesa.es)."
 fi
 
+# Cines ABC (PUENTEVOZ_CINES_ABC=1, por defecto): «quiero ir al cine» lee la cartelera y las sesiones de su web
+# y enseña la página de butacas de la sesión elegida. Solo lee: la persona elige butacas y paga ella misma.
+extras_cine=()
+if [[ "${PUENTEVOZ_CINES_ABC:-1}" == "1" ]]; then
+  extras_cine=(--cines-abc)
+  echo "Cines ABC: cartelera y sesiones de cinesabc.com (la persona elige butacas y paga en la web del cine)."
+fi
+
 # Audio de las pruebas (con permiso de quien habla): PUENTEVOZ_GUARDAR_AUDIO=1. Nunca en modo privado.
 extras_audio=()
 if [[ "${PUENTEVOZ_GUARDAR_AUDIO:-0}" == "1" ]]; then
@@ -167,7 +175,9 @@ fi
 # y envía tras el «sí» final. no (por defecto) | simulado (portal de pruebas) | real (Ayuntamiento).
 INSCRIPCION="${PUENTEVOZ_INSCRIPCION:-no}"
 extras_inscripcion=()
-if [[ "$INSCRIPCION" != "no" ]]; then
+# La compra de entradas (web real o clon de museos) también usa el navegador del servidor, aunque la
+# inscripción municipal siga en «no».
+if [[ "$INSCRIPCION" != "no" || "${PUENTEVOZ_MUSEOS_REAL:-0}" == "1" || "${PUENTEVOZ_CLON_MUSEOS:-0}" == "1" ]]; then
   extras_inscripcion=(--group inscripcion)
   export PLAYWRIGHT_BROWSERS_PATH="$PWD/models/playwright"
 fi
@@ -185,6 +195,7 @@ python -m api \
   "${movil[@]}" \
   "${extras_audio[@]}" \
   "${extras_museos[@]}" \
+  "${extras_cine[@]}" \
   --interprete "$INTERPRETE" \
   --inscripcion "$INSCRIPCION" \
   "$@"

@@ -8,6 +8,7 @@ disco ni se escriben en los logs. Si se configura un token, todas las rutas
 from __future__ import annotations
 
 import hmac
+import re
 import ipaddress
 import threading
 import time
@@ -23,6 +24,10 @@ from .audio import guardar_audio_pruebas
 from .depuracion import sensible
 
 WEB = Path(__file__).parent / "web"
+# Versión de la web servida (la «?v=» de app.js en index.html): va en cada respuesta como X-PuenteVoz-Web.
+_VERSION = re.search(r"app\.js\?v=(\w+)", (WEB / "index.html").read_text(encoding="utf-8")) \
+    if (WEB / "index.html").is_file() else None
+VERSION_WEB = _VERSION[1] if _VERSION else None
 PREGUNTA_INICIAL = "¿En qué puedo ayudarte?"
 
 
@@ -173,6 +178,19 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
                 return Response("Acceso permitido solo desde la red local.", status_code=403,
                                 media_type="text/plain; charset=utf-8")
             return await call_next(request)
+
+    @app.middleware("http")
+    async def revalidar_web(request: Request, call_next):
+        # La carcasa de la web (index, app.js, estilos) sin Cache-Control la guardaba el navegador horas por su
+        # cuenta y, tras actualizar el servidor, seguía con el app.js viejo (21/12/2026: no salía el enlace de
+        # pago). «no-cache» = se puede guardar, pero se comprueba siempre con el servidor (ETag) antes de usarla.
+        respuesta = await call_next(request)
+        if request.method == "GET" and not request.url.path.startswith("/api/") \
+                and "cache-control" not in respuesta.headers:
+            respuesta.headers["Cache-Control"] = "no-cache"
+        if VERSION_WEB:  # la web abierta compara y, si es más vieja, se recarga al empezar otra conversación
+            respuesta.headers["X-PuenteVoz-Web"] = VERSION_WEB
+        return respuesta
 
     if modo_privado:
         @app.middleware("http")
@@ -327,6 +345,19 @@ def crear_app(transcriptor: Callable[[bytes], str], gestor, *, token: str | None
         def pagar_clon(codigo: str, resto: str):
             estado, cuerpo, cabeceras = puente.pedir(codigo, resto, "POST")
             return Response(cuerpo, status_code=estado, headers=cabeceras)
+
+    # Pasarela de pago de la web real de museos (resolver_pagina/pasarela.py): sin token de la API a propósito,
+    # porque la abre el navegador al pulsar el enlace; el código aleatorio de un solo uso (30 minutos) hace de
+    # llave y solo da esa página, que envía al banco el pedido que preparó la web del museo.
+    @app.get("/pasarela-museos/{codigo}")
+    def pasarela_museos(codigo: str):
+        from resolver_pagina.pasarela import obtener, pagina_envio
+        envio = obtener(codigo) if re.fullmatch(r"[\w-]{20,64}", codigo) else None
+        if envio is None:
+            return Response("Este enlace de pago ha caducado. Vuelve a PuenteVoz y pide la entrada otra vez.",
+                            status_code=404, media_type="text/plain; charset=utf-8")
+        return Response(pagina_envio(envio), media_type="text/html; charset=utf-8",
+                        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
     def comprobar_casilla(s, etiqueta: str, revision: int) -> None:
         if revision != s.revision_dialogo or etiqueta not in gestor.campos_editables(s):

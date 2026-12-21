@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from functools import cache
 from typing import TYPE_CHECKING
 
@@ -67,20 +68,24 @@ def _llamar_gemini(system: str, user: str, modelo_pydantic: type[BaseModel]):
     modelo = os.getenv("PUENTEVOZ_MODELO_GEMINI", MODELO_GEMINI).strip()
     if not re.fullmatch(r"gemini-[a-zA-Z0-9.-]+", modelo):
         raise ValueError("PUENTEVOZ_MODELO_GEMINI debe ser un identificador de modelo Gemini.")
-    respuesta = httpx.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent",
-        headers={"x-goog-api-key": clave},
-        json={
-            "systemInstruction": {"parts": [{"text": system}]},
-            "contents": [{"role": "user", "parts": [{"text": user}]}],
-            "generationConfig": {
-                "maxOutputTokens": 1024,
-                "responseMimeType": "application/json",
-                "responseJsonSchema": {**modelo_pydantic.model_json_schema(), "additionalProperties": False},
+    for intento in range(3):  # Gemini da 503 en picos de demanda (visto el 21/12/2026): se reintenta un poco
+        respuesta = httpx.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent",
+            headers={"x-goog-api-key": clave},
+            json={
+                "systemInstruction": {"parts": [{"text": system}]},
+                "contents": [{"role": "user", "parts": [{"text": user}]}],
+                "generationConfig": {
+                    "maxOutputTokens": 1024,
+                    "responseMimeType": "application/json",
+                    "responseJsonSchema": {**modelo_pydantic.model_json_schema(), "additionalProperties": False},
+                },
             },
-        },
-        timeout=httpx.Timeout(15.0, connect=5.0, read=30.0),
-    )
+            timeout=httpx.Timeout(15.0, connect=5.0, read=30.0),
+        )
+        if respuesta.status_code not in (429, 503) or intento == 2:
+            break
+        time.sleep(1.0 + intento)
     respuesta.raise_for_status()
     candidatos = respuesta.json().get("candidates") or []
     candidato = candidatos[0] if candidatos else {}

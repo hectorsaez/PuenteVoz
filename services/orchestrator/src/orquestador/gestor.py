@@ -31,9 +31,12 @@ from .datos import (AUTORIZO, BORRAR_DATOS, CAMPOS_SOLICITUD, CONFIRMA_NOMBRE_CO
                     NO_CORRECTO, OFERTA_NO, OMITIR, dice_no, empieza_por_no, leer_en_voz)
 from .formularios import CODIGOS, TIPOS_DICTABLES, CampoPortal, codigos_formulario
 from . import compra_entradas as entradas
+from . import cine
 
 
 logger = logging.getLogger(__name__)
+# Pasos del cine (cine, película, día y hora; nunca datos personales): el servidor lo activa con --cines-abc.
+registro_cine = logging.getLogger("orquestador.cine")
 
 
 class Estado(str, Enum):
@@ -188,10 +191,17 @@ class Sesion:
     reclamados: set[str] = field(default_factory=set)  # obligatorios omitidos que ya se volvieron a pedir
     # Compra de entradas (compra_entradas.py): cantidad, día y hora elegidos en la página de compra.
     compra: entradas.CompraEnCurso | None = field(default=None, repr=False)
+    # Ir al cine (cine.py): película, día y sesión elegidos por voz; las butacas las elige la persona.
+    cine: cine.CineEnCurso | None = field(default=None, repr=False)
+    # Página de butacas ya enseñada (para «ya he elegido las butacas»): película, cine, día y hora, enlace.
+    # Tras «ya he elegido», «fase» dice qué se espera: «correo», «confirmar_correo» o «condiciones».
+    cine_abierta: dict[str, Any] | None = field(default=None, repr=False)
 
     @property
     def recogiendo_datos(self) -> bool:
-        return self.estado in ESTADOS_DATOS or self.oferta_datos_pendiente
+        # El correo para el cine también es un dato personal: el registro no debe verlo.
+        return (self.estado in ESTADOS_DATOS or self.oferta_datos_pendiente
+                or bool(self.cine_abierta and self.cine_abierta.get("fase")))
 
     def olvidar_datos(self) -> bool:
         """Borra todo dato personal de la sesión. Devuelve si había alguno."""
@@ -239,6 +249,11 @@ class Respuesta:
     campos_editables: tuple[str, ...] = ()
     # Una entrada recién comprada o apartada, para «Mis entradas» del dispositivo (solo en esa respuesta).
     entrada: dict[str, Any] | None = None
+    # Lista anidada para la pantalla (cartelera, sesiones): [{titulo, elementos: [{texto, decir}]}]. Tocar un
+    # elemento equivale a decir su «decir».
+    lista: tuple[dict[str, Any], ...] = ()
+    # Lo que la app escribe en la página del cine («Confirmar»): {correo, aceptar}. Solo en esa respuesta.
+    rellenar: dict[str, Any] | None = field(default=None, repr=False)
 
     def como_dict(self) -> dict[str, Any]:
         dato = asdict(self)
@@ -560,6 +575,7 @@ class Orquestador:
                  preguntar_ubicacion: bool = False,
                  interprete: Any = None,
                  portal: Any = None,
+                 cines: Any = None,
 
                  interpretar_detalle: Callable[[str], str | None] | None = None):
         if not math.isfinite(confianza_minima) or not 0 <= confianza_minima <= 1:
@@ -576,6 +592,8 @@ class Orquestador:
         self.interprete = interprete
         # Navegador del servidor para inscribir sin que la persona toque el portal (opcional).
         self.portal = portal
+        # Cartelera y sesiones de los Cines ABC (resolver_pagina.cines_abc.CarteleraABC); None: sin cine.
+        self.cines = cines
         self.localizador = localizador
         self.reloj = reloj
         self.interpretar_detalle = interpretar_detalle
@@ -662,6 +680,8 @@ class Orquestador:
         s.fichas_rechazadas.clear()
         s.opciones_listadas.clear()
         s.quiere_recomendacion = False
+        s.cine = None
+        s.cine_abierta = None
         return s.olvidar_datos()
 
     def _cancelar(self, s: Sesion, *, nueva_busqueda: bool = False) -> Respuesta:
@@ -1273,17 +1293,360 @@ class Orquestador:
         s.compra = entradas.CompraEnCurso.desde_pagina(sesion.info)
         # La apertura queda en la compra hasta llegar a los datos: así nadie la toma por un formulario pendiente.
         s.compra.apertura, s.apertura_municipal = s.apertura_municipal, None
-        return self._responder(s, entradas.pregunta_cantidad(s.compra), "pedir_cantidad_entradas")
+        return self._pedir_cantidad(s)
+
+    def _responder_lista(self, s: Sesion, texto: str, motivo: str, lista: list[dict]) -> Respuesta:
+        return replace(self._responder(s, texto, motivo), lista=tuple(lista))
+
+    def _pedir_cantidad(self, s: Sesion, prefijo: str = "") -> Respuesta:
+        """Cuántas entradas y de qué tipo; los tipos, separados por precio en la pantalla."""
+        respuesta = self._responder(s, prefijo + entradas.pregunta_cantidad(s.compra), "pedir_cantidad_entradas")
+        return replace(respuesta, lista=tuple(entradas.lista_tipos(s.compra)))
+
+    # --- Ir al cine (Cines ABC) -------------------------------------------------------------------
+    # Primero el cine, luego su cartelera (solo la de ese cine), la película y la sesión; elegida la sesión, se
+    # enseña la página de butacas del cine. Desde ahí la persona elige las butacas, confirma y paga sola: el
+    # servidor no abre esa página.
+
+    def _responder_cine(self, s: Sesion, texto: str, motivo: str, *, lista: list[dict] | tuple = (),
+                        url: str | None = None, voz: str | None = None) -> Respuesta:
+        s.estado = Estado.INICIO
+        s.url_portal = url
+        c = s.cine
+        registro_cine.info("Cine: %s%s%s%s", motivo, f" · {cine.CINES.get(c.cine, (c.cine,))[0]}" if c and c.cine else "",
+                           f" · {c.titulo}" if c and c.titulo else "", f" → {url}" if url else "")
+        respuesta = self._responder(s, texto, motivo, "mostrar_portal" if url else None, detallado=True,
+                                    texto_voz=voz)
+        s.url_portal = None
+        return replace(respuesta, lista=tuple(lista))
+
+    def _empezar_cine(self, s: Sesion, texto: str, literal: str) -> Respuesta:
+        self._reiniciar_busqueda(s)
+        dichos = cine.cines_dichos(literal)
+        cines = dichos or set(cine.CINES_VALENCIA)
+        try:
+            peliculas = self.cines.peliculas(cines)
+        except Exception as error:
+            logger.warning("Cines ABC: no se pudo leer la cartelera (%s).", type(error).__name__)
+            return self._responder_cine(
+                s, "Ahora mismo no puedo leer la cartelera de los Cines ABC. Te dejo su página para que la mires.",
+                "cine_sin_cartelera", url="https://www.cinesabc.com/")
+        if not peliculas:
+            return self._responder_cine(s, f"No encuentro películas en cartelera en {cine.nombre_cines(cines)}.",
+                                        "cine_sin_cartelera")
+        s.cine = cine.CineEnCurso("cine", cines, peliculas)
+        # «Quiero ver Dune en el cine»: si ya dice la película, se salta la cartelera.
+        titulos = cine.elegir_pelicula(texto, s.cine.titulos())
+        if titulos:
+            return self._cine_titulos(s, titulos, literal)
+        con_cartelera = {p.subdominio for p in peliculas}
+        if len(con_cartelera) == 1:
+            return self._mostrar_cartelera(s, next(iter(con_cartelera)))
+        return self._preguntar_cine(s)
+
+    def _preguntar_cine(self, s: Sesion, prefijo: str = "", titulo: str | None = None) -> Respuesta:
+        """«¿A qué cine quieres ir?»: un botón por cine (con cuántas películas tiene, o la película elegida)."""
+        c = s.cine
+        c.fase, c.cine, c.titulo, c.sesiones, c.pendientes, c.dia = "cine", None, titulo, [], [], None
+        peliculas = [p for p in c.peliculas if titulo is None or p.titulo == titulo]
+        cines = [sub for sub in cine.CINES if any(p.subdominio == sub for p in peliculas)]
+        nombres = cine.lista_en_texto([cine.CINES[sub][0] for sub in cines])
+        if titulo:
+            texto = f"{prefijo}{titulo} la ponen en {nombres}. ¿A qué cine quieres ir?"
+        else:
+            texto = f"{prefijo}¿A qué cine quieres ir? Tienes {nombres}."
+        return self._responder_cine(s, texto, "cine_elegir_cine", lista=cine.lista_cines(peliculas, titulo))
+
+    def _mostrar_cartelera(self, s: Sesion, subdominio: str, prefijo: str = "", *, leer: bool = False) -> Respuesta:
+        c = s.cine
+        c.fase, c.cine, c.candidatas, c.titulo, c.sesiones, c.pendientes, c.dia = (
+            "pelicula", subdominio, [], None, [], [], None)
+        nombre = cine.CINES.get(subdominio, (subdominio,))[0]
+        texto = (f"{prefijo}En {nombre} hay {len(c.titulos())} películas en cartelera. "
+                 "¿Cuál te gusta? Dime el título o tócala en la lista.")
+        # Si la pide («muéstrame las recomendaciones», «léemelas»), también se leen los títulos.
+        voz = (f"{prefijo}En {nombre} hay estas películas: {cine.lista_en_texto(c.titulos())}. ¿Cuál te gusta?"
+               if leer else None)
+        return self._responder_cine(s, texto, "cine_cartelera", lista=cine.lista_cartelera(c.del_cine()), voz=voz)
+
+    def _turno_cine(self, s: Sesion, texto: str, literal: str) -> Respuesta | None:
+        """Un turno dentro del cine. None: la frase no es del cine y sigue el diálogo normal."""
+        c = s.cine
+        if literal in CANCELACIONES or entradas.pide_cancelar(texto) or literal in BORRAR_DATOS:
+            s.cine = None
+            return self._cancelar(s)
+        dichos = cine.cines_dichos(literal)
+        if dichos and not dichos <= c.cines:  # otro cine u otra ciudad: se empieza con esa cartelera
+            return self._empezar_cine(s, texto, literal)
+        if c.fase != "cine" and cine.OTRO_CINE.search(literal):
+            return self._preguntar_cine(s)
+        if c.fase == "cine":
+            titulos = cine.elegir_pelicula(texto, c.titulos()) if c.titulo is None else []
+            if titulos:  # «Ahora los suegros son ellos en el Park»: película y cine a la vez
+                return self._cine_titulos(s, titulos, literal)
+            elegidos = [sub for sub in (dichos or ()) if any(p.subdominio == sub and (c.titulo is None
+                        or p.titulo == c.titulo) for p in c.peliculas)]
+            posicion = cine.ordinal_dicho(literal)
+            if not elegidos and posicion is not None:  # «el primero»: en el orden en que se han dicho
+                ofrecidos = [sub for sub in cine.CINES if any(p.subdominio == sub and (c.titulo is None
+                             or p.titulo == c.titulo) for p in c.peliculas)]
+                if -len(ofrecidos) <= posicion < len(ofrecidos):
+                    elegidos = [ofrecidos[posicion]]
+            if len(elegidos) == 1:
+                c.intentos = 0
+                if c.titulo:
+                    c.cine = elegidos[0]
+                    return self._cine_titulos(s, [c.titulo], literal)
+                return self._mostrar_cartelera(s, elegidos[0])
+            c.intentos += 1
+            if c.intentos >= 3:
+                s.cine = None  # no se insiste: se atiende la frase como una petición cualquiera
+                return None
+            return self._preguntar_cine(s, "No te he entendido. ", c.titulo)
+        if c.fase == "pelicula" and cine.pide_lista(literal) and not cine.elegir_pelicula(texto, c.titulos()):
+            if re.search(r"\bcines\b", literal) or c.cine is None:
+                return self._preguntar_cine(s)
+            return self._mostrar_cartelera(s, c.cine, leer=True)
+        if c.fase == "cine" and cine.pide_lista(literal) and not dichos:
+            return self._preguntar_cine(s)
+        if c.fase == "pelicula":
+            opciones = c.candidatas or c.titulos()
+            titulos = cine.elegir_pelicula(texto, opciones)
+            if not titulos and c.candidatas:
+                titulos = cine.elegir_pelicula(texto, c.titulos())
+            if titulos:
+                return self._cine_titulos(s, titulos, literal)
+            if dichos and len(dichos) == 1 and next(iter(dichos)) != c.cine:
+                return self._mostrar_cartelera(s, next(iter(dichos)))
+            c.intentos += 1
+            if c.intentos >= 3:
+                s.cine = None
+                return None
+            if c.candidatas:
+                return self._responder_cine(s, f"¿Cuál de estas: {cine.lista_en_texto(c.candidatas)}?",
+                                            "cine_elegir_pelicula", lista=self._lista_candidatas(c))
+            return self._responder_cine(
+                s, "No encuentro esa película en la cartelera. Dime el título o tócala en la lista.",
+                "cine_pelicula_no_entendida", lista=cine.lista_cartelera(c.del_cine()))
+        # Eligiendo la sesión.
+        if cine.OTRA_PELICULA.search(literal):
+            return self._mostrar_cartelera(s, c.cine) if c.cine else self._preguntar_cine(s)
+        hoy = self.reloj()
+        eleccion = cine.elegir_sesion(texto, c, hoy)
+        if eleccion.tipo == "nada":
+            otra = [t for t in cine.elegir_pelicula(texto, c.titulos()) if t != c.titulo]
+            if otra:
+                return self._cine_titulos(s, otra, literal)
+            c.intentos += 1
+            if c.intentos >= 3:
+                s.cine = None
+                return None
+            return self._preguntar_dia_cine(s, "No te he entendido. ")
+        c.intentos = 0
+        if eleccion.tipo == "elegida":
+            pelicula, sesion = eleccion.sesiones[0]
+            if sesion.libres is not None and sesion.libres <= 0:
+                return self._preguntar_dia_cine(s, "Esa sesión está completa. ", dia=sesion.fecha)
+            return self._cine_butacas(s, pelicula, sesion)
+        if eleccion.tipo == "dia":
+            return self._preguntar_dia_cine(s, dia=eleccion.dia)
+        if eleccion.tipo == "sin_sesiones_dia":
+            return self._preguntar_dia_cine(s, f"{cine.nombre_dia(eleccion.dia, hoy).capitalize()} no hay sesiones. ")
+        if eleccion.tipo == "varias":
+            c.pendientes = list(eleccion.sesiones)
+            if eleccion.dia:
+                c.dia = eleccion.dia
+            cuando = cine.nombre_dia(eleccion.dia, hoy) if eleccion.dia else ""
+            texto_r = f"{cuando.capitalize() + ' hay' if cuando else 'Hay'} sesión {cine.horas_del_dia(c.pendientes)}."
+            texto_r += " ¿Te vale?" if len(c.pendientes) == 1 else " ¿Cuál quieres?"
+            return self._responder_cine(s, texto_r, "cine_elegir_sesion",
+                                        lista=cine.lista_sesiones(c.pendientes, hoy))
+        # «no_hay»: a esa hora no hay; se dicen las que sí.
+        return self._preguntar_dia_cine(s, "A esa hora no hay sesión. ", dia=eleccion.dia)
+
+    @staticmethod
+    def _lista_candidatas(c: cine.CineEnCurso) -> list[dict]:
+        return cine.lista_cartelera([p for p in c.del_cine() if p.titulo in c.candidatas])
+
+    def _cine_titulos(self, s: Sesion, titulos: list[str], literal: str) -> Respuesta:
+        c = s.cine
+        c.intentos = 0
+        if len(titulos) > 1:
+            c.fase, c.candidatas = "pelicula", titulos[:6]
+            return self._responder_cine(s, f"¿Cuál de estas: {cine.lista_en_texto(c.candidatas)}?",
+                                        "cine_elegir_pelicula", lista=self._lista_candidatas(c))
+        titulo = titulos[0]
+        peliculas = [p for p in c.peliculas if p.titulo == titulo]
+        dichos = cine.cines_dichos(literal)
+        if dichos and any(p.subdominio in dichos for p in peliculas):
+            peliculas = [p for p in peliculas if p.subdominio in dichos]
+        elif c.cine and any(p.subdominio == c.cine for p in peliculas):
+            peliculas = [p for p in peliculas if p.subdominio == c.cine]
+        if len({p.subdominio for p in peliculas}) > 1:  # la ponen en varios cines: se pregunta en cuál
+            return self._preguntar_cine(s, titulo=titulo)
+        pelicula = peliculas[0]
+        c.cine = pelicula.subdominio
+        try:
+            sesiones = [(pelicula, x) for x in self.cines.sesiones(pelicula)]
+        except Exception as error:
+            logger.warning("Cines ABC: no se pudieron leer las sesiones (%s).", type(error).__name__)
+            s.cine = None
+            return self._responder_cine(
+                s, f"No he podido leer las sesiones de {titulo}. Te abro su página en {pelicula.cine}: allí "
+                   "eliges la sesión y las butacas, y pagas tú.", "cine_sesiones_en_pagina", url=pelicula.url)
+        sesiones.sort(key=lambda x: x[1].momento)
+        c.fase, c.candidatas, c.titulo, c.sesiones = "sesion", [], titulo, sesiones
+        if not sesiones:
+            return self._mostrar_cartelera(s, c.cine, f"{titulo} no tiene sesiones a la venta en {pelicula.cine} "
+                                                      "ahora mismo. ")
+        hoy = self.reloj()
+        dia = hoy if any(x[1].fecha == hoy for x in sesiones) else sesiones[0][1].fecha
+        prefijo = f"{titulo}. "
+        if dia != hoy:
+            prefijo += "Hoy ya no quedan sesiones. "
+        return self._preguntar_dia_cine(s, prefijo, dia=dia)
+
+    def _preguntar_dia_cine(self, s: Sesion, prefijo: str = "", *, dia: date | None = None) -> Respuesta:
+        """«¿Qué día quieres ir? Para hoy hay…»: las sesiones de un día y la lista de la semana."""
+        c = s.cine
+        hoy = self.reloj()
+        if dia is None or not any(x[1].fecha == dia for x in c.sesiones):
+            dia = next((x[1].fecha for x in c.sesiones if x[1].fecha >= (dia or hoy)), c.sesiones[0][1].fecha)
+        c.dia = dia
+        c.pendientes = [x for x in c.sesiones if x[1].fecha == dia and x[1].libres != 0]
+        if not c.pendientes:
+            c.pendientes = [x for x in c.sesiones if x[1].fecha == dia]
+        cuando = cine.nombre_dia(dia, hoy)
+        horas = cine.horas_del_dia(c.pendientes)
+        if dia == hoy:
+            texto = f"{prefijo}¿Qué día quieres ir? Para hoy hay sesión {horas}."
+        else:
+            texto = f"{prefijo}¿Qué día quieres ir? {cuando.capitalize()} hay sesión {horas}."
+        texto += " Elige una o dime otro día."
+        return self._responder_cine(s, texto, "cine_elegir_sesion", lista=cine.lista_sesiones(c.sesiones, hoy))
+
+    def _cine_butacas(self, s: Sesion, pelicula: Any, sesion: Any) -> Respuesta:
+        hoy = self.reloj()
+        s.cine = None
+        detalle = f"sala {sesion.sala}" if sesion.sala else ""
+        libres = f", quedan {sesion.libres} butacas libres" if sesion.libres else ""
+        texto = (f"Perfecto: {pelicula.titulo}, {cine.nombre_dia(sesion.fecha, hoy)} a las {sesion.hora} en "
+                 f"{pelicula.cine}{' (' + detalle + ')' if detalle else ''}{libres}. Te abro la página del cine: "
+                 "toca en el plano las butacas que quieras. Cuando las tengas, pulsa «Cerrar» y dime «ya he "
+                 "elegido las butacas», y te llevo a confirmar. El pago lo haces tú: yo no veo ni guardo tu tarjeta.")
+        respuesta = self._responder_cine(s, texto, "cine_butacas", url=sesion.url_butacas)
+        s.cine_abierta = {"titulo": pelicula.titulo, "cine": pelicula.cine, "url": sesion.url_butacas}
+        return respuesta
+
+    def _cine_continuar(self, s: Sesion) -> Respuesta:
+        """«Ya he elegido las butacas»: la app pulsa «Comprar entradas» en la página del cine guardada (sin
+        enseñarla; lleva a «Confirmar») y aquí se pide el correo que el cine pide para mandar las entradas."""
+        abierta = s.cine_abierta
+        abierta.update(fase="correo", intentos=0)
+        abierta.pop("correo", None)
+        texto = (f"Muy bien. Paso tus butacas de {abierta['cine']} a «Confirmar». Para enviarte las entradas, "
+                 "el cine pide tu correo electrónico. ¿Cuál es? Dímelo así: «pepe arroba gmail punto com».")
+        return self._responder_cine(s, texto, "cine_continuar", url=abierta["url"])
+
+    def _turno_confirmar_cine(self, s: Sesion, texto: str, literal: str) -> Respuesta:
+        """Correo y condiciones de «Confirmar» en el cine. El correo solo va a la app (que lo escribe en la
+        página del cine): ni se registra ni se guarda tras este paso. Las casillas de condiciones solo se marcan
+        si la persona lo acepta; la de publicidad, nunca. Pagar lo hace ella."""
+        abierta = s.cine_abierta
+        fase = abierta["fase"]
+        if literal in CANCELACIONES or re.fullmatch(r"(?:no quiero|ya no quiero|dejalo|deja(?:lo)? estar)"
+                                                    r"(?: (?:comprar|ir|las entradas|nada))*", literal):
+            s.cine_abierta = None
+            return self._responder_cine(s, "De acuerdo, lo dejo. Las butacas se liberan solas en unos minutos.",
+                                        "cine_cancelado")
+        if fase != "condiciones" and cine.ya_elegidas(literal):
+            return self._cine_continuar(s)
+        if fase == "correo":
+            try:
+                from dictado import email as dictar_email
+            except ImportError:
+                dictar_email = None
+            valor = dictar_email(texto)[0] if dictar_email else None
+            if valor is None:
+                abierta["intentos"] = abierta.get("intentos", 0) + 1
+                if abierta["intentos"] >= 3:
+                    return self._cine_rellenar(s, None, aceptar=False)
+                return self._responder_cine(
+                    s, "No he entendido bien el correo. Dímelo despacio, por ejemplo «pepe arroba gmail punto com». "
+                       "También puedes escribirlo.", "cine_pedir_correo")
+            abierta.update(fase="confirmar_correo", correo=valor)
+            if tld := self._gmail_corregido(texto, valor):
+                aviso = (f"Has dicho gmail punto {tld}, pero los correos de Gmail acaban siempre en punto com. "
+                         f"He puesto «{valor}». ¿Es correcto?")
+                return self._responder_cine(s, aviso, "cine_confirmar_correo",
+                                            voz=aviso.replace(f"«{valor}»", leer_en_voz("email", valor)))
+            return self._responder_cine(s, f"He entendido «{valor}». ¿Es correcto?", "cine_confirmar_correo",
+                                        voz=f"He entendido {leer_en_voz('email', valor)}. ¿Es correcto?")
+        no = literal in NO_CORRECTO or dice_no(literal)
+        si = not no and (literal in ES_CORRECTO or es_si_en("declaracion", texto)
+                         or bool(re.match(r"(?:si|vale|claro|de acuerdo|acepta|aceptalas|aceptalo|adelante)\b", literal)))
+        if fase == "confirmar_correo":
+            if si:
+                abierta["fase"] = "condiciones"
+                return self._responder_cine(
+                    s, "Para comprar, el cine pide aceptar sus condiciones de compra y su política de privacidad, "
+                       "y que declares que tienes más de 14 años. ¿Las acepto por ti? La casilla de publicidad la "
+                       "dejo sin marcar.", "cine_condiciones")
+            if no:
+                abierta.update(fase="correo", intentos=0)
+                abierta.pop("correo", None)
+                return self._responder_cine(s, "Vale. Dime otra vez tu correo, despacio.", "cine_pedir_correo")
+            return self._responder_cine(s, f"¿El correo «{abierta['correo']}» es correcto? Di «sí» o «no».",
+                                        "cine_confirmar_correo",
+                                        voz=f"¿El correo {leer_en_voz('email', abierta['correo'])} es correcto? "
+                                            "Di sí o no.")
+        # fase == "condiciones"
+        if si:
+            return self._cine_rellenar(s, abierta["correo"], aceptar=True)
+        if no:
+            return self._cine_rellenar(s, abierta["correo"], aceptar=False)
+        return self._responder_cine(s, "¿Acepto por ti las condiciones de compra y la política de privacidad del "
+                                       "cine? Di «sí» o «no».", "cine_condiciones")
+
+    def _cine_rellenar(self, s: Sesion, correo: str | None, *, aceptar: bool) -> Respuesta:
+        abierta, s.cine_abierta = s.cine_abierta, None  # el correo no se queda en la sesión
+        if correo is None:
+            texto = (f"No consigo entender el correo. Te abro la página de {abierta['cine']}: escríbelo tú en "
+                     "«Escribe tu email», marca las dos casillas de condiciones y pulsa «Comprar entradas».")
+        elif aceptar:
+            texto = ("Hecho. Pongo tu correo, acepto las condiciones y te llevo al pago del banco. Revisa allí el "
+                     "precio y paga tú: yo no veo ni guardo tu tarjeta.")
+        else:
+            texto = ("De acuerdo, no las acepto. Te pongo el correo y te abro la página: si quieres comprar, marca tú "
+                     "las dos casillas de condiciones y pulsa «Comprar entradas».")
+        respuesta = self._responder_cine(s, texto, "cine_rellenar")
+        return replace(respuesta, rellenar={"correo": correo or "", "aceptar": bool(correo and aceptar)})
 
     def _turno_compra(self, s: Sesion, texto: str) -> Respuesta:
         c = s.compra
         if entradas.pide_cancelar(texto):
             return self._cancelar(s)
         if c.fase == "cantidad":
-            cantidades = entradas.entender_cantidad(texto, c.tipos)
+            cantidades = None
+            dicho = entradas.tipo_dicho(texto, c.tipos)
+            pendiente = next((t for t in c.tipos if t["id"] == c.tipo_pendiente), None)
+            n = entradas.cantidad_dicha(texto, c.tipos)
+            if pendiente and n is not None and dicho in (None, pendiente):
+                # Tras tocar un tipo («Estudiantes»), basta el número.
+                if not pendiente["minimo"] <= n <= pendiente["maximo"]:
+                    return self._responder_lista(s, f"Esa entrada es para entre {pendiente['minimo']} y "
+                                                    f"{pendiente['maximo']} personas. ¿Cuántas quieres?",
+                                                 "pedir_cantidad_entradas", entradas.lista_cuantas(pendiente))
+                cantidades = {pendiente["id"]: n}
+            if cantidades is None:
+                cantidades = entradas.entender_cantidad(texto, c.tipos)
             if not cantidades:
-                return self._responder(s, "No he entendido cuántas entradas. " + entradas.pregunta_cantidad(c),
-                                       "pedir_cantidad_entradas")
+                if dicho is not None and n is None:  # el tipo sin cuántas: se pregunta solo eso
+                    c.tipo_pendiente = dicho["id"]
+                    return self._responder_lista(s, entradas.pregunta_cuantas(dicho), "pedir_cantidad_entradas",
+                                                 entradas.lista_cuantas(dicho))
+                return self._pedir_cantidad(s, "No he entendido cuántas entradas. ")
+            c.tipo_pendiente = None
             c.cantidades, c.fase = cantidades, "dia"
             return self._responder(s, entradas.pregunta_dia(c), "pedir_dia_entradas")
         if c.fase == "dia":
@@ -1571,7 +1934,8 @@ class Orquestador:
         """El navegador del servidor solo sabe inscribir en fichas del portal municipal."""
         if s.propuesta is not None and s.propuesta.tipo_tramite == "compra_entradas":
             return self._compra_en_servidor()
-        return (self.portal is not None and s.propuesta is not None
+        return (self.portal is not None and getattr(self.portal, "inscripcion_municipal", True)
+                and s.propuesta is not None
                 and s.propuesta.tipo_tramite in (None, "solicitud_inscripcion_online"))
 
     def _abrir_en_servidor(self, s: Sesion) -> Respuesta:
@@ -1786,7 +2150,9 @@ class Orquestador:
                                 + " Cuando pagues, la entrada aparecerá en «Mis entradas». He borrado tus datos.",
                                 "pago_municipal", "mostrar_portal")
             s.url_portal = None  # el enlace va solo en esta respuesta
-            localizador = (estado.url or "").rstrip("/").rsplit("/", 1)[-1] or None
+            # En el clon la pasarela lleva el localizador al final; el enlace a la pasarela real es solo un código.
+            localizador = (None if (estado.url or "").startswith("/pasarela-museos/")
+                           else (estado.url or "").rstrip("/").rsplit("/", 1)[-1] or None)
             return replace(r, entrada=entradas.ficha_entrada(compra, nombre, sede, localizador, pagada=False))
         if estado.fase != "enviada":
             return self._responder(s, "No he podido confirmar la compra. Antes de intentarlo otra vez, mira si te "
@@ -2770,6 +3136,18 @@ class Orquestador:
             s.confirmacion_apertura = s.confirmacion_aviso = False
             s.confirmacion_envio = s.confirmacion_declaracion = False
             return self._responder(s, TEXTO_TARJETA, "tarjeta_no_se_usa")
+        if s.cine is None and s.cine_abierta and s.cine_abierta.get("fase") and s.compra is None:
+            return self._turno_confirmar_cine(s, texto, literal)
+        if (s.cine is None and s.cine_abierta and not s.recogiendo_datos and s.compra is None
+                and cine.ya_elegidas(literal)):
+            return self._cine_continuar(s)
+        if s.cine is not None:
+            respuesta = self._turno_cine(s, texto, literal)
+            if respuesta is not None:
+                return respuesta
+        elif (self.cines is not None and not s.recogiendo_datos and s.compra is None and s.portal_servidor is None
+              and cine.pide_cine(literal)):
+            return self._empezar_cine(s, texto, literal)
         if s.compra is not None and s.compra.fase in ("cantidad", "dia", "hora") and literal not in BORRAR_DATOS:
             return self._turno_compra(s, texto)
         if s.estado == Estado.CANCELADO:

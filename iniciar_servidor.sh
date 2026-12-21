@@ -66,9 +66,15 @@ else
 fi
 
 opciones=()
-if ! grep -qE '^ANTHROPIC_API_KEY=.+' .env 2>/dev/null || ! grep -qE '^TAVILY_API_KEY=.+' .env 2>/dev/null; then
-  echo "Aviso: faltan ANTHROPIC_API_KEY o TAVILY_API_KEY en .env; solo se usará el catálogo municipal."
+# El modelo que lee los resultados de la búsqueda: Claude (por defecto) o Gemini (PUENTEVOZ_LLM_WEB=gemini en .env).
+proveedor_web="$(grep -E '^PUENTEVOZ_LLM_WEB=' .env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '[:space:]"' | tr '[:upper:]' '[:lower:]')"
+proveedor_web="${PUENTEVOZ_LLM_WEB:-${proveedor_web:-claude}}"
+if [[ "$proveedor_web" == "gemini" ]]; then clave_llm=GEMINI_API_KEY; else clave_llm=ANTHROPIC_API_KEY; fi
+if ! grep -qE "^$clave_llm=.+" .env 2>/dev/null || ! grep -qE '^TAVILY_API_KEY=.+' .env 2>/dev/null; then
+  echo "Aviso: faltan $clave_llm o TAVILY_API_KEY en .env; solo se usará el catálogo municipal."
   opciones+=(--sin-web)
+else
+  echo "Búsqueda en internet: Tavily + ${proveedor_web^}."
 fi
 
 exec ./scripts/servidor_android.sh "${opciones[@]}" "$@"

@@ -24,7 +24,7 @@ import logging
 import re
 import time
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import parse_qs, urlparse
 
 from .inscripcion import Control, EstadoPortal, SesionPortal
@@ -120,6 +120,23 @@ _MARCAR_DATOS = """(ocultos) => {
   return lista;
 }""" % {"m": MARCA}
 
+# Lo que pone la web tras «Siguiente» con tarjeta (q.php en #c4): el formulario que va al banco, sin enviarlo.
+# Se prefiere el de id «pasarela» (pago normal, sin guardar la tarjeta); los de guardar tarjeta (pasarelaform2/3)
+# y el pago dentro de la página (forminsite, InSite) no se usan.
+_LEER_PASARELA = """origen => {
+  const zona = document.getElementById('c4') || document.body;
+  const fuera = f => { try { return new URL(f.action, location.href).origin !== origen; } catch (e) { return false; } };
+  const descartar = new Set(['forminsite', 'pasarelaform2', 'pasarelaform3']);
+  const forms = [...document.querySelectorAll('form')].filter(f => !descartar.has(f.id) && fuera(f));
+  const f = forms.find(x => x.id === 'pasarela') || forms.find(x => [...x.elements].some(e => /^Ds_/.test(e.name)));
+  const formulario = f ? {accion: new URL(f.action, location.href).href, metodo: (f.method || 'get').toLowerCase(),
+    campos: [...f.elements].filter(e => e.name && e.type !== 'submit' && e.type !== 'button'
+      && (!['checkbox', 'radio'].includes(e.type) || e.checked)).map(e => [e.name, e.value])} : null;
+  return {formulario, formularios: [...document.querySelectorAll('form')].map(x => x.id || '(sin id)'),
+          insite: !!document.getElementById('tokenINSITE') || !!zona.querySelector('iframe[src*="redsys"]'),
+          largo: (zona.innerText || '').trim().length};
+}"""
+
 # Tipos de entrada de la tabla del paso 1: nombre, detalle, precio y las cantidades de su lista.
 _LEER_TIPOS = """() => [...document.querySelectorAll("#tablaprecios tbody tr")].map(tr => {
   const celda = tr.querySelector("td");
@@ -202,6 +219,7 @@ class SesionEntradas(SesionPortal):
         self.info: dict | None = None
         self._entradas: dict[str, str] = {}  # id del tipo → id de su casilla de cantidad (s1, s2…)
         self._salida: str | None = None  # a dónde quiso ir la página fuera de su web (la pasarela de pago)
+        self._salida_envio: tuple[str, str, str | None] | None = None  # (método, dirección, cuerpo) de esa salida
         self._usada = False  # ya se pasó del paso 1 alguna vez: para otro día se recarga la página
         self._eleccion: tuple[dict[str, int], date] | None = None  # lo último elegido en el paso 1
         self._tablas: list[str] = []
@@ -214,6 +232,9 @@ class SesionEntradas(SesionPortal):
         if f"{u.scheme}://{u.netloc}" != self.origen:
             if req.is_navigation_request() and req.frame == self._pagina.main_frame:
                 self._salida = req.url  # p. ej. la pasarela del banco: la abre la persona, no el servidor
+                # Lo que la página iba a mandar al banco (pedido firmado, nunca tarjeta): se guarda para que lo
+                # envíe el navegador de la persona (pasarela.py). El servidor no llega a abrir el banco.
+                self._salida_envio = (req.method, req.url, req.post_data)
             return ruta.abort()
         if req.resource_type in {"image", "media", "font"}:
             return ruta.abort()
@@ -295,10 +316,16 @@ class SesionEntradas(SesionPortal):
             return None
 
     def _cerrar_cookies(self):
-        aviso = self._pagina.locator("#gdpr-cookie-message")
-        if aviso.count() and aviso.first.is_visible():
-            aviso.first.get_by_text("Denegar", exact=True).first.click()
-            self._pagina.wait_for_timeout(300)
+        """Rechaza las cookies no necesarias. El aviso cambió el 21/12/2026: antes «Denegar»
+        (#gdpr-cookie-message, como el clon), ahora «Rechazar todas» / «Rebutjar totes». Si no se puede
+        cerrar se sigue: la tabla de entradas está debajo y la página funciona igual."""
+        boton = self._pagina.get_by_text(re.compile(r"^\s*(Denegar|Rechazar todas|Rebutjar totes)\s*$", re.I))
+        try:
+            if boton.count() and boton.first.is_visible():
+                boton.first.click(timeout=3000)
+                self._pagina.wait_for_timeout(300)
+        except Exception as e:
+            logger.info("Compra: no se pudo cerrar el aviso de cookies (%s); se sigue.", type(e).__name__)
 
     def _en_castellano(self):
         """La web real sale en valenciano: se pulsa «CASTELLANO», como haría una persona."""
@@ -341,7 +368,7 @@ class SesionEntradas(SesionPortal):
         self._contexto.on("page", lambda p: p.close() if p is not self._pagina else None)
         self._pagina.set_default_timeout(8000)
         self._pagina.goto(self.url, wait_until="domcontentloaded", timeout=20000)
-        if not self._preparar():
+        if not self._preparar() and not self._saltar_a_dia_con_sesion():
             logger.warning("Compra: %s no tiene tabla de entradas.", urlparse(self.url).path)
             return None
         tipos = tipos_de_la_tabla(self._pagina.evaluate(_LEER_TIPOS))
@@ -400,6 +427,22 @@ class SesionEntradas(SesionPortal):
         if not cerrados or len(libres) > 10:  # un museo (quizá cerrado algún día): que decida la página
             return None
         return [f"{d:%d/%m/%Y}" for d in sorted(libres)]
+
+    def _saltar_a_dia_con_sesion(self, dias: int = 14) -> bool:
+        """La tabla de entradas es la del día elegido y la página abre con hoy: si hoy el museo cierra (los
+        lunes, visto el 21/12/2026) sale vacía. Se elige en el calendario el siguiente día con entradas, como
+        haría una persona. Elegir día no aparta plazas (eso pasa al elegir hora)."""
+        if self.origen == self.navegador.origen_clon or self._pagina.locator("#desfecha").count() == 0:
+            return False
+        hoy = date.today()
+        for n in range(1, dias + 1):
+            try:
+                if self._poner_fecha(hoy + timedelta(days=n)):
+                    logger.info("Compra: hoy no hay entradas; la página queda en el %s.", hoy + timedelta(days=n))
+                    return True
+            except Exception as e:
+                logger.info("Compra: no se pudo elegir el día %s (%s).", hoy + timedelta(days=n), type(e).__name__)
+        return False
 
     def _poner_fecha(self, fecha: date) -> bool:
         """Elige el día en el calendario y pulsa «Ok». La tabla de entradas se vuelve a cargar a cero."""
@@ -630,8 +673,7 @@ class SesionEntradas(SesionPortal):
         except ValueError:
             gratis = False
         if not gratis:
-            return EstadoPortal("rechazada", errores=(f"La entrada cuesta {info['total']} y el pago en la web del "
-                                                      "museo todavía no lo sé preparar",))
+            return self._traspasar_pago(info)
         pendientes = [c["rotulo"] or c["id"] for c in info["casillas"] if not c["marcada"]]
         if pendientes:  # condiciones que la persona no ha oído: no se marcan por ella
             return EstadoPortal("rechazada", errores=(f"La página pide aceptar también: «{pendientes[0]}»",))
@@ -677,6 +719,70 @@ class SesionEntradas(SesionPortal):
         descarga = next((e["completo"] for e in final["enlaces"]
                          if re.search(r"pdf|imprim|descarg|ticket", e["ruta"] + e["texto"], re.I)), None)
         return EstadoPortal("enviada", localizador=final.get("localizador"), url=descarga)
+
+    def _traspasar_pago(self, info: dict) -> EstadoPortal:
+        """Entrada de pago (paso 4 de la web real): se pulsa «Siguiente» con la tarjeta como forma de pago para
+        que la web prepare el pedido (q.php), y lo que la web iba a mandar al banco se guarda para que lo envíe
+        el navegador de la persona (pasarela.py). El servidor nunca abre el banco ni ve la tarjeta. Si la web
+        pide la tarjeta dentro de su propia página (InSite), eso no se puede pasar al móvil: se para."""
+        from .pasarela import EnvioPasarela, destino_valido, registrar
+
+        p = self._pagina
+        pendientes = [c["rotulo"] or c["id"] for c in info["casillas"] if not c["marcada"]]
+        if pendientes:  # condiciones que la persona no ha oído: no se marcan por ella
+            return EstadoPortal("rechazada", errores=(f"La página pide aceptar también: «{pendientes[0]}»",))
+        if not p.evaluate("() => typeof esPagoTarjeta === 'function' && !!esPagoTarjeta('pago')"):
+            tarjeta = next((x for x in info["pagos"] if "TARJETA" in (x["rotulo"] or "").upper() and x["visible"]), None)
+            if tarjeta is None:
+                return EstadoPortal("rechazada", errores=("La página no ofrece pagar con tarjeta",))
+            p.evaluate("""v => { const r = [...document.getElementsByName('pago')].find(x => x.value === v);
+                                 r.checked = true; r.dispatchEvent(new Event('change', {bubbles: true})); }""",
+                       tarjeta["valor"])
+        if not info["siguiente"]:
+            return EstadoPortal("error", errores=("No encuentro el botón para seguir al pago.",))
+        logger.info("Compra: se pulsa «Siguiente» en la forma de pago (%s; se prepara el pago para el móvil).",
+                    info["total"])
+        self._salida = None
+        self._salida_envio = None
+        self._pulsar(p.locator("#isig button"), que="«Siguiente» de la forma de pago (tarjeta)")
+        envio = None
+        visto = None
+        limite = time.monotonic() + max(self.navegador.espera, 30)
+        while time.monotonic() < limite:
+            p.wait_for_timeout(400)
+            if self._salida_envio:  # la página intentó ir sola al banco: se cortó y se guarda lo que enviaba
+                metodo, accion, cuerpo = self._salida_envio
+                campos = tuple((k, v) for k, vs in parse_qs(cuerpo or "", keep_blank_values=True).items() for v in vs)
+                if metodo.upper() == "GET":
+                    u = urlparse(accion)
+                    campos = tuple((k, v) for k, vs in parse_qs(u.query, keep_blank_values=True).items() for v in vs)
+                    accion = u._replace(query="").geturl()
+                envio = EnvioPasarela(accion, campos, metodo.lower())
+                break
+            try:
+                visto = p.evaluate(_LEER_PASARELA, self.origen)
+            except Exception:
+                continue
+            if visto["formulario"]:
+                f = visto["formulario"]
+                envio = EnvioPasarela(f["accion"], tuple((n, v) for n, v in f["campos"]), f["metodo"])
+                break
+        if envio is None:
+            resumen = {k: v for k, v in (visto or {}).items() if k != "formulario"}
+            logger.warning("Compra: tras «Siguiente» con tarjeta no aparece la pasarela: %s", resumen)
+            if visto and visto.get("insite"):
+                return EstadoPortal("rechazada", errores=("La web del museo pide la tarjeta dentro de su propia "
+                                                          "página, y esa página no la puedo pasar a tu móvil",))
+            if avisos := self._avisos():
+                return EstadoPortal("rechazada", errores=avisos)
+            return EstadoPortal("error", errores=("La página no ha preparado el pago.",))
+        if not destino_valido(envio.accion):
+            logger.warning("Compra: la pasarela no es https (%s): no se pasa al móvil.", urlparse(envio.accion).scheme)
+            return EstadoPortal("error", errores=("La página de pago no es segura.",))
+        # Solo el banco y los nombres de los campos: los valores llevan el pedido (y quizá el nombre o el correo).
+        logger.info("Compra: pago preparado para el móvil: %s %s, campos %s.", envio.metodo.upper(),
+                    urlparse(envio.accion).netloc, ", ".join(n for n, _ in envio.campos))
+        return EstadoPortal("pago", url=registrar(envio))
 
     def _avisos(self) -> tuple[str, ...]:
         textos = []

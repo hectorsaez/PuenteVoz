@@ -38,7 +38,7 @@ def responder(turno, s, hasta=None):
     ("teléfono", "61234567", "Me faltan números"),
     ("teléfono", "512345678", "empiezan por seis, siete, ocho o nueve"),
     ("teléfono", "900 123 456", "es de un servicio"),
-    ("correo", "maria gmail punto com", "Me falta la arroba"),
+    ("correo", "maria empresa punto com", "Me falta la arroba"),
     ("correo", "maria arroba", "después de la arroba"),
     ("nombre", "María 2", "no lleva números"),
 ])
@@ -53,8 +53,8 @@ def test_cada_error_tiene_su_ayuda(pregunta, dicho, ayuda):
 def test_tras_dos_fallos_sugiere_deletrear():
     _, s, turno = abierto()
     responder(turno, s, "correo")
-    turno("maria gmail punto com")
-    r = turno("maria gmail punto com")
+    turno("maria empresa punto com")
+    r = turno("maria empresa punto com")
     assert "deletréalo" in r.texto
 
 
