@@ -84,8 +84,12 @@ class NavegadorMunicipal:
     """Dueño del navegador. Todas las llamadas a Playwright pasan por un único hilo."""
 
     def __init__(self, *, portal_simulado: Path | None = None, espera: float = 15.0,
-                 cualquier_actividad: bool = False, clon_museos: str | None = None, museos_real: bool = False):
+                 cualquier_actividad: bool = False, clon_museos: str | None = None, museos_real: bool = False,
+                 inscripcion_municipal: bool = True):
         self.portal_simulado = Path(portal_simulado) if portal_simulado else None
+        # False: el navegador solo compra entradas de museos; las fichas municipales se abren en el
+        # navegador de la persona (PUENTEVOZ_INSCRIPCION=no con la web real o el clon de museos).
+        self.inscripcion_municipal = inscripcion_municipal
         # Compra de entradas: contra el clon local (scripts/clon_museos.py) o, solo si se pide a propósito
         # (`museos_real`), contra la web real de entradas de museos. Nunca las dos a la vez.
         self.origen_clon = None

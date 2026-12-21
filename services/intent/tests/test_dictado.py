@@ -137,7 +137,8 @@ def test_y_final_tras_las_cifras_es_la_letra():
 
 
 @pytest.mark.parametrize("dicho,motivo", [
-    ("maria gmail punto com", "email_sin_arroba"),
+    ("maria punto com", "email_sin_arroba"),
+    ("maria empresa punto com", "email_sin_arroba"),  # sin dominio corriente no se pone la arroba
     ("maria arroba arroba gmail", "email_varias_arrobas"),
     ("maria arroba", "email_sin_dominio"),
     ("arroba gmail punto com", "email_sin_nombre"),

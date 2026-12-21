@@ -113,6 +113,15 @@ main:focus-visible { outline-offset: -3px; }   /* se enfoca para desplazarse con
                fill: none; stroke: var(--rojo-fondo); stroke-width: 3; stroke-linecap: round; }
 .burbuja a { display: inline-block; margin-top: .5rem; padding: .6rem 1rem; border-radius: 12px; min-height: 48px;
              background: var(--accion); color: #fff; text-decoration: none; font-weight: 600; }
+/* Lista anidada de una respuesta (cartelera, sesiones): grupos con título y botones grandes y separados. */
+.lista-opciones { white-space: normal; margin-top: .6rem; }
+.lista-opciones section + section { margin-top: .8rem; }
+.lista-opciones h3 { font-size: 1em; margin: 0 0 .4rem; color: var(--accion-texto); }
+.lista-opciones ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.lista-opciones button { width: 100%; min-height: 48px; padding: .55rem .9rem; border-radius: 12px; text-align: left;
+                         font: inherit; font-weight: 600; cursor: pointer; background: transparent;
+                         border: 2px solid var(--accion-texto); color: var(--accion-texto); }
+.lista-opciones button:disabled { cursor: default; border-color: var(--borde); color: var(--t-sec); }
 
 .borrador { max-height: 34vh; overflow-y: auto; margin: 0 auto .5rem; width: calc(100% - 2rem); max-width: var(--ancho);
             padding: .65rem 1rem; border: 1px solid var(--tarjeta-borde); border-radius: 14px; background: var(--tarjeta); }

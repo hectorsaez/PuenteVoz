@@ -85,6 +85,7 @@ class CompraEnCurso:
     hora: str | None = None
     libres: dict[str, int] = field(default_factory=dict)
     prefijo: str = ""  # se antepone a la próxima pregunta (p. ej. «La sesión es a las 19:00.»)
+    tipo_pendiente: str | None = None  # tipo tocado o dicho sin número: falta cuántas
     apertura: str | None = None  # la apertura del diálogo, guardada mientras se elige
 
     @classmethod
@@ -131,25 +132,79 @@ def entender_cantidad(texto: str, tipos: list[dict[str, Any]]) -> dict[str, int]
     return _cantidad_de_un_tipo(texto, tipos)
 
 
+# La entrada de mayores, de la más clara a la menos: «Mayores de 65 y pensionistas» antes que «Reducida», y
+# «Mayores» suelto solo si no es «Mayores de 16 años» (en la web de museos esa es la general).
+_TIPO_MAYORES = (r"\b(?:65|sesenta y cinco|pensionistas?|jubilad\w*|tercera edad)\b", r"\breducida\b",
+                 r"\bmayores\b(?! de (?:1\d|dieciseis|dieciocho)\b)")
+# Edades que forman parte del nombre de un tipo («Mayores de 16 años»): no son cuántas entradas.
+_EDAD_DEL_TIPO = re.compile(r"\b(?:mayores|menores) de (?:\d+|dieciseis|dieciocho|sesenta y cinco)(?: anos)?\b")
+
+
+def tipo_de_mayores(tipos: list[dict[str, Any]], cabe=lambda t: True) -> dict[str, Any] | None:
+    for patron in _TIPO_MAYORES:
+        for t in tipos:
+            if re.search(patron, _palabras_tipo(t)) and cabe(t):
+                return t
+    return None
+
+
+def _por_nombre(n_texto: str, tipos: list[dict[str, Any]], cabe=lambda t: True) -> dict[str, Any] | None:
+    """El tipo dicho con su nombre entero («Mayores de 65 y pensionistas»), el más largo primero."""
+    for t in sorted(tipos, key=lambda t: -len(t["nombre"])):
+        nombre = normalizar_respuesta(t["nombre"])
+        if nombre and re.search(rf"\b{re.escape(nombre)}\b", n_texto) and cabe(t):
+            return t
+    return None
+
+
+def cantidad_dicha(texto: str, tipos: list[dict[str, Any]]) -> int | None:
+    """Cuántas entradas se dicen, sin contar las edades de los nombres de tipo ni la edad de quien habla."""
+    n_texto = re.sub(r"\bun grupo\b", "grupo", normalizar_respuesta(texto))  # «un» es artículo
+    if EDAD.search(n_texto):
+        n_texto = EDAD.sub(" ", n_texto)
+    if DOS_PERSONAS.search(n_texto):
+        return 2
+    if UNA_PERSONA.search(n_texto):
+        return 1
+    for t in tipos:
+        nombre = normalizar_respuesta(t["nombre"])
+        if nombre and re.search(r"\d", nombre):
+            n_texto = re.sub(rf"\b{re.escape(nombre)}\b", " ", n_texto)
+    n_texto = _EDAD_DEL_TIPO.sub(" ", re.sub(r"\b(?:65|sesenta y cinco)\b", " ", n_texto))
+    return numero(n_texto)
+
+
+def tipo_dicho(texto: str, tipos: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """El tipo que se nombra (sin hacer falta cuántas): por su nombre, «jubilado», o la raíz de su nombre si
+    solo hay uno con ella («estudiantes»). None si no nombra ninguno o es ambiguo."""
+    n_texto = normalizar_respuesta(texto)
+    if t := _por_nombre(n_texto, tipos):
+        return t
+    if JUBILADO.search(n_texto) and not _EDAD_DEL_TIPO.search(n_texto.replace("65", "")):
+        if t := tipo_de_mayores(tipos):
+            return t
+    raices = [t for t in tipos if (r := normalizar_respuesta(t["nombre"]).split()[:1])
+              and re.search(rf"\b{re.escape(r[0][:6])}", n_texto)]
+    return raices[0] if len(raices) == 1 else None
+
+
 def _cantidad_de_un_tipo(texto: str, tipos: list[dict[str, Any]]) -> dict[str, int] | None:
     n_texto = re.sub(r"\bun grupo\b", "grupo", normalizar_respuesta(texto))  # «un» es artículo
     edad = None
     if m := EDAD.search(n_texto):
         edad = numero(m[1])
         n_texto = EDAD.sub(" ", n_texto)
-    n = 2 if DOS_PERSONAS.search(n_texto) else 1 if UNA_PERSONA.search(n_texto) else None
-    sin_65 = re.sub(r"\b(?:65|sesenta y cinco)\b", " ", n_texto)
-    if n is None:
-        n = numero(sin_65)
+    n = cantidad_dicha(texto, tipos)
     if n is None or n <= 0:
         return None
     def cabe(t):
         return t["minimo"] <= n <= t["maximo"]
-    mayor = JUBILADO.search(n_texto) or (edad is not None and edad >= 65)
-    if mayor:
-        for t in tipos:
-            if re.search(r"\b(?:mayores|pensionistas|jubilad|reducida)", _palabras_tipo(t)) and cabe(t):
-                return {t["id"]: n}
+    if t := _por_nombre(n_texto, tipos, cabe):
+        return {t["id"]: n}
+    mayor = (JUBILADO.search(n_texto) and not re.search(r"\bmayores de (?:1\d|dieciseis|dieciocho)\b", n_texto)
+             ) or (edad is not None and edad >= 65)
+    if mayor and (t := tipo_de_mayores(tipos, cabe)):
+        return {t["id"]: n}
     for t in tipos:  # el tipo dicho por su nombre: «dos generales», «una reducida»
         raiz = normalizar_respuesta(t["nombre"]).split()[0][:6]
         if raiz and re.search(rf"\b{re.escape(raiz)}", n_texto) and cabe(t):
@@ -275,7 +330,11 @@ def habla_de_tarjeta(texto: str) -> bool:
 # --- Decir ---------------------------------------------------------------------------------------
 
 def euros(valor: float) -> str:
-    return "gratis" if not valor else (f"{valor:.0f} euros" if valor == int(valor) else f"{valor:.2f} euros".replace(".", ","))
+    if not valor:
+        return "gratis"
+    if valor == 1:
+        return "1 euro"
+    return f"{valor:.0f} euros" if valor == int(valor) else f"{valor:.2f} euros".replace(".", ",")
 
 
 def fecha_hablada(d: date) -> str:
@@ -287,8 +346,50 @@ def pregunta_cantidad(compra: CompraEnCurso) -> str:
     if len(tipos) == 1:
         precio = euros(tipos[0]["precio"])
         return f"La entrada es {precio}. ¿Cuántas entradas quieres?"
-    lista = " y ".join(f"{t['nombre'].lower()}, {euros(t['precio'])}" for t in tipos)
-    return f"Hay entrada {lista}. ¿Cuántas entradas quieres y de qué tipo?"
+    if len(tipos) <= 3:
+        lista = " y ".join(f"{t['nombre'].lower()}, {euros(t['precio'])}" for t in tipos)
+        return f"Hay entrada {lista}. ¿Cuántas entradas quieres y de qué tipo?"
+    # Muchos tipos (en los museos municipales, once): de viva voz solo la general y la de mayores; el resto, en
+    # la pantalla, separados por precio.
+    general, mayores = compra.tipos[0], tipo_de_mayores(compra.tipos)
+    dichos = [general] + ([mayores] if mayores and mayores is not general else [])
+    partes = "; ".join(f"para {t['nombre'][:1].lower() + t['nombre'][1:]}, {euros(t['precio'])}" for t in dichos)
+    return (f"Hay {len(compra.tipos)} tipos de entrada: {partes}. Los demás los tienes en la pantalla. "
+            "¿Cuántas entradas quieres y de qué tipo?")
+
+
+def nota_corta(texto: str | None) -> str | None:
+    """Lo que ayuda a elegir el tipo («Mínimo 10 personas», «Acompañados de padres o tutores»), sin lo que
+    vale para todos («Se elegirá hora en el paso siguiente») ni los párrafos largos."""
+    trozos = [x.strip(" ()") for x in re.split(r"\)\s*\(|\(|\)", texto or "")]
+    utiles = [x for x in trozos if x and len(x) <= 45
+              and not re.search(r"paso siguiente|entrada para grupos", normalizar_respuesta(x))]
+    return " · ".join(utiles) or None
+
+
+def lista_tipos(compra: CompraEnCurso) -> list[dict[str, Any]]:
+    """Lista anidada para la pantalla: los tipos separados por precio, del más caro a gratis. Tocar uno es
+    decir su nombre (después se pregunta cuántas)."""
+    if len(compra.tipos) < 2:
+        return []
+    grupos: dict[float, dict[str, Any]] = {}
+    for t in sorted(compra.tipos, key=lambda t: -t["precio"]):
+        g = grupos.setdefault(t["precio"], {"titulo": euros(t["precio"]).capitalize(), "elementos": []})
+        extra = " · ".join(x for x in (nota_corta(t.get("detalle")), nota_corta(t.get("nota"))) if x)
+        g["elementos"].append({"texto": f"{t['nombre']} · {extra}" if extra else t["nombre"], "decir": t["nombre"]})
+    return list(grupos.values())
+
+
+def pregunta_cuantas(tipo: dict[str, Any]) -> str:
+    rango = (f" Es para entre {tipo['minimo']} y {tipo['maximo']} personas." if tipo["minimo"] > 1 else "")
+    return f"Entrada «{tipo['nombre']}», {euros(tipo['precio'])}.{rango} ¿Cuántas quieres?"
+
+
+def lista_cuantas(tipo: dict[str, Any]) -> list[dict[str, Any]]:
+    desde = tipo["minimo"]
+    hasta = min(tipo["maximo"], desde + 3)
+    return [{"titulo": "¿Cuántas?", "elementos": [
+        {"texto": f"{n} entrada{'s' if n != 1 else ''}", "decir": str(n)} for n in range(desde, hasta + 1)]}]
 
 
 def pregunta_dia(compra: CompraEnCurso, prefijo: str = "") -> str:

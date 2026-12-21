@@ -359,3 +359,38 @@ def test_gmail_es_se_avisa_antes_de_confirmar(clon):
     turno("sí")
     r = turno("sí, lo he leído")
     assert r.motivo == "confirmar_envio" and "2 entradas" in r.texto
+
+
+def test_muchos_tipos_tocar_uno_y_decir_cuantas():
+    """Con los once tipos de la Torre de Serranos: lista por precio, tocar un tipo y decir cuántas."""
+    from test_compra_entradas import SERRANOS
+
+    class Estado:
+        fase = "entradas"
+
+    class Pagina:
+        estado = Estado()
+        info = {"tipos": [dict(t) for t in SERRANOS], "franjas": [], "fechas": None}
+        elegidas = None
+
+        def cerrar(self):
+            pass
+
+    class Portal:
+        compra_entradas = True
+        pagina = Pagina()
+
+        def abrir_entradas(self, url, nombre):
+            return self.pagina
+
+    _, turno = dialogo(Portal(), Recomendador(9, "Torres de Serranos"))
+    turno("quiero entradas para las Torres de Serranos", "solicitar_actividad")
+    assert turno("sí", "aceptar_actividad").motivo == "confirmar_apertura"
+    r = turno("sí")
+    assert r.motivo == "pedir_cantidad_entradas" and r.texto.startswith("Hay 11 tipos de entrada")
+    assert [g["titulo"] for g in r.lista] == ["2 euros", "1 euro", "Gratis"]
+    r = turno(r.lista[1]["elementos"][1]["decir"])  # toca «Mayores de 65 y pensionistas»
+    assert r.texto == "Entrada «Mayores de 65 y pensionistas», 1 euro. ¿Cuántas quieres?"
+    assert [e["decir"] for e in r.lista[0]["elementos"]] == ["1", "2", "3", "4"]
+    r = turno("2")
+    assert r.motivo == "pedir_dia_entradas"

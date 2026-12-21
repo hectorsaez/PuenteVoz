@@ -142,3 +142,19 @@ def test_la_ficha_de_una_entrada_de_pago_baja_el_pdf_por_el_mismo_codigo(clon):
     assert cliente.post(f"{r['url_portal']}/apps/tickets/pago/{localizador}/pagar").status_code == 200
     descarga = cliente.get(r["entrada"]["pdf"])  # lo que hace «Mis entradas» al volver de la pasarela
     assert descarga.status_code == 200 and descarga.content.startswith(b"%PDF")
+
+
+def test_pasarela_real_de_museos_por_enlace_de_un_solo_uso():
+    """El pedido que la web real iba a mandar al banco se abre desde el móvil; sin token, con el código."""
+    from resolver_pagina.pasarela import EnvioPasarela, registrar
+    app = crear_app(lambda b: b.decode(), Gestor("https://museosvalencia.omesa.es/apps/tickets/index.php"),
+                    token=TOKEN, servir_web=False)
+    cliente = TestClient(app)
+    ruta = registrar(EnvioPasarela("https://banco.example/sis/realizarPago", (("Ds_Signature", "FIRMA"),)))
+    pagina = cliente.get(ruta)
+    assert pagina.status_code == 200
+    assert 'action="https://banco.example/sis/realizarPago"' in pagina.text
+    assert 'name="Ds_Signature" value="FIRMA"' in pagina.text
+    assert pagina.headers["cache-control"] == "no-store"
+    assert cliente.get("/pasarela-museos/codigo-que-no-existe-0000").status_code == 404
+    assert cliente.get("/pasarela-museos/x").status_code == 404

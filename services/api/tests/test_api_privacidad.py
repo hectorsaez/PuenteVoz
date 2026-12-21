@@ -44,3 +44,13 @@ def test_activacion_por_entorno(monkeypatch):
     assert not activado_por_entorno()
     monkeypatch.delenv("PUENTEVOZ_MODO_PRIVADO")
     assert not activado_por_entorno()
+
+
+def test_cada_respuesta_dice_la_version_de_la_web():
+    # La web abierta en la tablet la compara y se recarga al empezar otra conversación si es más vieja.
+    import re
+    from api.app import WEB
+    c, *_ = sistema()
+    version = re.search(r"app\.js\?v=(\w+)", (WEB / "index.html").read_text(encoding="utf-8"))[1]
+    assert c.get("/api/salud").headers["x-puentevoz-web"] == version
+    assert c.post("/api/sesiones", headers=auth()).headers["x-puentevoz-web"] == version

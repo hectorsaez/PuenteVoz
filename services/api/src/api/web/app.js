@@ -76,14 +76,46 @@ function burbuja(texto, clase, enlace, etiqueta = "Abrir la página encontrada")
   } else {
     d.textContent = texto;
   }
-  // Además de páginas externas, los enlaces de un solo uso del servidor a la pasarela o la entrada del clon.
-  if (enlace && (/^https?:\/\//i.test(enlace) || /^\/clon-museos\/[\w-]+$/.test(enlace))) {
+  // Además de páginas externas, los enlaces de un solo uso del servidor: pasarela o entrada del clon y pasarela
+  // de pago de la web real de museos.
+  if (enlace && (/^https?:\/\//i.test(enlace) || /^\/(clon-museos|pasarela-museos)\/[\w-]+$/.test(enlace))) {
     d.appendChild(document.createElement("br"));
     const a = document.createElement("a");
     a.href = enlace; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = etiqueta;
     d.appendChild(a);
   }
   chat.appendChild(d); bajarConversacion();
+}
+// Lista anidada de una respuesta (cartelera por cine, sesiones por día). Tocar un elemento es como decirlo.
+// Las listas de respuestas anteriores se quedan a la vista, pero ya no se pueden tocar.
+function ponerLista(grupos) {
+  for (const b of chat.querySelectorAll?.(".lista-opciones button") ?? []) b.disabled = true;
+  if (!Array.isArray(grupos) || !grupos.length) return;
+  const caja = document.createElement("div");
+  caja.className = "lista-opciones";
+  for (const grupo of grupos) {
+    const seccion = document.createElement("section"), titulo = document.createElement("h3");
+    const ul = document.createElement("ul");
+    titulo.textContent = grupo.titulo;
+    for (const el of grupo.elementos || []) {
+      const li = document.createElement("li"), b = document.createElement("button");
+      b.type = "button";
+      b.textContent = el.texto;
+      b.addEventListener("click", async () => {
+        if (b.disabled || turnoPendiente || grabador?.state === "recording" || !el.decir) return;
+        desbloquearAudio();
+        callar();
+        if (!sesion) await nuevaConversacion();
+        if (sesion) enviarTexto(sesion, el.decir, revisionMostrada);
+      });
+      li.appendChild(b);
+      ul.appendChild(li);
+    }
+    seccion.append(titulo, ul);
+    caja.appendChild(seccion);
+  }
+  chat.lastElementChild?.appendChild(caja);
+  bajarConversacion();
 }
 const ponerEstado = (t, ocupado = false) => {
   estado.textContent = t;
@@ -157,8 +189,17 @@ bolita.addEventListener("click", () => { if (bolita.dataset.estado === "fuera") 
 setInterval(() => { if (!document.hidden) comprobarServidor(); }, 15000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) comprobarServidor(); });
 
+// Versión de esta web (la «?v=» con la que se cargó app.js). Si el servidor tiene otra más nueva, la página se
+// recarga al empezar una conversación nueva: «Nueva» no recarga, y si no la tablet seguiría con el código viejo.
+const CARCASA_WEB = (() => {
+  try { return new URL(document.currentScript.src).searchParams.get("v"); } catch { return null; }
+})();
+let webNueva = false;
+
 async function api(ruta, opciones = {}) {
   const r = await fetch(ruta, { ...opciones, headers: cabeceras(opciones.headers) });
+  const servida = r.headers?.get?.("X-PuenteVoz-Web");
+  if (servida && CARCASA_WEB && servida !== CARCASA_WEB) webNueva = true;
   if (r.status === 401) throw new Error("Acceso no autorizado. Abre de nuevo el enlace que muestra el servidor.");
   if (!r.ok) {
     let msg = "Error " + r.status;
@@ -175,6 +216,11 @@ async function api(ruta, opciones = {}) {
 const AYUDA_INICIO = "Puedes decir, por ejemplo: «quiero hacer yoga cerca de casa».";
 
 async function nuevaConversacion() {
+  if (webNueva) {  // el servidor tiene una web más nueva: se recarga (el token sigue en sessionStorage)
+    if (sesion) api("/api/sesiones/" + sesion, { method: "DELETE" }).catch(() => {});
+    location.reload();
+    return;
+  }
   const generacion = ++generacionSesion;
   revisionMostrada = 0;
   turnoPendiente = false;
@@ -442,8 +488,27 @@ function mostrarRespuesta(r) {
     formulario_verificado: "Consultar la fuente",
     pago_municipal: "Abrir la página de pago",
     entradas_compradas: "Descargar la entrada (PDF)",
+    cine_butacas: "Elegir butacas",
+    cine_continuar: "Abrir la página del cine",
+    cine_sesiones_en_pagina: "Abrir la página del cine",
+    cine_sin_cartelera: "Abrir la cartelera",
   }[r.motivo] ?? (consultaManual ? "Consultar la página oficial" : undefined);
-  burbuja(r.texto, "sistema", municipal && !consultaManual ? null : r.url_portal, etiquetaPortal);
+  let enlace = municipal && !consultaManual ? null : r.url_portal;
+  // «Ya he elegido las butacas»: en la app, se vuelve a abrir la página del cine que se cerró (con las butacas
+  // elegidas) en lugar de abrirla de nuevo, que las perdería.
+  // Con la app nueva, la página pasa a «Confirmar» sin taparte la conversación (PuenteVoz pide el correo).
+  const app = r.motivo?.startsWith("cine_") ? globalThis.window?.PuenteVozApp : undefined;
+  if (r.motivo === "cine_continuar" && app) {
+    try {
+      if (app.avanzarCompraCine ? app.avanzarCompraCine() : app.continuarCompraCine?.()) enlace = null;
+    } catch {}
+  }
+  // «Confirmar»: la app escribe el correo y, si se aceptaron las condiciones, sigue hasta el pago del banco.
+  if (r.motivo === "cine_rellenar" && r.rellenar && app?.rellenarCompraCine) {
+    try { if (app.rellenarCompraCine(r.rellenar.correo, Boolean(r.rellenar.aceptar))) enlace = null; } catch {}
+  }
+  burbuja(r.texto, "sistema", enlace, etiquetaPortal);
+  ponerLista(r.lista);
   if (r.entrada) recibirEntrada(r.entrada, r.url_portal, chat.lastElementChild?.querySelector("a"));
   if (aperturaMunicipal && !r.apertura_municipal) cerrarApertura();
   const bloqueado = Boolean(r.bloqueo_municipal && aperturaMunicipal?.apertura === r.apertura_municipal);
@@ -780,6 +845,25 @@ async function recibirEntrada(entrada, enlacePortal, enlaceBurbuja) {
     enlaceBurbuja.addEventListener("click", e => { e.preventDefault(); abrirEntrada(ficha.localizador); });
   }
   await pintarEntradas();
+}
+
+// Entrada del cine: la app la hace en PDF al llegar a la página final del cine y la pasa aquí (solo en la app;
+// en el navegador del ordenador esa página es de otra web y la entrada llega por correo).
+async function guardarEntradaCine(entrada, pdfBase64) {   // la llama la app (window.guardarEntradaCine)
+  if (!entrada?.localizador || !LOCALIZADOR.test(entrada.localizador) || typeof pdfBase64 !== "string") return;
+  let pdfBlob = null;
+  try {
+    const bytes = Uint8Array.from(atob(pdfBase64), c => c.charCodeAt(0));
+    if (bytes.length <= PDF_MAXIMO) pdfBlob = new Blob([bytes], {type: "application/pdf"});
+  } catch (_) { return; }
+  const ficha = {localizador: entrada.localizador, nombre: String(entrada.nombre || "Entrada de cine"),
+                 fecha: /^\d{4}-\d{2}-\d{2}$/.test(entrada.fecha) ? entrada.fecha : null,
+                 hora: /^\d{1,2}:\d{2}$/.test(entrada.hora) ? entrada.hora : null, sede: String(entrada.sede || ""),
+                 entradas: String(entrada.entradas || ""), estado: "comprada", creada: Date.now(), pasarela: null, pdfBlob};
+  try { await guardarFicha(ficha); } catch (_) { return; }
+  await pintarEntradas();
+  burbuja(`Tu entrada para ${ficha.nombre} está guardada en «Mis entradas». Ábrela allí para enseñar el código QR en el cine.`,
+          "sistema");
 }
 
 // Las de pago: al volver de la pasarela se mira si ya está el PDF (solo sale tras pagar).

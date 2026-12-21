@@ -1,5 +1,6 @@
 package com.frentesamsung.puentevoz.web
 
+import org.json.JSONObject
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -7,7 +8,12 @@ import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.net.http.SslError
 import android.net.nsd.NsdManager
@@ -23,6 +29,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.widget.Button
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -72,6 +79,9 @@ class MainActivity : Activity() {
     private lateinit var raiz: FrameLayout
     private var interno: WebView? = null      // navegador dentro de la app (pasarela, páginas externas)
     private var vistaInterna: View? = null
+    // Página de butacas del cine cerrada con «Cerrar»: se guarda oculta (con las butacas elegidas) hasta que
+    // la persona dice «ya he elegido las butacas» y PuenteVoz la vuelve a abrir para seguir a «Confirmar».
+    @Volatile private var compraCine: Pair<WebView, View>? = null
     private var servidor: Uri? = null
     private var peticionMicrofono: PermissionRequest? = null
     private var eleccionPdf: ValueCallback<Array<Uri>>? = null  // «Añadir una entrada que ya tengo»
@@ -340,6 +350,91 @@ class MainActivity : Activity() {
         null
     }
 
+    // --- Entrada del cine ---------------------------------------------------------------------------------
+    // La página final de reservaentradas.com no da PDF: la entrada es la página (QR + localizador). Al llegar a
+    // ella, la app hace un PDF propio con el resumen y el QR, lo guarda en Descargas y lo pasa a «Mis entradas».
+    // Todo queda en el dispositivo; nada va al servidor de PuenteVoz.
+    private var entradaCineGuardada: String? = null
+
+    private fun guardarEntradaCine(navegador: WebView, intento: Int = 0) {
+        navegador.evaluateJavascript(LEER_ENTRADA_CINE) { crudo ->
+            val datos = try { JSONObject(JSONObject("{\"v\":$crudo}").getString("v")) } catch (_: Exception) { null }
+            val localizador = datos?.optString("localizador").orEmpty()
+            val qr = datos?.optString("qr").orEmpty()
+            if (datos == null || !LOCALIZADOR.matches(localizador) || !qr.startsWith("data:image/png;base64,")) {
+                // El QR se dibuja tras cargar: se reintenta unos segundos.
+                if (intento < 8) principal.postDelayed({ guardarEntradaCine(navegador, intento + 1) }, 1000)
+                return@evaluateJavascript
+            }
+            if (entradaCineGuardada == localizador) return@evaluateJavascript
+            entradaCineGuardada = localizador
+            hilos.execute {
+                val pdf = try { pdfEntradaCine(datos) } catch (_: Exception) { null }
+                val guardada = pdf?.let { guardarEnDescargas(it, nombrePdf(localizador)) }
+                principal.post {
+                    if (pdf == null) {
+                        entradaCineGuardada = null
+                        Toast.makeText(this, "No he podido guardar la entrada. Pulsa «Enviar por email» en la página.",
+                            Toast.LENGTH_LONG).show()
+                        return@post
+                    }
+                    Toast.makeText(this, if (guardada != null) "Entrada guardada en «Mis entradas» y en Descargas."
+                        else "Entrada guardada en «Mis entradas».", Toast.LENGTH_LONG).show()
+                    val ficha = JSONObject().apply {
+                        put("localizador", localizador)
+                        put("nombre", datos.optString("titulo"))
+                        put("fecha", datos.optString("fecha"))
+                        put("hora", datos.optString("hora"))
+                        put("sede", datos.optString("cine"))
+                        put("entradas", listOf(datos.optString("entradas"), datos.optString("sala"))
+                            .filter { it.isNotBlank() }.joinToString(" · "))
+                    }
+                    if (esServidor(Uri.parse(web.url))) {
+                        web.evaluateJavascript("window.guardarEntradaCine && guardarEntradaCine($ficha, " +
+                            "${JSONObject.quote(Base64.encodeToString(pdf, Base64.NO_WRAP))})", null)
+                    }
+                }
+            }
+        }
+    }
+
+    /** PDF A4 de la entrada: cine, película, día, hora, sala, el QR grande y el localizador. */
+    private fun pdfEntradaCine(d: JSONObject): ByteArray {
+        val qrBytes = Base64.decode(d.getString("qr").substringAfter(","), Base64.DEFAULT)
+        val qr = BitmapFactory.decodeByteArray(qrBytes, 0, qrBytes.size) ?: error("QR ilegible")
+        val documento = PdfDocument()
+        val pagina = documento.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+        val lienzo = pagina.canvas
+        val texto = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+        var y = 70f
+        fun linea(valor: String, tam: Float, negrita: Boolean = false, hueco: Float = 1.6f) {
+            if (valor.isBlank()) return
+            texto.textSize = tam
+            texto.typeface = if (negrita) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            lienzo.drawText(valor, 50f, y, texto)
+            y += tam * hueco
+        }
+        linea("Entrada de cine", 14f)
+        linea(d.optString("titulo"), 28f, negrita = true)
+        linea(d.optString("cine"), 18f)
+        linea(d.optString("direccion"), 14f)
+        linea(listOf(d.optString("fecha_texto"), d.optString("hora")).filter { it.isNotBlank() }.joinToString(" · "), 20f, negrita = true)
+        linea(listOf(d.optString("sala"), d.optString("entradas")).filter { it.isNotBlank() }.joinToString(" · "), 18f)
+        y += 10f
+        val lado = 300
+        val izquierda = (595 - lado) / 2
+        lienzo.drawBitmap(qr, null, Rect(izquierda, y.toInt(), izquierda + lado, y.toInt() + lado), Paint())
+        y += lado + 40f
+        linea("Localizador: ${d.optString("localizador")}", 22f, negrita = true)
+        linea("Enseña este código QR en la entrada del cine.", 14f, hueco = 1.4f)
+        linea("Si no se lee, en taquilla te imprimen la entrada con el localizador.", 14f)
+        documento.finishPage(pagina)
+        val salida = java.io.ByteArrayOutputStream()
+        documento.writeTo(salida)
+        documento.close()
+        return salida.toByteArray()
+    }
+
     /** Lo que la web de PuenteVoz puede pedir a la app. Solo se atiende si la página es la del servidor. */
     private inner class PuenteApp {
         @JavascriptInterface
@@ -357,6 +452,43 @@ class MainActivity : Activity() {
                     }
                 }
             }
+        }
+
+        /** «Ya he elegido las butacas»: vuelve a abrir la página del cine guardada y pulsa «Comprar entradas»
+         *  (lleva a «Confirmar»; no paga). false si no hay ninguna guardada. */
+        @JavascriptInterface
+        fun continuarCompraCine(): Boolean {
+            if (compraCine == null) return false
+            principal.post { if (esServidor(Uri.parse(web.url))) reabrirCompraCine() }
+            return true
+        }
+
+        /** Igual, pero sin enseñar la página: pasa a «Confirmar» detrás de la conversación mientras PuenteVoz
+         *  pide el correo. Si no hay butacas elegidas, enseña el plano. false si no hay página guardada. */
+        @JavascriptInterface
+        fun avanzarCompraCine(): Boolean {
+            if (compraCine == null) return false
+            principal.post { if (esServidor(Uri.parse(web.url))) avanzarCompraCineOculta() }
+            return true
+        }
+
+        /** En «Confirmar» del cine: escribe el correo confirmado por voz y, solo si la persona ha aceptado las
+         *  condiciones, marca las dos casillas obligatorias (nunca la de publicidad) y pulsa «Comprar entradas»,
+         *  que lleva a la pasarela del banco. Pagar lo hace la persona. false si no hay página guardada. */
+        @JavascriptInterface
+        fun rellenarCompraCine(correo: String, aceptar: Boolean): Boolean {
+            if (compraCine == null) return false
+            val valido = correo.isEmpty() || (correo.length <= 254 && CORREO.matches(correo))
+            principal.post {
+                if (!esServidor(Uri.parse(web.url))) return@post
+                val navegador = compraCine?.first ?: return@post
+                reabrirCompraCine(pulsar = false)
+                if (valido && navegador.url?.let { esCompraCine(it) } == true) {
+                    navegador.evaluateJavascript(
+                        "($RELLENAR_CONFIRMAR)(${JSONObject.quote(correo)}, ${aceptar && correo.isNotEmpty()})", null)
+                }
+            }
+            return true
         }
 
         @JavascriptInterface
@@ -383,6 +515,11 @@ class MainActivity : Activity() {
             Toast.makeText(this, "La entrada está guardada en Descargas.", Toast.LENGTH_LONG).show()
         }
     }
+
+    // Enlaces de un solo uso del servidor que se abren encima de la conversación: el clon de museos (pasarela y
+    // entrada) y la pasarela de pago de la web real de museos (envía al banco el pedido preparado).
+    private fun enlaceDePago(uri: Uri): Boolean =
+        uri.path?.let { it.startsWith("/clon-museos/") || it.startsWith("/pasarela-museos/") } == true
 
     private fun esServidor(uri: Uri?): Boolean {
         val actual = servidor ?: return false
@@ -431,7 +568,7 @@ class MainActivity : Activity() {
             }
             // La pasarela y la entrada del clon, y las páginas externas, se abren encima de la conversación
             // (como Instagram o X): al cerrarlas se vuelve a PuenteVoz tal como estaba.
-            if (esServidor(uri) && uri.path?.startsWith("/clon-museos/") == true) {
+            if (esServidor(uri) && enlaceDePago(uri)) {
                 abrirInterno(uri.toString())
                 return true
             }
@@ -590,6 +727,7 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun abrirInterno(url: String) {
         interno?.let { it.loadUrl(url); return }
+        descartarCompraCine()  // otra página: la del cine guardada ya no se va a retomar
         val navegador = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
             settings.apply {
@@ -675,17 +813,77 @@ class MainActivity : Activity() {
 
     private fun cerrarInterno() {
         val navegador = interno ?: return
-        raiz.removeView(vistaInterna)
+        val vista = vistaInterna
+        raiz.removeView(vista)
         interno = null
         vistaInterna = null
-        navegador.stopLoading()
-        navegador.destroy()
+        if (vista != null && esCompraCine(navegador.url)) {
+            // No se destruye: las butacas elegidas solo viven en esa página.
+            descartarCompraCine()
+            compraCine = navegador to vista
+        } else {
+            navegador.stopLoading()
+            navegador.destroy()
+        }
         web.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         // Al volver (p. ej. tras pagar), «Mis entradas» mira si la entrada ya está pagada.
         web.evaluateJavascript("window.revisarPendientes && revisarPendientes()", null)
     }
 
+    private fun esCompraCine(url: String?): Boolean =
+        url?.let { Uri.parse(it) }?.let { it.scheme == "https" && it.host == "www.reservaentradas.com" } == true
+
+    private fun descartarCompraCine() {
+        val guardada = compraCine ?: return
+        compraCine = null
+        (guardada.second.parent as? ViewGroup)?.removeView(guardada.second)
+        guardada.first.stopLoading()
+        guardada.first.destroy()
+    }
+
+    /** Vuelve a mostrar la página del cine guardada y, si se pide y sigue en «Butacas», pulsa «Comprar entradas». */
+    private fun reabrirCompraCine(pulsar: Boolean = true) {
+        val (navegador, vista) = compraCine ?: return
+        compraCine = null
+        if (interno != null) cerrarInterno()
+        (vista.parent as? ViewGroup)?.removeView(vista)  // estaba detrás de la conversación
+        vista.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        web.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        raiz.addView(vista, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        interno = navegador
+        vistaInterna = vista
+        ponerTituloInterno(navegador.url, navegador.title)
+        if (!pulsar) return
+        navegador.evaluateJavascript(PULSAR_COMPRAR_ENTRADAS) { resultado ->
+            if (resultado?.contains("sin_butacas") == true) avisarSinButacas()
+        }
+    }
+
+    /** Pulsa «Comprar entradas» en la página guardada sin enseñarla: queda detrás de la conversación (pegada a la
+     *  ventana para que siga cargando, sin recibir toques ni lector de pantalla). Sin butacas, enseña el plano. */
+    private fun avanzarCompraCineOculta() {
+        val (navegador, vista) = compraCine ?: return
+        if (vista.parent == null) {
+            vista.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            raiz.addView(vista, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        navegador.evaluateJavascript(PULSAR_COMPRAR_ENTRADAS) { resultado ->
+            if (resultado?.contains("sin_butacas") == true) {
+                reabrirCompraCine(pulsar = false)
+                avisarSinButacas()
+            }
+        }
+    }
+
+    private fun avisarSinButacas() =
+        Toast.makeText(this, "Elige las butacas en el plano y pulsa «Comprar entradas».", Toast.LENGTH_LONG).show()
+
     private inner class ClienteInterno : WebViewClient() {
+        override fun onPageFinished(view: WebView, url: String?) {
+            val uri = url?.let { Uri.parse(it) } ?: return
+            if (esCompraCine(url) && uri.path?.startsWith("/cart/finish") == true) guardarEntradaCine(view)
+        }
+
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             // Solo se acepta el certificado propio si es el del servidor de PuenteVoz (misma clave).
             if (esServidor(Uri.parse(error.url)) && claveEsperada(error.certificate.x509Certificate)) handler.proceed()
@@ -696,7 +894,7 @@ class MainActivity : Activity() {
             val uri = request.url
             if (uri.scheme == "https" || uri.scheme == "http") {
                 // Del servidor, dentro solo el clon (la pasarela y la entrada); nunca la web de PuenteVoz.
-                if (esServidor(uri) && uri.path?.startsWith("/clon-museos/") != true) { cerrarInterno(); return true }
+                if (esServidor(uri) && !enlaceDePago(uri)) { cerrarInterno(); return true }
                 return false
             }
             abrirFuera(uri)
@@ -711,6 +909,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        descartarCompraCine()
         busqueda++
         pararDescubrimiento()
         hilos.shutdownNow()
@@ -724,6 +923,65 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        // En la página de butacas de reservaentradas.com: pulsa el «Comprar entradas» visible y activo (lleva a
+        // «Confirmar»). Si no hay butacas elegidas, el botón está desactivado: solo se baja hasta él.
+        const val PULSAR_COMPRAR_ENTRADAS = """(function(){
+            if (!/^\/entrada\//.test(location.pathname) || !/step=2/.test(location.search)) return 'otra';
+            var b = [].slice.call(document.querySelectorAll('button.purchaseButton'))
+                .filter(function(e){ return e.offsetParent !== null && !e.disabled; })[0];
+            if (!b) { var f = document.getElementById('getTickets'); if (f) f.scrollIntoView(); return 'sin_butacas'; }
+            b.click(); return 'ok';
+        })()"""
+        // En «Confirmar» (/cart): espera a que esté la página, escribe el correo y, si se ha aceptado, pulsa las
+        // dos casillas obligatorias (sus manejadores activan el botón) y «Comprar entradas». Nunca la de publicidad.
+        const val RELLENAR_CONFIRMAR = """function(correo, aceptar){
+            var intentos = 0;
+            function paso(){
+                var email = document.getElementById('get-email-v');
+                if (location.pathname !== '/cart' || !email) { if (++intentos < 40) setTimeout(paso, 500); return; }
+                if (correo) {
+                    email.focus(); email.value = correo;
+                    ['input', 'change', 'keyup', 'blur'].forEach(function(t){ email.dispatchEvent(new Event(t, {bubbles: true})); });
+                }
+                var boton = document.getElementById('comprar-btn');
+                if (aceptar) {
+                    ['acepted', 'aceptedAge'].forEach(function(id){ var c = document.getElementById(id); if (c && !c.checked) c.click(); });
+                    if (boton && !boton.disabled) { boton.click(); return; }
+                }
+                (correo ? (boton || email) : email).scrollIntoView({block: 'center'});
+                if (!correo) email.focus();
+            }
+            paso();
+        }"""
+        // Página final del cine (/cart/finish/): el resumen y el QR (canvas dentro de #qr-code). Sin el correo.
+        const val LEER_ENTRADA_CINE = """(function(){
+            var q = document.querySelector('#qr-code canvas'); if (!q) return null;
+            var h = [].slice.call(document.querySelectorAll('h1,h2,h3,h4')).filter(function(e){ return e.innerText.trim() === 'Resumen'; })[0];
+            var b = h; for (var i = 0; i < 4 && b && b.innerText.length < 150; i++) b = b.parentElement;
+            var hojas = b ? [].slice.call(b.querySelectorAll('*')).filter(function(e){
+                    return !e.children.length && !/^H[1-6]$/.test(e.tagName) && !e.closest('h1,h2,h3,h4,h5,h6')
+                        && e.innerText && e.innerText.trim(); })
+                .map(function(e){ return e.innerText.trim(); }) : [];
+            var buscar = function(re){ return hojas.filter(function(t){ return re.test(t); })[0] || ''; };
+            var fecha = buscar(/^\d{2}\/\d{2}\/\d{4}$/), p = fecha.split('/');
+            var junto = document.querySelector('#localizador b');
+            var loc = buscar(/^\d{3}-\d{3}-\d{3}$/) || (junto ? junto.innerText.trim() : '');
+            var i = hojas.indexOf('Entradas:'), n = i >= 0 ? hojas[i + 1] : '';
+            var tit = function(t){ return t.toLowerCase().replace(/(^|[\s:(])(\S)/g, function(m, a, c){ return a + c.toUpperCase(); }); };
+            var c = hojas.findIndex(function(t){ return /^[^@]+\s\/\s[^@]+$/.test(t); });
+            if (c < 0) return null;
+            var cine = hojas[c].split('/')[0].trim();
+            var d = fecha ? new Date(+p[2], +p[1] - 1, +p[0]) : null;
+            return JSON.stringify({
+                cine: 'ABC ' + tit(cine.replace(/^ABC\s*/i, '')), titulo: tit(hojas[c + 1] || ''),
+                direccion: /^(?:calle|c\/|avda|avenida|plaza|pl\.|carrer|centro)/i.test(hojas[c + 2] || '') ? hojas[c + 2] : '',
+                fecha: fecha ? p[2] + '-' + p[1] + '-' + p[0] : '', hora: buscar(/^\d{1,2}:\d{2}$/),
+                fecha_texto: d ? d.toLocaleDateString('es-ES', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}) : '',
+                sala: buscar(/^Sala\b/i), entradas: n ? n + (n === '1' ? ' entrada' : ' entradas') : '',
+                localizador: loc, qr: q.toDataURL('image/png')
+            });
+        })()"""
+        val CORREO = Regex("[^\\s@\"'<>]+@[^\\s@\"'<>]+\\.[^\\s@\"'<>]+")
         const val PERMISO_MICROFONO = 1
         const val ELEGIR_PDF = 2
         const val SERVICIO = "_puentevoz._tcp"

@@ -60,7 +60,7 @@ def test_email_en_los_formatos_habituales(dicho, esperado):
     assert valor("email", dicho) == esperado
 
 
-@pytest.mark.parametrize("dicho", ["prueba gmail punto com", "hector arroba arroba gmail", "hola"])
+@pytest.mark.parametrize("dicho", ["prueba empresa punto com", "hector arroba arroba gmail", "hola"])
 def test_email_no_inventa_lo_que_no_se_dijo(dicho):
     assert valor("email", dicho) is None
 

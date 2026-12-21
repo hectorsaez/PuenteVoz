@@ -118,3 +118,49 @@ def test_lo_antes_posible():
                   "El primer día que haya"]:
         assert pide_lo_antes_posible(frase), frase
     assert not pide_lo_antes_posible("El sábado")
+
+
+# Los once tipos reales de la Torre de Serranos (web de museos municipales, 21/12/2026).
+SERRANOS = [{"id": f"t{i}", "nombre": n, "detalle": "", "nota": None, "precio": p, "minimo": mi, "maximo": ma}
+            for i, (n, p, mi, ma) in enumerate([
+                ("Mayores de 16 años", 2.0, 1, 10), ("Estudiantes", 1.0, 1, 10),
+                ("Mayores de 65 y pensionistas", 1.0, 1, 10), ("Carnet Joven", 1.0, 1, 10),
+                ("Grupos", 1.0, 10, 30), ("Familia numerosa/Monoparental", 1.0, 1, 10),
+                ("Personas con discapacidad", 0.0, 1, 10), ("Menores de 16 años", 0.0, 1, 10),
+                ("Personas desempleadas", 0.0, 1, 10), ("Grupos escolares", 0.0, 10, 30),
+                ("Profesorado/Guías/Acreditados", 0.0, 1, 10)])]
+
+
+def test_muchos_tipos_se_dicen_cortos_y_se_separan_por_precio():
+    from orquestador.compra_entradas import lista_tipos
+    compra = CompraEnCurso(tipos=SERRANOS, franjas=[])
+    assert pregunta_cantidad(compra) == (
+        "Hay 11 tipos de entrada: para mayores de 16 años, 2 euros; para mayores de 65 y pensionistas, 1 euro. "
+        "Los demás los tienes en la pantalla. ¿Cuántas entradas quieres y de qué tipo?")
+    grupos = lista_tipos(compra)
+    assert [g["titulo"] for g in grupos] == ["2 euros", "1 euro", "Gratis"]
+    assert [len(g["elementos"]) for g in grupos] == [1, 5, 5]
+    assert grupos[1]["elementos"][1] == {"texto": "Mayores de 65 y pensionistas",
+                                         "decir": "Mayores de 65 y pensionistas"}
+
+
+@pytest.mark.parametrize("dicho,esperado", [
+    ("Dos jubilados", {"t2": 2}),  # antes cogía «Mayores de 16 años» por la palabra «mayores»
+    ("una, soy pensionista", {"t2": 1}),
+    ("una de mayores de 16 años", {"t0": 1}),
+    ("tres estudiantes", {"t1": 3}),
+    ("dos entradas", {"t0": 2}),
+])
+def test_entender_cantidad_con_los_tipos_reales(dicho, esperado):
+    assert entender_cantidad(dicho, SERRANOS) == esperado
+
+
+@pytest.mark.parametrize("dicho,tipo", [
+    ("Mayores de 16 años", "t0"), ("Mayores de 65 y pensionistas", "t2"), ("soy jubilada", "t2"),
+    ("estudiantes", "t1"), ("Grupos escolares", "t9"), ("personas", None),
+])
+def test_tipo_dicho_sin_cantidad(dicho, tipo):
+    from orquestador.compra_entradas import cantidad_dicha, tipo_dicho
+    encontrado = tipo_dicho(dicho, SERRANOS)
+    assert (encontrado and encontrado["id"]) == tipo
+    assert cantidad_dicha(dicho, SERRANOS) is None  # «16» y «65» son parte del nombre, no cuántas

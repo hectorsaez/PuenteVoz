@@ -3,6 +3,7 @@ from datetime import date
 
 from extractor import clave
 
+from .anonimizar import sin_datos_personales
 from .clientes import llamar_json
 from .esquemas import Eleccion, Entidad, Plazo
 from .web import (_limpiar_html, buscar, buscar_formulario, contenido_pagina, es_oficial, filtrar,
@@ -17,8 +18,10 @@ def extraer_entidad(texto: str, hoy: date | None = None) -> Entidad:
     system = (f"Hoy es {hoy.isoformat()} ({hoy.strftime('%A')}). El texto viene de un reconocedor de voz: "
               "puede tener errores y no tiene puntuación. Extrae el evento al que el usuario quiere "
               "inscribirse o el trámite administrativo que quiere realizar. Resuelve fechas relativas ('el sábado', 'mañana') a la próxima fecha futura. "
-              "Clasifica también el tipo. No inventes datos que no aparezcan.")
-    return llamar_json(system, texto, Entidad)
+              "Clasifica también el tipo. No inventes datos que no aparezcan. "
+              "«[dato]» es un dato personal que se ha quitado: no lo necesitas para buscar.")
+    # La frase sale del equipo (Gemini o Claude): sin DNI, teléfono, correo, tarjeta ni el nombre de quien habla.
+    return llamar_json(system, sin_datos_personales(texto), Entidad)
 
 
 def elegir(ent: Entidad, resultados: list[dict]) -> Eleccion:

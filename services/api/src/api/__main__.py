@@ -113,19 +113,23 @@ def cargar_inscripcion(gestor, modo, clon_museos=None, museos_real=False):
     simulado: portal de pruebas en datasets/portal_simulado (no sale nada a internet).
     real: el portal del Ayuntamiento. Envía solicitudes de verdad tras el «sí» final de la persona.
     """
-    if modo == "no":
+    solo_entradas = modo == "no"
+    if solo_entradas and not (clon_museos or museos_real):
         return "desactivada (la ficha se abre en el navegador de la persona)."
     try:
         from resolver_pagina.inscripcion import NavegadorMunicipal
         simulado = Path("datasets/portal_simulado") if modo == "simulado" else None
         navegador = NavegadorMunicipal(portal_simulado=simulado, cualquier_actividad=simulado is not None,
-                                       clon_museos=clon_museos, museos_real=museos_real)
+                                       clon_museos=clon_museos, museos_real=museos_real,
+                                       inscripcion_municipal=not solo_entradas)
         if not navegador.disponible():
             return "desactivada (falta Playwright: uv sync --group inscripcion)."
     except Exception as e:
         logging.getLogger(__name__).warning("No se pudo arrancar el navegador de inscripción: %s", e)
         return f"desactivada (no se pudo arrancar: {type(e).__name__})."
     gestor.portal = navegador
+    if solo_entradas:
+        return "solo compra de entradas de museos (las fichas municipales se abren en el navegador de la persona)."
     if modo == "simulado":
         # Para probar el formulario con cualquier actividad abierta, aunque su ficha no enlace al portal.
         from orquestador.adaptadores import LocalizadorPortalSimulado
@@ -164,6 +168,9 @@ def main():
     p.add_argument("--museos-real", action="store_true",
                    help="compra de entradas en la web REAL de museos (museosvalencia.omesa.es). Solo para una "
                         "persona que quiere esas entradas y da sus propios datos: tocar una hora ya aparta plazas.")
+    p.add_argument("--cines-abc", action="store_true",
+                   help="«Quiero ir al cine»: cartelera y sesiones de los Cines ABC (solo lectura); la persona "
+                        "elige butacas y paga en la web del cine.")
     p.add_argument("--inscripcion", choices=["no", "simulado", "real"],
                    default=os.environ.get("PUENTEVOZ_INSCRIPCION", "no"),
                    help="simulado: PuenteVoz rellena y envía la inscripción en un portal de pruebas; "
@@ -226,6 +233,12 @@ def main():
     )
     print(f"Intérprete LLM: {estado_interprete}", flush=True)
     print(f"Extracción de datos: {estado_dictado}", flush=True)
+    if args.cines_abc:
+        from resolver_pagina.cines_abc import CarteleraABC
+        gestor.cines = CarteleraABC()
+        logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+        logging.getLogger("orquestador.cine").setLevel(logging.INFO)  # pasos sin datos personales
+        print("Cines ABC: cartelera y sesiones en vivo; la persona elige butacas y paga en la web del cine.", flush=True)
     if args.museos_real and args.clon_museos:
         p.error("--museos-real y --clon-museos no se pueden usar a la vez.")
     print(f"Inscripción desde el servidor: "
