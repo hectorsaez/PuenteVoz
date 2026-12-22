@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="services/api/src/api/web/icono-192.png" alt="Icono de PuenteVoz" width="112">
+  <img src="docs/Icono.png" alt="Anciano disfrutando del cine" width="300">
 </p>
 
 <h1 align="center">PuenteVoz</h1>
