@@ -1,188 +1,99 @@
-# PuenteVoz
+<p align="center">
+  <img src="services/api/src/api/web/icono-192.png" alt="Icono de PuenteVoz" width="112">
+</p>
 
-Asistente de voz para ayudar a personas mayores a encontrar actividades e
-iniciar su inscripción. Proyecto de Samsung Innovation Campus.
+<h1 align="center">PuenteVoz</h1>
 
-## Probar por voz
+<p align="center">
+  <b>Un asistente de voz en castellano para que las personas mayores encuentren actividades y preparen su inscripción.</b><br>
+  Proyecto final de Samsung Innovation Campus en la Universitat Politècnica de València (2026)
+</p>
 
-Desde la raíz del repositorio, con Python 3.12, `uv` y los
-[artefactos de BETO y E5-small instalados](docs/artefactos_colab.md):
+> **In English:** PuenteVoz is a Spanish-language voice assistant that helps older adults find local activities and draft their sign-up. It combines speech recognition, a fine-tuned intent classifier, semantic recommendation and a LoRA-adapted LLM.
 
-```bash
-bash scripts/servidor_pruebas_voz.sh
+## El problema
+
+Muchas personas mayores saben qué actividad quieren hacer, pero dependen de un familiar para apuntarse por internet. PuenteVoz convierte ese trámite en una conversación:
+
+> «Me gustaría hacer alguna actividad cultural»
+
+El asistente pregunta lo que le falta (zona, horario), propone una actividad del catálogo municipal de València, responde dudas y, tras una confirmación explícita, ayuda a preparar un borrador de la solicitud. **El envío queda siempre en manos de la persona**, en el portal oficial.
+
+## Cómo funciona
+
+```mermaid
+flowchart LR
+    A[Voz o texto] --> B[Whisper<br>transcripción]
+    B --> C[BETO<br>13 intenciones]
+    C --> D[Orquestador<br>memoria de sesión]
+    D --> E[E5-small<br>recomendación]
+    D --> F[Reglas + Qwen2.5 LoRA<br>extracción de datos]
+    E --> G[Respuesta<br>en texto y voz con Piper]
+    F --> G
 ```
 
-Abre [PuenteVoz en localhost:8765](http://localhost:8765). El lanzador usa el
-catálogo municipal de València y muestra las respuestas en pantalla. Elige
-Whisper Turbo con MLX en Apple Silicon, Whisper Turbo con CUDA cuando PyTorch
-detecta una GPU compatible y Whisper Base en CPU. Para escuchar las respuestas,
-ejecuta `bash scripts/servidor_pruebas_voz.sh --con-voz` con Piper.
+- **Conversación con contexto:** se puede cambiar de barrio, rechazar una propuesta o corregir un dato sin empezar de nuevo.
+- **Recomendación con criterio:** si no hay una coincidencia fiable, no la fuerza.
+- **Dictado verificado:** reglas para teléfono, DNI, correo y código postal, con un modelo de respaldo.
+- **Privacidad:** en la configuración documentada, audio y transcripciones se procesan en memoria y la sesión ordinaria caduca tras diez minutos de inactividad.
+- **Búsqueda web opcional:** Tavily y Claude, cuando el catálogo no cubre la petición.
 
-La [guía del servidor](services/api/README.md) explica cómo usar la app Android,
-activar la búsqueda web y probar la extensión municipal.
+## Resultados
 
-## Flujo del prototipo
-
-1. Whisper transcribe la petición. BETO identifica la intención y el orquestador
-   conserva el contexto entre turnos.
-2. E5-small interpreta la categoría desde la primera petición. El recomendador
-   consulta primero el catálogo municipal y comprueba el barrio o distrito, el
-   horario y el plazo de inscripción. Si la búsqueda web está habilitada,
-   Tavily y Claude ayudan a localizar páginas cuando el catálogo no cubre la petición.
-3. La persona puede cambiar preferencias sin perder la actividad, o preguntar
-   por la dirección, el horario, el precio y las plazas. Con Piper, PuenteVoz lee
-   propuestas más breves y puede repetirlas más despacio si se lo piden.
-4. Tras una confirmación explícita, PuenteVoz puede mostrar el portal y ayudar a
-   preparar los datos en la sesión. La inscripción se completa en el portal oficial.
-
-## Estado
-
-El prototipo por voz está integrado en `services/api`. Los módulos y notebooks
-de experimentación están disponibles para reproducir los resultados.
-
-| Pieza | Estado |
+| Qué medimos | Resultado |
 |---|---|
-| `services/intent/src/clasificador_intenciones/` | Módulo del clasificador (TF-IDF + regresión logística) entrenado con datos de ejemplo |
-| `notebooks/regresionlineal.ipynb` | Demo del clasificador |
-| `services/intent/src/resolver_pagina/` | Módulo `resolver_pagina` |
-| `services/intent/src/interprete/` | `interpretar(texto)`: une el clasificador con `resolver_pagina` |
-| `notebooks/resolver_pagina.ipynb` | Demo del módulo (necesita claves) |
-| `services/orchestrator/src/orquestador/` | Gestor de diálogo con BETO (13 intenciones), interpretación semántica y memoria de sesión |
-| `services/intent/src/recomendar.py` | Recomendador E5-small y referencia TF-IDF |
-| `services/intent/src/extractor.py` | Reglas de extracción contextual. El dictado puede usar Qwen2.5 con LoRA como respaldo. |
-| `services/asr/src/asr/` y `services/tts/src/tts/` | Interfaces STT y TTS con adaptadores compartidos en `shared/modelos_voz.py` |
-| `datasets/` | Bancos de evaluación sintéticos, catálogo municipal y scripts de reproducibilidad |
-| `notebooks/PuenteVoz_benchmark_*.ipynb` | Seis notebooks de experimentación |
+| Clasificación de intenciones (BETO) | 87 de 89 frases de prueba (97,75 %) |
+| Precisión del recomendador (E5-small) | 42 de 43 propuestas correctas |
+| Cobertura del recomendador | 42 de 56 consultas con opción compatible (75 %) |
+| Diálogos completos superados | 900 de 1.000; 160 de 200 en el conjunto reservado |
+| Latencia mediana en conversaciones de dos turnos | 1,08 s* |
 
-Las pruebas del diálogo incluyen ejecuciones con pesos reales de BETO y E5-small.
-Consulta la [guía de modelos integrados](docs/modelos.md) y los
-[resultados de las pruebas de diálogo](docs/evaluacion-dialogo-usuarios.md).
+<sub>*Whisper Small y Qwen sobre una GPU NVIDIA T4, sin contar intervenciones humanas, red ni reproducción del audio.</sub>
 
-## Módulos iniciales
+Son pruebas de prototipo, con datos en buena parte sintéticos. **Todavía no se ha validado con personas mayores**, y ese es el siguiente paso.
 
-`interpretar(texto)` conserva la interfaz del primer clasificador de intenciones
-y del buscador web. El prototipo por voz usa el orquestador conversacional.
+## Tecnologías
 
-### Intenciones del clasificador inicial
+**IA y NLP:** PyTorch, Transformers, Whisper, BETO, Multilingual E5, Qwen2.5 con LoRA, Piper, scikit-learn  
+**Backend:** Python 3.12, FastAPI, Uvicorn, uv, pytest  
+**Clientes:** aplicación web instalable (PWA), Android (Kotlin), extensión de navegador
 
-- `signup`: quiere inscribirse en un evento.
-- `recommend`: pide recomendaciones o planes.
-- `otro`: cualquier otra cosa.
+## Decisiones de ingeniería
 
-```python
-from clasificador_intenciones import ClasificadorIntenciones
-clf = ClasificadorIntenciones().entrenar()   # con los ejemplos incluidos
-clf.clasificar("quiero apuntarme a la charla")   # Prediccion(intencion='signup', confianza=0.78)
-```
+- **Un solo modelo base para dos tareas.** NuExtract3 era más exacto en dos de tres pruebas de dictado, pero junto al resto superaba los 6 GB de VRAM del equipo. Elegimos Qwen2.5 con LoRA y lo reutilizamos para interpretar y extraer.
+- **Evaluar el recorrido entero.** Las pruebas con una ficha municipal real mostraron errores que no se veían midiendo cada modelo por separado.
+- **Medir los límites.** Con dos GPU, el percentil 95 pasó de 1,89 s con 4 sesiones a 44,32 s con 100. Estudiamos generar la voz en el dispositivo para aliviar el servidor.
 
-Si la confianza queda por debajo del umbral (0.5) devuelve `otro`. `guardar(ruta)` y
-`cargar(ruta)` persisten el modelo (por ejemplo en `models/`); `cargar` usa pickle, así
-que solo debe leer ficheros propios. Los datos son ejemplos escritos a mano (95 frases):
-hay que sustituirlos por transcripciones reales del ASR antes de fiarse de las métricas.
-
-### interprete
-
-Punto de entrada del servicio de intención: clasifica la frase y, solo si es `signup`,
-llama a `resolver_pagina`.
-
-```python
-from interprete import interpretar
-interpretar("inscribeme en el maraton de valencia", ciudad_por_defecto=None)
-# {"intencion": "signup", "confianza": 0.55, "pagina": {"accion": "enviar", "url": "...", ...}}
-```
-
-- `signup`: añade `pagina`, el dict de `resolver_pagina` (con su propia `accion` y `confianza`).
-- `recommend` y `otro`: devuelven `intencion` y `confianza`.
-- Los errores de `resolver_pagina` (claves, red, API) no se capturan: decide el llamador.
-
-Prueba rápida con las claves del `.env`, desde la raíz:
-
-```bash
-PYTHONPATH=services/intent/src uv run python -m interprete "quiero apuntarme al maraton de valencia"
-```
-
-### resolver_pagina
-
-```python
-from resolver_pagina import resolver_pagina
-resolver_pagina("inscribeme en el maraton de valencia")
-```
-
-Flujo: extraer entidad y tipo (Haiku) → buscar (Tavily) → filtrar → elegir (Haiku, con
-los dominios oficiales marcados) → verificar la página → comprobar el plazo (Haiku) →
-decidir → seguir enlaces hasta el formulario.
-
-Devuelve una `accion`:
-
-- `enviar`: confianza alta y página verificada; se entrega la URL.
-- `confirmar`: confianza media o página no verificada; hay que confirmar con el usuario.
-- `plazo_cerrado`: la página indica que el plazo ya terminó; incluye `plazo` con la fecha.
-- `no_encontrado`: no hay resultado fiable.
-
-Si encuentra el formulario de inscripción desde la página elegida, lo añade en
-`url_inscripcion` (sin cambiar la `accion`).
-
-Los umbrales (0.8 y 0.5) son provisionales y deben ajustarse con casos reales.
-
-| Módulo | Contenido |
-|---|---|
-| `esquemas.py` | `Entidad`, `Eleccion`, `Plazo` |
-| `clientes.py` | Clientes de Anthropic y Tavily (se crean al usarlos) y la llamada JSON al LLM |
-| `web.py` | Búsqueda, dominios oficiales, descarga de páginas (con respaldo a Tavily), enlaces y frases de plazo |
-| `resolver.py` | Pasos con LLM, `decidir` y `resolver_pagina` |
-
-## Estructura
-
-```
-configs/        configuración
-data/           datos (no se versionan)
-datasets/       benchmarks y catálogo público/sintético reproducible
-docker/         imágenes
-models/         modelos entrenados (no se versionan)
-notebooks/      prototipos y experimentos
-services/       asr · intent (clasificador_intenciones, resolver_pagina) · orchestrator · tts
-shared/         adaptadores comunes de voz
-docs/           documentación de integración de modelos
-tests/          tests de integración
-```
-
-## Puesta en marcha
+## Probarlo
 
 Requisitos: Python 3.12 y [uv](https://docs.astral.sh/uv/).
 
 ```bash
+git clone https://github.com/hectorsaez/PuenteVoz.git
+cd PuenteVoz
 uv sync
-```
-
-### Claves de API
-
-Las claves van en un fichero `.env` en la raíz. Está en `.gitignore`: no se
-sube al repositorio y no debe compartirse ni pegarse en otros ficheros.
-
-| Variable | Uso |
-|---|---|
-| `ANTHROPIC_API_KEY` | Extracción, elección y plazo en `resolver_pagina` (Claude) |
-| `TAVILY_API_KEY` | Búsqueda web y lectura de páginas |
-
-Si una clave se expone, revócala y genera una nueva.
-
-### Tests
-
-```bash
 uv run pytest
 ```
 
-Son offline: no necesitan red ni claves. Cubren el clasificador inicial,
-`resolver_pagina`, `interprete`, el orquestador y voz con dobles de modelos.
-
-### Notebooks
+Para el asistente por voz hacen falta además los pesos de BETO y E5-small, que **no se incluyen en el repositorio** ([cómo obtenerlos](docs/artefactos_colab.md)). Con ellos instalados:
 
 ```bash
-uv run jupyter lab
+bash scripts/servidor_pruebas_voz.sh --con-voz
 ```
 
-## Siguientes pasos
+y abre `http://localhost:8765`. Más opciones en la [guía del servidor](services/api/README.md).
 
-- Validar por voz con personas mayores la comprensión de las respuestas y la
-  recuperación cuando hay dudas.
-- Validar con voz real el dictado híbrido de reglas contextuales y Qwen con LoRA.
+## Documentación
+
+- [Modelos integrados](docs/modelos.md)
+- [Pruebas de diálogo](docs/evaluacion-dialogo-usuarios.md)
+- [Guía de diseño accesible](docs/guia-diseno-accesible.md)
+- [Módulos y desarrollo](docs/desarrollo.md)
+
+## Equipo · Frente Samsung
+
+| Persona | Aportación principal |
+|---|---|
+| **Héctor Sáez Montero** | Clasificador inicial, localización de páginas web, voz (reconocimiento y síntesis) en la web móvil, gestión temporal de datos personales |
+| **Alberto Revert Martín** | BETO y E5-small, gestión del diálogo, formularios, experimentos de extracción y ajuste fino |
+| **Rodrigo Vera Suárez** | App Android, intérprete local, búsqueda por proximidad, plazos y verificación del dictado |
